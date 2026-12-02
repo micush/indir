@@ -56,11 +56,13 @@ VIEWS.dashboard = (() => {
     title ? h("header", { class: "dash-head" }, h("h2", {}, title), sub ? h("span", { class: "dash-sub" }, sub) : null) : null, ...kids);
 
   // ── the health ring ──
-  function healthRing(d) {
+  function healthRing(d, alerts) {
     const counted = d.total - (d.states.off || 0);
     const score = counted ? ((d.states.ok || 0) + 0.5 * (d.states.warn || 0)) / counted : 1;
     const pct = Math.round(score * 100), R = 78, C = 2 * Math.PI * R, g = uid("ring");
-    const cls = !d.total ? "idle" : score >= 0.95 ? "ok" : score >= 0.75 ? "warn" : "bad";
+    const openA = (alerts || []).filter((a) => !a.closed), critA = openA.filter((a) => a.severity === "critical" && !a.acked && !a.silenced_until).length;
+    let cls = !d.total ? "idle" : score >= 0.95 ? "ok" : score >= 0.75 ? "warn" : "bad";
+    if (cls === "ok" && openA.length) cls = critA ? "bad" : "warn";   // open alerts: the card is not green
     const svg = sv("svg", { class: "dash-ring st-" + cls, viewBox: "0 0 200 200", role: "img", "aria-label": "Health " + pct + "%" },
       sv("defs", {}, sv("linearGradient", { id: g, x1: "0", y1: "0", x2: "1", y2: "1" },
         sv("stop", { offset: "0", class: "ring-a" }), sv("stop", { offset: "1", class: "ring-b" }))),
@@ -70,8 +72,8 @@ VIEWS.dashboard = (() => {
       sv("text", { x: 100, y: 104, class: "ring-pct" }, d.total ? pct + "%" : "–"),
       sv("text", { x: 100, y: 130, class: "ring-cap" }, "HEALTH"));
     const need = (d.states.bad || 0) + (d.states.orphan || 0) + (d.states.warn || 0);
-    const head = !d.total ? "No devices yet" : need ? need + " of " + d.total + " need attention" : "All " + d.total + " devices answering";
-    const sub = !d.total ? "Right-click a gateway on Topology ▸ Add ▸ Device." : "Polled every " + d.poll_s + " s across the cluster · updated " + hhmm(d.at);
+    const head = !d.total ? "No devices yet" : need ? need + " of " + d.total + " need attention" : openA.length ? openA.length + (openA.length === 1 ? " alert needs" : " alerts need") + " attention" : "All " + d.total + " devices answering";
+    const sub = !d.total ? "Right-click a gateway on Topology ▸ Add ▸ Device." : (need || !openA.length ? "" : "All " + d.total + " devices answering · ") + "Polled every " + d.poll_s + " s across the cluster · updated " + hhmm(d.at);
     // the whole card opens Devices ▸ All devices (with no devices yet, its button opens Topology instead)
     const c = card("dash-hero span-4", null, null, h("div", { class: "dash-hero-in" }, h("div", { class: "dash-glow st-" + cls }), svg,
       h("div", { class: "dash-hero-text" }, h("div", { class: "dash-hero-h" }, head), h("div", { class: "dash-hero-s" }, sub),
@@ -311,10 +313,10 @@ VIEWS.dashboard = (() => {
     const my = ++seq;
     try {
       const get = (p) => api("GET", p, undefined, true).catch((e) => { if (e.message === "unauthenticated") throw e; return null; });
-      const [r, cl, al, mcp, cv] = await Promise.all([api("GET", "/api/nms/dashboard", undefined, true), get("/api/cluster"), get("/api/alerts"), get("/api/mcpusage?range=1d"), get("/api/canvas?own=1")]);
+      const [r, cl, al, mcp, cv] = await Promise.all([api("GET", "/api/nms/dashboard", undefined, true), get("/api/cluster"), alertsAll().catch(() => null), get("/api/mcpusage?range=1d"), get("/api/canvas?own=1")]);
       if (my !== seq || !main) return;
       state.dashNodes = r.nodes || {};
-      data = { d: r.data, cl: cl && cl.data, alerts: al && al.data ? al.data.alerts || [] : [], mcp: mcp && (mcp.data || mcp), gws: (cv && cv.data) || [] };
+      data = { d: r.data, cl: cl && cl.data, alerts: al ? al.alerts || [] : [], mcp: mcp && (mcp.data || mcp), gws: (cv && cv.data) || [] };
       clear(bad);
       if (main.querySelector(".chart-hover:hover")) { lastAt = Date.now() - REFRESH_MS + 4000; return; }   // the pointer is on the chart: try again in a few seconds
       draw();
@@ -326,7 +328,7 @@ VIEWS.dashboard = (() => {
     const { d, cl, alerts, mcp, gws } = data;
     const errs = (d.errors || []).length ? h("div", { class: "warnline small" }, "Not every node answered: " + d.errors.map((e) => e.node + " (" + e.error + ")").join(", ")) : null;
     const grid = h("div", { class: "dash" + (drawn ? "" : " dash-in") },
-      healthRing(d), tiles(d, alerts), throughput(d),
+      healthRing(d, alerts), tiles(d, alerts), throughput(d),
       // two rows of two: the cards of a row are as tall as each other (Busiest interfaces as Events, the gauges as the device
       // map), so there is no hole beside a short card; the narrower card of each row is on the left
       topIfs(d), events(d), gauges(d), heatGrid(d),

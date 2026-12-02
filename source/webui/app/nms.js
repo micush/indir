@@ -160,7 +160,7 @@ VIEWS.devices = (() => {
     const bar = (label, v) => h("div", { class: "dc-bar" }, h("span", { class: "dc-bl" }, label),
       h("span", { class: "dc-track" }, (() => { const f = h("span", { class: "dc-fill " + (v == null || v < 0 ? "" : v >= 90 ? "g-bad" : v >= 75 ? "g-warn" : "g-ok") }); f.style.width = (v == null || v < 0 ? 0 : Math.min(100, Math.max(2, v))) + "%"; return f; })()),
       h("span", { class: "dc-bv" }, v == null || v < 0 ? "–" : NMS.pct(v)));
-    const tableWrap = h("div", { class: "scroll" }, h("table", { class: "nmslist" },
+    const tableWrap = h("div", { class: "scroll" }, h("table", { class: "nmslist devtable" },
       h("thead", {}, h("tr", {}, ["Status", "Name", "Platform", "Address", "Gateways", "Polling Node", "Last poll", "Detail"].map((x) => h("th", {}, x)))), tbody));
     function fill() {
       const flt = parseFilter(kept.q), vis = flt.empty ? rows : rows.filter((r) => flt.match((w) => hay(r).includes(w)));

@@ -335,3 +335,14 @@ func TestAOSCXReaders(t *testing.T) {
 		t.Error("nothing is no reference")
 	}
 }
+
+// A 10.10 switch answers the status selector without resource_utilization (it is under statistics): the two are merged.
+func TestAOSCXStatisticsMerge(t *testing.T) {
+	m := map[string]any{}
+	cxMerge(m, map[string]any{"a": map[string]any{"x": 1}})
+	cxMerge(m, map[string]any{"a": map[string]any{"y": 2}, "b": 3})
+	a, _ := m["a"].(map[string]any)
+	if a["x"] != 1 || a["y"] != 2 || m["b"] != 3 {
+		t.Errorf("%+v", m)
+	}
+}

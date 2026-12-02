@@ -106,9 +106,7 @@ func (a *aoscx) getSel(ctx context.Context, p string, sels ...string) (map[strin
 		}
 		if m, ok := v.(map[string]any); ok {
 			got = true
-			for k, x := range m {
-				out[k] = x
-			}
+			cxMerge(out, m)
 		}
 	}
 	if !got {
@@ -118,6 +116,36 @@ func (a *aoscx) getSel(ctx context.Context, p string, sels ...string) (map[strin
 		return nil, last
 	}
 	return out, nil
+}
+
+// cxMerge adds what src says to dst: an object in both is merged member by member (a collection answered for the status and again for
+// the statistics gives each member both), anything else in src replaces what dst has.
+func cxMerge(dst, src map[string]any) {
+	for k, x := range src {
+		if xm, ok := x.(map[string]any); ok {
+			if dm, ok := dst[k].(map[string]any); ok {
+				cxMerge(dm, xm)
+				continue
+			}
+		}
+		dst[k] = x
+	}
+}
+
+// getStatus reads a resource for its status and its statistics (CPU, memory, fan speed are counters on some releases and status on
+// others), merged; the path is read as it is when the device refuses both selectors.
+func (a *aoscx) getStatus(ctx context.Context, p string) (any, error) {
+	m, err := a.getSel(ctx, p, "status", "statistics")
+	if err == nil {
+		return m, nil
+	}
+	if !isDeviceRefusal(err) {
+		return nil, err
+	}
+	if v, err2 := a.get(ctx, p); err2 == nil {
+		return v, nil
+	}
+	return nil, err
 }
 
 // cxItems reads a collection answered with depth=2: an object keyed by the member's name (URL-encoded) holding its attributes,
@@ -519,12 +547,12 @@ func (a *aoscx) Resources(ctx context.Context) (Resources, error) {
 	var parts []part
 	for _, s := range subs {
 		e := "/system/subsystems/" + cxEsc(s)
-		parts = append(parts, part{s, e + "?selector=status"},
-			part{s + " fans", e + "/fans?depth=2&selector=status"},
-			part{s + " temp_sensors", e + "/temp_sensors?depth=2&selector=status"},
-			part{s + " power_supplies", e + "/power_supplies?depth=2&selector=status"})
+		parts = append(parts, part{s, e},
+			part{s + " fans", e + "/fans?depth=2"},
+			part{s + " temp_sensors", e + "/temp_sensors?depth=2"},
+			part{s + " power_supplies", e + "/power_supplies?depth=2"})
 	}
-	d, err := gather(parts, func(p string) (any, error) { return a.get(ctx, p) })
+	d, err := gather(parts, func(p string) (any, error) { return a.getStatus(ctx, p) })
 	out := Resources{Details: d}
 	if err != nil {
 		return out, err
@@ -542,9 +570,15 @@ func (a *aoscx) Resources(ctx context.Context) (Resources, error) {
 		}
 		for _, r := range cxItems(d.Protocols[s+" fans"]) {
 			sn := Sensor{Name: str(r["name"]), Kind: "fan", State: str(r["status"]), Units: "rpm", Raw: r}
-			if _, ok := r["speed"]; ok {
-				sn.Reading = new(float64)
-				*sn.Reading = flt(r["speed"])
+			for _, k := range []string{"rpm", "speed"} { // rpm is the figure; speed is a number on some releases and a word (slow, normal, fast) on others
+				if _, ok := r[k].(string); ok && str(r[k]) != "" && flt(r[k]) == 0 {
+					continue
+				}
+				if _, ok := r[k]; ok {
+					sn.Reading = new(float64)
+					*sn.Reading = flt(r[k])
+					break
+				}
 			}
 			out.Sensors = append(out.Sensors, sn)
 		}
@@ -677,8 +711,9 @@ func (a *aoscx) Inventory(ctx context.Context) ([]Component, error) {
 	var out []Component
 	for _, s := range subs {
 		e := "/system/subsystems/" + cxEsc(s)
-		st, err := a.getSel(ctx, e, "status")
-		if err != nil {
+		stv, err := a.getStatus(ctx, e)
+		st, _ := stv.(map[string]any)
+		if err != nil || st == nil {
 			continue
 		}
 		cl := "module"
@@ -694,7 +729,7 @@ func (a *aoscx) Inventory(ctx context.Context) ([]Component, error) {
 		}
 		out = append(out, c)
 		for _, ch := range []struct{ path, class string }{{"/power_supplies", "psu"}, {"/fans", "fan"}} {
-			cv, err := a.get(ctx, e+ch.path+"?depth=2&selector=status")
+			cv, err := a.getStatus(ctx, e+ch.path+"?depth=2")
 			if err != nil {
 				continue
 			}

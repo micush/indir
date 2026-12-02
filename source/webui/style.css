@@ -978,6 +978,11 @@ table.evencols td { white-space: nowrap; overflow: hidden; text-overflow: ellips
 /* the NMS pages (app/nms.js) */
 table.nmslist td, table.nmslist th { white-space: nowrap; }
 table.nmslist td.trunc { max-width: 28rem; }
+/* the device list fits its card: tighter cells, and the address, gateways and detail wrap instead of widening the table */
+table.devtable { width: 100%; }
+table.devtable th, table.devtable td { padding-left: .5rem; padding-right: .5rem; }
+table.devtable td.mono, table.devtable td.trunc { white-space: normal; overflow-wrap: anywhere; }
+table.devtable td.trunc { max-width: 14rem; }
 tr.click { cursor: pointer; }
 tr.click:hover td { background: var(--surface-2); }
 tr.sel td { background: var(--info-bg); }

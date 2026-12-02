@@ -1,5 +1,11 @@
 # Changelog
 
+## [v96] - 2026-12-02 — ArubaOS-CX health and inventory, a device list that fits, honest dashboard alerts
+
+- **ArubaOS-CX:** Health and Inventory read each subsystem (and its fans, temperature sensors and power supplies) with the status and statistics selectors together, falling back to the plain path if the switch refuses a selector. CPU and memory (`resource_utilization`) live under statistics on 10.10, which is why Health was empty. Fan speed uses `rpm`. This is inferred from the API layout, not tested on a live 8360: if Health or Inventory is still empty, expand *Not reported* on the Health tab, which lists the switch's own reasons.
+- **Devices ▸ All devices (table):** the address, gateways and detail wrap and the cells are tighter, so the table fits its card without a horizontal scroll.
+- **Dashboard:** the Open alerts tile and the health card read only this node's alerts, so alerts held by another node (the poller of the device) showed as "all quiet". They now ask every node, like the Alerts page. With open alerts the health card is no longer green and its headline says how many need attention.
+
 ## [v95] - 2026-12-02 — Adding a watched service no longer replaces the list
 
 Saving the service picker (and *Delete* in the right-click menu) used to send the whole list as the browser had it, replacing what the device had. If that list was empty or old when the dialog opened, saving one service left only that one. The change now says what to **add** and what to **remove** (`add_services`, `remove_services` in the inventory `change`), and the server applies it to the list the device has at that moment, so the rest are kept. Saving without a change does nothing. The configuration history now records the list before and after (`services a,b → a,b,c`), so a list that changes can be traced.
