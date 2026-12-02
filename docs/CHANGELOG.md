@@ -1,5 +1,13 @@
 # Changelog
 
+## [v99] - 2026-12-02 — Tables: a column that repeats an earlier one is left out
+
+In the BGP neighbors table (and any other detail table) a column whose value is the same as an earlier column's in every row, like *Peer ifname or group name* next to *Name*, is no longer shown.
+
+## [v98] - 2026-12-02 — ArubaOS-CX: subsystem names that the switch lists in a different spelling
+
+The 8360 lists its subsystems as "Chassis,1", "Fan tray,1/1", "Line card,1/1", and every read of one of them answered "not on this device", which left Health and Inventory empty. The driver now tries the spellings the REST tree can use (as listed, lower case with underscores, the comma escaped or not) until one is answered, and uses that spelling for the others.
+
 ## [v97] - 2026-12-02 — Device cards: the alert pill no longer wraps
 
 On a narrow card the "3 alerts" pill broke onto two lines and squeezed the name to "nphxw…". The pill stays on one line, and the status word (Answering, Not answering) moved from the header to the footer beside the polling node, so the name has the room.

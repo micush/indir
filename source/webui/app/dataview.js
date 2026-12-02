@@ -180,7 +180,9 @@ const DATAVIEW = (() => {
   const MAXCOLS = 9, MAXROWS = 250;
   function table(name, rawRows) {
     const rows = rawRows.map((r) => (isObj(r) ? flatten(r) : { value: r }));
-    const all = columns(rows);
+    // a column that says the same as an earlier one in every row is left out (a neighbor's name and its "peer ifname or group name" are both the address)
+    const all = [];
+    for (const k of columns(rows)) if (!all.some((j) => rows.every((r) => text(r[j]) === text(r[k])) && rows.some((r) => text(r[k]) !== ""))) all.push(k);
     if (!all.length) return null;
     let showAll = all.length <= MAXCOLS + 1, sortK = null, sortD = 1;
     const nums = new Set(all.filter((k) => numericCol(rows, k)));

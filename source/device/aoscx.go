@@ -243,6 +243,31 @@ func cxRefs(v any) []string {
 
 func cxEsc(s string) string { return url.PathEscape(s) }
 
+// subBase is the path of one subsystem.  The names the collection lists can differ from the key the resource answers under
+// ("Fan tray,1/1" against fan_tray,1%2F1; the comma escaped or not), so the spellings are tried in turn until one is answered, and the
+// spelling that worked is tried first for the next one.
+func (a *aoscx) subBase(ctx context.Context, name string, hint *int) string {
+	norm := strings.ToLower(strings.ReplaceAll(name, " ", "_"))
+	slash := func(x string) string { return strings.ReplaceAll(strings.ReplaceAll(x, "/", "%2F"), " ", "%20") }
+	cands := []string{cxEsc(name), slash(name), cxEsc(norm), slash(norm)}
+	seen := map[string]bool{}
+	var uniq []string
+	for _, c := range cands {
+		if !seen[c] {
+			seen[c] = true
+			uniq = append(uniq, c)
+		}
+	}
+	for n := range uniq {
+		i := (n + *hint) % len(uniq)
+		if _, err := a.get(ctx, "/system/subsystems/"+uniq[i]+"?selector=status"); err == nil {
+			*hint = i
+			return "/system/subsystems/" + uniq[i]
+		}
+	}
+	return "/system/subsystems/" + uniq[0]
+}
+
 func (a *aoscx) Facts(ctx context.Context) (Facts, error) {
 	sys, err := a.getSel(ctx, "/system", "status", "configuration")
 	if err != nil {
@@ -258,7 +283,7 @@ func (a *aoscx) Facts(ctx context.Context) (Facts, error) {
 		}
 	}
 	// the serial number and the product name are the chassis's
-	if ch, err := a.getSel(ctx, "/system/subsystems/"+cxEsc("chassis,1"), "status"); err == nil {
+	if ch, err := a.getSel(ctx, a.subBase(ctx, "chassis,1", new(int)), "status"); err == nil {
 		if pi, ok := ch["product_info"].(map[string]any); ok {
 			out.Serial = str(pi["serial_number"])
 			out.Model = firstOf(str(pi["product_name"]), out.Model)
@@ -545,8 +570,9 @@ func (a *aoscx) Resources(ctx context.Context) (Resources, error) {
 		subs = subs[:32]
 	}
 	var parts []part
+	hint := 0
 	for _, s := range subs {
-		e := "/system/subsystems/" + cxEsc(s)
+		e := a.subBase(ctx, s, &hint)
 		parts = append(parts, part{s, e},
 			part{s + " fans", e + "/fans?depth=2"},
 			part{s + " temp_sensors", e + "/temp_sensors?depth=2"},
@@ -709,8 +735,9 @@ func (a *aoscx) Inventory(ctx context.Context) ([]Component, error) {
 		return nil, false
 	}
 	var out []Component
+	hint := 0
 	for _, s := range subs {
-		e := "/system/subsystems/" + cxEsc(s)
+		e := a.subBase(ctx, s, &hint)
 		stv, err := a.getStatus(ctx, e)
 		st, _ := stv.(map[string]any)
 		if err != nil || st == nil {
