@@ -792,8 +792,7 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
     ["Edit", null, "", [["Gateway", () => gatewayForm(g)], ["MCP", () => selectTab("cfg_mcp")], ["Arrange", () => quick(() => { g.devices = alphaNames(g.devices); }), arrangeWhy(g)]]],
     ["Add", null, "", [["Device", () => deviceForm(g)], nodeAddItem(g), ["Anycast address", () => anycastForm(g)]]],
     ["Copy", null, "", [["All devices", () => { devClip = [...(g.devices || [])].filter((n) => devByName(n)); }, (g.devices || []).length ? "" : "This gateway has no devices"]]],
-    pasteItem(g),
-    ["Paste anycast", null, "", pasteAnySubs(g)],
+    ["Paste", null, "", pasteSub(g)],
     ...pauseItems("", (sc) => !!g[sc === "all" ? "paused_all" : "paused"], (sc, p) => pauseGateway(g, sc, p)), "-", ["Delete", delSel, "danger"]];
   // Pause / resume announcing one anycast address: on this node only (kept in this node's own settings) or on every node (shared)
   const anyPauseList = (g, scope) => (scope === "all" ? "paused_vips" : "paused_vips_here");
@@ -829,6 +828,7 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
     quick(() => { g.extra_vips = (g.extra_vips || []).concat(add); cv.sel = { kind: "any", addr: add[0] }; });
   }
   const copyAnyItem = (g, addr) => ["Copy", null, "", [["Anycast address", () => copyAnycast(g, addr)], ["All anycast addresses", () => copyAllAnycast(g), (g.extra_vips || []).length > 1 ? "" : "This gateway has only this one"]]];
+  const pasteSub = (g) => [[devClip.length > 1 ? devClip.length + " devices" : "Device" + (devClip.length ? " " + devClip[0] : ""), () => pasteDevice(g), pasteWhy(g)], ...pasteAnySubs(g)];
   const pasteAnySubs = (g) => [["Anycast address", () => pasteAnycast(g, anyClip), pasteOneWhy(g)], ["All anycast addresses", () => pasteAnycast(g, anysClip), pasteAllWhy(g)]];
   const anyItems = (g, addr) => [["Edit", () => anycastForm(g, addr)], copyAnyItem(g, addr),
     ...pauseItems("", (sc) => anyPaused(g, addr, sc), (sc, p) => pauseAnycast(g, addr, sc, p)), "-", ["Delete", delSel, "danger"]];

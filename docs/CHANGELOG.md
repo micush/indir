@@ -1,5 +1,9 @@
 # Changelog
 
+## [v108] - 2026-12-02 — Topology: one Paste menu on a gateway
+
+*Paste* ▸ Device (or the number of devices copied) / Anycast address / All anycast addresses, as in netdir, instead of Paste device and Paste anycast as two items.
+
 ## [v107] - 2026-12-02 — Topology: Paste anycast on a gateway
 
 Right-click an anycast address ▸ Copy ▸ Anycast address / All anycast addresses, then right-click another gateway ▸ *Paste anycast* ▸ the same two choices. The paste was written but the gateway's menu did not list it. Each choice is greyed with its reason (nothing copied yet, same gateway, already there).
