@@ -793,6 +793,7 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
     ["Add", null, "", [["Device", () => deviceForm(g)], nodeAddItem(g), ["Anycast address", () => anycastForm(g)]]],
     ["Copy", null, "", [["All devices", () => { devClip = [...(g.devices || [])].filter((n) => devByName(n)); }, (g.devices || []).length ? "" : "This gateway has no devices"]]],
     pasteItem(g),
+    ["Paste anycast", null, "", pasteAnySubs(g)],
     ...pauseItems("", (sc) => !!g[sc === "all" ? "paused_all" : "paused"], (sc, p) => pauseGateway(g, sc, p)), "-", ["Delete", delSel, "danger"]];
   // Pause / resume announcing one anycast address: on this node only (kept in this node's own settings) or on every node (shared)
   const anyPauseList = (g, scope) => (scope === "all" ? "paused_vips" : "paused_vips_here");

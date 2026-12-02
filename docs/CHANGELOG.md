@@ -1,5 +1,13 @@
 # Changelog
 
+## [v107] - 2026-12-02 — Topology: Paste anycast on a gateway
+
+Right-click an anycast address ▸ Copy ▸ Anycast address / All anycast addresses, then right-click another gateway ▸ *Paste anycast* ▸ the same two choices. The paste was written but the gateway's menu did not list it. Each choice is greyed with its reason (nothing copied yet, same gateway, already there).
+
+## [v106] - 2026-12-02 — The cluster Members table no longer scrolls sideways
+
+Its last column (a node's error) is 20 rem wide even when empty, which pushed the table past its card. The column is now there only when a node has an error to show.
+
 ## [v105] - 2026-12-02 — ArubaOS-CX: the routing table was empty
 
 The routes are read with the status selector now. Without a selector the switch answers a collection's configuration, and the routes are state, so the table came back with nothing in it. If a release refuses the selector the routes are read as before. Inferred from the API, not tested on a live 8360.

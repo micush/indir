@@ -1039,6 +1039,7 @@ const when = (t) => (t && !String(t).startsWith("0001") ? new Date(t).toLocaleSt
 // The Monitor page (named) has the node's name and its addresses in two columns; the cluster address is the name's tooltip.
 const membersTable = (v, onRemove, named) => {
   const roleOf = (p) => (p.is_primary ? "primary" : (p.role || "replica"));
+  const anyErr = v.peers.some((p) => p.error);   // the error column (20 rem wide) only when a node has one to show
   const rows = v.peers.map((p) => h("tr", Object.assign({ class: p.self ? "local" : "" }, onRemove && !p.self ? { tabindex: "0", oncontextmenu: rowMenu([["Delete", () => onRemove(p), "danger"]]) } : {}),
     named ? h("td", { class: "nname", title: p.addr }, p.hostname || p.addr, p.self ? " ★" : "", soakMark(p.soak_sec)) : h("td", { class: "mono" }, p.addr, p.self ? " ★" : "", soakMark(p.soak_sec)),
     named ? h("td", { class: "mono" }, (p.ips && p.ips.length) ? p.ips.map((ip) => h("div", {}, ip)) : "–") : null,
@@ -1047,9 +1048,9 @@ const membersTable = (v, onRemove, named) => {
     h("td", { class: "num" }, p.reachable ? p.epoch : "–"),
     h("td", { class: "num" }, p.version || "–"), h("td", { class: "num" }, p.source_version || "–"),
     h("td", {}, p.self ? "now" : when(p.last_seen)),
-    h("td", { class: "wrap muted" }, p.error || "")));
+    anyErr ? h("td", { class: "wrap muted" }, p.error || "") : null));
   return h("div", { class: "scroll" }, h("table", { class: named ? "tight" : null },
-    h("thead", {}, h("tr", {}, (named ? ["Node name", "Node IP"] : ["Node"]).concat(["Role", "Reachable", "Epoch", "Running", "Source", "Last seen", ""]).map((t, i) => h("th", { class: i >= (named ? 4 : 3) && i <= (named ? 6 : 5) ? "num" : "" }, t)))),
+    h("thead", {}, h("tr", {}, (named ? ["Node name", "Node IP"] : ["Node"]).concat(["Role", "Reachable", "Epoch", "Running", "Source", "Last seen"].concat(anyErr ? [""] : [])).map((t, i) => h("th", { class: i >= (named ? 4 : 3) && i <= (named ? 6 : 5) ? "num" : "" }, t)))),
     h("tbody", {}, rows)));
 };
 const say = (el, kind, ...msg) => kind !== "bad" ? clear(el) : clear(el).append(h("div", { class: "notice " + kind, role: kind === "bad" ? "alert" : "status" }, ...msg));
