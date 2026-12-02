@@ -1,0 +1,563 @@
+package nms
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"sort"
+	"strings"
+	"time"
+
+	"indir/device"
+	"indir/internal/core"
+)
+
+// The queries the web GUI, the CLI and MCP ask.  Each asks every node (fan) and merges: a device polled by one node and then
+// another (a node went away, or came back) reads as one history.
+
+const queryTimeout = 20 * time.Second
+
+// DeviceRow is a device of the inventory as the Devices page lists it.
+type DeviceRow struct {
+	Name     string   `json:"name"`
+	Platform string   `json:"platform"`
+	Address  string   `json:"address"`
+	Tags     []string `json:"tags,omitempty"`
+	Gateways []int    `json:"gateways,omitempty"`
+	Disabled bool     `json:"disabled,omitempty"`
+	// Poller is the node that polls it now (its node ID; "" when nobody can: its site has no node that answers, or it is off).
+	Poller string `json:"poller,omitempty"`
+	// Pending: no node has been given it yet (it was just added, or the poller is starting); not polled yet, not "no poller".
+	Pending bool      `json:"pending,omitempty"`
+	Here    bool      `json:"here,omitempty"` // this node polls it
+	Copy    string    `json:"copy,omitempty"` // the node that keeps a copy of what it answers
+	Pin     string    `json:"pin,omitempty"`  // the node it is pinned to (settings), whether or not that node polls it now
+	Snap    *Snapshot `json:"snap,omitempty"` // the newest snapshot any node kept, without the long parts
+}
+
+// DevicesReply is the Devices page.
+type DevicesReply struct {
+	Devices []DeviceRow `json:"devices"`
+	Errors  []NodeError `json:"errors,omitempty"`
+	Self    string      `json:"self"`
+}
+
+// Devices lists the inventory with what was last polled of each device.
+func (s *Service) Devices(ctx context.Context) DevicesReply {
+	devs, _, groups := s.inventory()
+	reps, errs := s.fan(ctx, queryMsg{Op: "snaps"}, queryTimeout)
+	newest := map[string]*Snapshot{}
+	for _, r := range reps {
+		for _, sn := range r.Snaps {
+			if o := newest[sn.Device]; o == nil || sn.At > o.At {
+				newest[sn.Device] = sn
+			}
+		}
+	}
+	s.mu.Lock()
+	owner, self, copyOf, placed := s.owner, s.selfID, s.copyOf, s.placed
+	s.mu.Unlock()
+	out := DevicesReply{Errors: errs, Self: self, Devices: make([]DeviceRow, 0, len(devs))}
+	for _, d := range devs {
+		row := DeviceRow{Name: d.Name, Platform: d.Platform, Address: d.Address, Tags: d.Tags, Disabled: d.Disabled, Poller: owner[d.Name], Snap: newest[d.Name], Copy: copyOf[d.Name], Pin: d.PollNode}
+		row.Here = row.Poller != "" && row.Poller == self
+		row.Pending = row.Poller == "" && !d.Disabled && !placed[d.Name]
+		for _, g := range groups {
+			for _, n := range g.Devices {
+				if n == d.Name {
+					row.Gateways = append(row.Gateways, g.GroupID)
+				}
+			}
+		}
+		out.Devices = append(out.Devices, row)
+	}
+	return out
+}
+
+// Device is the newest snapshot of one device, whichever node kept it.
+func (s *Service) Device(ctx context.Context, name string) (*Snapshot, string, []NodeError) {
+	reps, errs := s.fan(ctx, queryMsg{Op: "snap", Device: name}, queryTimeout)
+	var best *Snapshot
+	for _, r := range reps {
+		if r.Snap != nil && r.Snap.Device == name && (best == nil || r.Snap.At > best.At) {
+			best = r.Snap
+		}
+	}
+	owner, _ := s.Owner(name)
+	return best, owner, errs
+}
+
+// Events are the events of one device ("" for all) in the range, newest first, from every node.
+func (s *Service) Events(ctx context.Context, dev string, from, to int64, max int) ([]Event, []NodeError) {
+	if max <= 0 || max > 5000 {
+		max = 1000
+	}
+	reps, errs := s.fan(ctx, queryMsg{Op: "events", Device: dev, From: from, To: to, Max: max}, queryTimeout)
+	var out []Event
+	seen := map[string]bool{} // an event kept by the node that found it and by the device's second node counts once
+	for _, r := range reps {
+		for _, e := range r.Events {
+			k := fmt.Sprint(e.T, "|", e.Device, "|", e.Kind, "|", e.Subject, "|", e.Text)
+			if !seen[k] {
+				seen[k] = true
+				out = append(out, e)
+			}
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].T > out[j].T })
+	if len(out) > max {
+		out = out[:max]
+	}
+	return out, errs
+}
+
+// Series is a chart: the times and, by name, a value for each time (nil where there is none: a gap, a counter that went back).
+type Series struct {
+	T      []int64               `json:"t"`
+	Values map[string][]*float64 `json:"values"`
+	Step   int64                 `json:"step"` // seconds between points after thinning (0: as polled)
+}
+
+// MergedSamples is a device's samples in the range from every node, oldest first; two samples closer than minGap (two nodes that
+// both polled it for a round) count as one.
+func (s *Service) MergedSamples(ctx context.Context, dev string, from, to int64) ([]Sample, []NodeError) {
+	reps, errs := s.fan(ctx, queryMsg{Op: "samples", Device: dev, From: from, To: to}, queryTimeout)
+	var all []Sample
+	for _, r := range reps {
+		all = append(all, r.Samples...)
+	}
+	return mergeSamples(all), errs
+}
+
+const minGap = 5 // seconds
+
+func mergeSamples(all []Sample) []Sample {
+	sort.SliceStable(all, func(i, j int) bool { return all[i].T < all[j].T })
+	out := all[:0]
+	for _, x := range all {
+		if n := len(out); n > 0 && x.T-out[n-1].T < minGap {
+			continue
+		}
+		out = append(out, x)
+	}
+	return out
+}
+
+// IfSeries is an interface's traffic from its counters: bits and packets a second each way, errors and discards a second, and the
+// use of the link in percent (when its speed is known).  Gaps longer than gapAfter are left empty, not drawn across.
+//
+// Each counter is read against the last poll that handed it over, so a poll in which a counter was missing (or which a slow device
+// answered late) leaves no hole: the rate over the longer stretch, an average, is given to every point the stretch covers, as long as
+// the stretch is no longer than gapAfter.  A counter that went back (a restart, a cleared counter, a 32-bit wrap) still gives none.
+func IfSeries(smp []Sample, name string, gapAfter int64) Series {
+	keys := []string{"in_bps", "out_bps", "in_pps", "out_pps", "in_err", "out_err", "in_disc", "out_disc", "in_util", "out_util"}
+	mul := [8]float64{8, 8, 1, 1, 1, 1, 1, 1}
+	out := Series{Values: map[string][]*float64{}}
+	var last [8]int64  // each counter at the last poll that had it
+	var lastT [8]int64 // and when
+	var have [8]bool   // whether there is one
+	var pend [8][]int  // the points since then that had no value for it, to be given the average over the stretch
+	var speed []int64  // the link speed at each point (Mb/s), for the use in percent
+	started := false
+	var placeholder []bool // [i+1]: whether the point i+1 stands for a poll without the interface
+	var prevT int64
+	set := func(k string, i int, v *float64) { out.Values[k][i] = v }
+	for _, x := range smp {
+		cur, ok := x.If[name]
+		if !ok {
+			// a poll without the interface (the device did not answer for its ports in time) is a point with no counters: the
+			// rate over the stretch to the next poll that has them is given to it, as for a counter left out of one poll
+			if !started {
+				continue
+			}
+			cur = [10]int64{-1, -1, -1, -1, -1, -1, -1, -1, -1, 0}
+		}
+		if started {
+			placeholder = append(placeholder, !ok)
+			dt := x.T - prevT
+			n := len(out.T)
+			out.T = append(out.T, x.T)
+			speed = append(speed, cur[9])
+			for _, k := range keys {
+				out.Values[k] = append(out.Values[k], nil)
+			}
+			if dt <= 0 || (gapAfter > 0 && dt > gapAfter) {
+				have, pend = [8]bool{}, [8][]int{} // a stretch too long to draw across: start again
+			} else {
+				for i := 0; i < 8; i++ {
+					if cur[i] < 0 { // not handed over in this poll: it takes the average of the stretch to the next poll that has it
+						if have[i] {
+							pend[i] = append(pend[i], n)
+						}
+						continue
+					}
+					if have[i] {
+						if span := x.T - lastT[i]; span > 0 && (gapAfter <= 0 || span <= gapAfter) && cur[i] >= last[i] {
+							v := float64(cur[i]-last[i]) * mul[i] / float64(span)
+							set(keys[i], n, &v)
+							for _, j := range pend[i] {
+								w := v
+								set(keys[i], j, &w)
+							}
+						}
+					}
+					pend[i] = nil
+				}
+			}
+		}
+		for i := 0; i < 8; i++ {
+			if cur[i] >= 0 {
+				last[i], lastT[i], have[i] = cur[i], x.T, true
+			}
+		}
+		started, prevT = started || ok, x.T
+	}
+	// polls without the interface after its last real point say nothing (it may be gone for good): not kept
+	for n := len(out.T); n > 0 && placeholder[n-1]; n-- {
+		out.T = out.T[:n-1]
+		speed = speed[:n-1]
+		for _, k := range keys {
+			out.Values[k] = out.Values[k][:n-1]
+		}
+	}
+	// the use of the link, from the rates in and out and the speed at each point
+	for j := 0; j < 2; j++ {
+		for i, v := range out.Values[keys[j]] {
+			if sp := speed[i]; v != nil && sp > 0 {
+				u := math.Min(100, *v/(float64(sp)*1e6)*100)
+				out.Values[keys[8+j]][i] = &u
+			}
+		}
+	}
+	return out
+}
+
+// GaugeSeries is a reading as it was polled: the CPU, the memory, a sensor or a probe's figures.
+func GaugeSeries(smp []Sample, pick func(Sample) map[string]*float64, gapAfter int64) Series {
+	out := Series{Values: map[string][]*float64{}}
+	names := map[string]bool{}
+	for _, x := range smp {
+		for k := range pick(x) {
+			names[k] = true
+		}
+	}
+	for _, x := range smp {
+		vals := pick(x)
+		out.T = append(out.T, x.T)
+		for k := range names {
+			out.Values[k] = append(out.Values[k], vals[k])
+		}
+	}
+	// a poll that did not get the reading (the device answered its other reads, or this one too late) leaves no hole: the line
+	// runs straight from the reading before to the one after, as long as they are no more than gapAfter apart
+	for _, vs := range out.Values {
+		for i := 0; i < len(vs); i++ {
+			if vs[i] != nil {
+				continue
+			}
+			j := i
+			for j < len(vs) && vs[j] == nil {
+				j++
+			}
+			if i > 0 && j < len(vs) && vs[i-1] != nil && (gapAfter <= 0 || out.T[j]-out.T[i-1] <= gapAfter) {
+				a, b, ta, tb := *vs[i-1], *vs[j], float64(out.T[i-1]), float64(out.T[j])
+				for m := i; m < j; m++ {
+					v := a + (b-a)*(float64(out.T[m])-ta)/(tb-ta)
+					vs[m] = &v
+				}
+			}
+			i = j
+		}
+	}
+	return out
+}
+
+// TrimLead drops the points before the first one that has a value: a figure kept only from some version on (services, uptime)
+// does not stretch the chart back over the hours before it was kept.
+func TrimLead(s Series) Series {
+	first := -1
+	for i := range s.T {
+		for _, v := range s.Values {
+			if v[i] != nil {
+				first = i
+				break
+			}
+		}
+		if first >= 0 {
+			break
+		}
+	}
+	if first <= 0 {
+		return s
+	}
+	out := Series{T: s.T[first:], Values: make(map[string][]*float64, len(s.Values)), Step: s.Step}
+	for k, v := range s.Values {
+		out.Values[k] = v[first:]
+	}
+	return out
+}
+
+// EndGap makes an outage that is still going show: when the last point is older than gap before the end of the range, an empty
+// point at the end is added, so the chart runs to the end and the stretch between is a gap.
+func EndGap(s Series, to, gap int64) Series {
+	if len(s.T) == 0 || gap <= 0 || to-s.T[len(s.T)-1] <= gap {
+		return s
+	}
+	out := Series{T: append(append([]int64{}, s.T...), to), Values: make(map[string][]*float64, len(s.Values)), Step: s.Step}
+	for k, v := range s.Values {
+		out.Values[k] = append(append([]*float64{}, v...), nil)
+	}
+	return out
+}
+
+// Thin cuts a series to at most max points by averaging the points of equal stretches of time (a stretch with no value stays
+// empty).
+func Thin(s Series, max int) Series {
+	if max <= 0 || len(s.T) <= max {
+		return s
+	}
+	from, to := s.T[0], s.T[len(s.T)-1]
+	step := (to-from)/int64(max) + 1 // max stretches cover from..to, the last one included
+	out := Series{Values: map[string][]*float64{}, Step: step}
+	type acc struct {
+		sum float64
+		n   int
+	}
+	i := 0
+	for b := from; b <= to && i < len(s.T); b += step {
+		sums := map[string]*acc{}
+		any := false
+		for ; i < len(s.T) && s.T[i] < b+step; i++ {
+			any = true
+			for k, vs := range s.Values {
+				if vs[i] != nil {
+					a := sums[k]
+					if a == nil {
+						a = &acc{}
+						sums[k] = a
+					}
+					a.sum += *vs[i]
+					a.n++
+				}
+			}
+		}
+		if !any {
+			continue
+		}
+		out.T = append(out.T, b+step/2)
+		for k := range s.Values {
+			if a := sums[k]; a != nil {
+				v := a.sum / float64(a.n)
+				out.Values[k] = append(out.Values[k], &v)
+			} else {
+				out.Values[k] = append(out.Values[k], nil)
+			}
+		}
+	}
+	return out
+}
+
+// HealthPick, SensorPick and ProbePick choose what a gauge series shows.
+func HealthPick(x Sample) map[string]*float64 {
+	return map[string]*float64{"cpu": x.CPU, "mem": x.Mem}
+}
+
+func SensorPick(x Sample) map[string]*float64 {
+	out := make(map[string]*float64, len(x.Sens))
+	for k, v := range x.Sens {
+		v := v
+		out[k] = &v
+	}
+	return out
+}
+
+// MemoryPick is each memory's use (%), StoragePick each file system's.
+func MemoryPick(x Sample) map[string]*float64  { return pickMap(x.MemP) }
+func StoragePick(x Sample) map[string]*float64 { return pickMap(x.Disk) }
+
+func pickMap(m map[string]float64) map[string]*float64 {
+	out := make(map[string]*float64, len(m))
+	for k, v := range m {
+		v := v
+		out[k] = &v
+	}
+	return out
+}
+
+// UptimePick is the device's uptime in seconds.
+func UptimePick(x Sample) map[string]*float64 { return map[string]*float64{"uptime": x.Up} }
+
+// ServicePick is a watched service: 1 while it runs, 0 when it does not.
+func ServicePick(name string) func(Sample) map[string]*float64 {
+	return func(x Sample) map[string]*float64 {
+		v, ok := x.Svc[name]
+		if !ok {
+			return map[string]*float64{}
+		}
+		return map[string]*float64{"up": &v}
+	}
+}
+
+func ProbePick(id string) func(Sample) map[string]*float64 {
+	return func(x Sample) map[string]*float64 {
+		p, ok := x.Probe[id]
+		if !ok {
+			return map[string]*float64{}
+		}
+		return map[string]*float64{"rtt": p.RTT, "loss": p.Loss, "jitter": p.Jit, "mos": p.MOS}
+	}
+}
+
+// PollEvery is the polling interval in force.
+func (s *Service) PollEvery() time.Duration {
+	p, _, _ := s.settings()
+	return p
+}
+
+// PollEveryOf is how often one device is polled: its own interval, else the cluster's.
+func (s *Service) PollEveryOf(name string) time.Duration {
+	p, _, _ := s.settings()
+	if s.sup != nil {
+		if dc := s.sup.Config(); dc != nil {
+			for _, d := range dc.Settings.Devices {
+				if d.Name == name {
+					return deviceEvery(d, p)
+				}
+			}
+		}
+	}
+	return p
+}
+
+// IfRate is an interface's traffic over the last two samples.
+type IfRate struct {
+	InBps   float64  `json:"in_bps"`
+	OutBps  float64  `json:"out_bps"`
+	InPps   float64  `json:"in_pps"`
+	OutPps  float64  `json:"out_pps"`
+	InErr   float64  `json:"in_err"`
+	OutErr  float64  `json:"out_err"`
+	InDisc  float64  `json:"in_disc"`
+	OutDisc float64  `json:"out_disc"`
+	InUtil  *float64 `json:"in_util,omitempty"`
+	OutUtil *float64 `json:"out_util,omitempty"`
+}
+
+// LastRates is each interface's traffic between the last two samples of a device (from every node), by name.
+func (s *Service) LastRates(ctx context.Context, dev string) map[string]IfRate {
+	now := s.now().Unix()
+	back := int64(s.PollEvery()/time.Second) * 3
+	smp, _ := s.MergedSamples(ctx, dev, now-back, now)
+	if len(smp) < 2 {
+		return nil
+	}
+	a, b := smp[len(smp)-2], smp[len(smp)-1]
+	out := map[string]IfRate{}
+	for name := range b.If {
+		if _, ok := a.If[name]; !ok {
+			continue
+		}
+		ser := IfSeries([]Sample{a, b}, name, 0)
+		if len(ser.T) != 1 {
+			continue
+		}
+		v := func(k string) float64 {
+			if p := ser.Values[k][0]; p != nil {
+				return *p
+			}
+			return 0
+		}
+		r := IfRate{InBps: v("in_bps"), OutBps: v("out_bps"), InPps: v("in_pps"), OutPps: v("out_pps"), InErr: v("in_err"), OutErr: v("out_err"), InDisc: v("in_disc"), OutDisc: v("out_disc"),
+			InUtil: ser.Values["in_util"][0], OutUtil: ser.Values["out_util"][0]}
+		out[name] = r
+	}
+	return out
+}
+
+// AlertState is one thing an alert rule looks at, for the alerts of this node (the main package's alert engine): only the
+// devices this node polls are reported, so a device's alert is raised once in the cluster, by the node that polls it.
+type AlertState struct {
+	Rule, Subject, Message string
+	Bad                    bool
+	Value                  float64
+}
+
+// partGood are the states that mean a power supply, fan or sensor is fine, or that its slot is empty, written as partOK
+// compares them: lower case, without spaces, hyphens or underscores.  IOS-XE says "Norm" for fine and "NotExist" for an
+// empty slot; ENVMON "ok" and "not present"; other systems "normal", "good", "absent", "not installed".
+var partGood = map[string]bool{"": true, "ok": true, "normal": true, "norm": true, "good": true, "green": true, "running": true,
+	"up": true, "on": true, "online": true, "poweron": true, "completed": true,
+	"notpresent": true, "notexist": true, "notexists": true, "absent": true, "notinstalled": true, "empty": true}
+
+// partOK says whether a part's state is fine (or its slot empty), however the device spells it.
+func partOK(state string) bool {
+	k := strings.Map(func(r rune) rune {
+		if r == ' ' || r == '-' || r == '_' {
+			return -1
+		}
+		return r
+	}, strings.ToLower(strings.TrimSpace(state)))
+	return partGood[k]
+}
+
+// AlertStates are the alert rules' readings of the devices this node polls: whether each answers, its routing sessions, its
+// power supplies, fans and sensors, its probes, its CPU and memory, and its interfaces that have a description (a port someone
+// named is one that matters; that rule is off unless switched on).
+func (s *Service) AlertStates() []AlertState {
+	s.mu.Lock()
+	var snaps []*Snapshot
+	for name, st := range s.devs {
+		if s.owner[name] == s.selfID && st.last != nil {
+			snaps = append(snaps, st.last)
+		}
+	}
+	s.mu.Unlock()
+	sort.Slice(snaps, func(i, j int) bool { return snaps[i].Device < snaps[j].Device })
+	var out []AlertState
+	for _, sn := range snaps {
+		d := sn.Device
+		out = append(out, AlertState{Rule: "device_down", Subject: d, Bad: sn.Status == "bad", Message: d + " is not answering: " + sn.Detail})
+		if sn.Status == "bad" {
+			continue // what it said last time is not news
+		}
+		if sn.Peers != nil {
+			for _, p := range sn.Peers.Peers {
+				if p.AdminDown {
+					continue
+				}
+				out = append(out, AlertState{Rule: "device_session_down", Subject: d + " " + p.Protocol + " " + p.VRF + " " + p.Address, Bad: !p.Up,
+					Message: d + ": " + peerText(p) + " is " + p.State})
+			}
+		}
+		if r := sn.Resources; r != nil {
+			for _, x := range r.Sensors {
+				if x.Kind == "temperature" && x.State == "" {
+					continue
+				}
+				out = append(out, AlertState{Rule: "device_part_failed", Subject: d + " " + x.Name, Bad: !partOK(x.State),
+					Message: fmt.Sprintf("%s: %s %s is %s", d, x.Kind, x.Name, x.State)})
+			}
+			if r.CPU != nil {
+				out = append(out, AlertState{Rule: "device_cpu_high", Subject: d, Value: r.CPU.Now, Message: fmt.Sprintf("%s: CPU at %.0f%%", d, r.CPU.Now)})
+			}
+			if hi, ok := device.MemoryPercent(r.Memory); ok {
+				out = append(out, AlertState{Rule: "device_memory_high", Subject: d, Value: hi, Message: fmt.Sprintf("%s: memory %.0f%% in use", d, hi)})
+			}
+		}
+		for _, v := range sn.Services {
+			out = append(out, AlertState{Rule: "device_service_down", Subject: d + " " + v.Name, Bad: !v.Up, Message: d + ": service " + v.Name + " is " + v.State})
+		}
+		for _, p := range sn.Probes {
+			out = append(out, AlertState{Rule: "device_probe_failing", Subject: d + " " + p.ID, Bad: p.State != "" && p.State != "ok",
+				Message: fmt.Sprintf("%s: SLA probe %s to %s is %s", d, core.FirstNonEmpty(p.Tag, p.ID), p.Target, p.State)})
+		}
+		for _, p := range sn.Ports {
+			if p.Description == "" || p.AdminUp == nil || !*p.AdminUp || p.OperUp == nil {
+				continue
+			}
+			out = append(out, AlertState{Rule: "device_interface_down", Subject: d + " " + p.Name, Bad: !*p.OperUp,
+				Message: fmt.Sprintf("%s: interface %s (%s) is down", d, p.Name, p.Description)})
+		}
+	}
+	return out
+}

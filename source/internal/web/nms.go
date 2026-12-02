@@ -1,0 +1,335 @@
+package web
+
+import (
+	"context"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"indir/device"
+	"indir/internal/core"
+	"indir/internal/nms"
+)
+
+// The NMS pages' API (internal/nms).  Every answer is the whole cluster's: the node asked asks the others and merges, so any node
+// answers for every device.  Read-only accounts may use all of it (nothing here changes anything).
+//
+//	GET /api/nms/devices                                  the inventory with each device's poller and latest state
+//	GET /api/nms/device?name=D                            one device's latest snapshot, in full
+//	GET /api/nms/series?device=D&kind=K[&key=X]&range=R   a chart: kind if (key: interface), health, sensors, probe (key: probe ID), service (key: service name)
+//	GET /api/nms/events?[device=D]&range=R[&max=N]        the changes polls found, newest first
+
+func (w *WebServer) nmsGate(rw http.ResponseWriter) bool {
+	if nms.Svc == nil {
+		core.JsonError(rw, http.StatusServiceUnavailable, "the poller is not running on this node")
+		return false
+	}
+	return true
+}
+
+// nmsRange reads range= (15m, 1h, 6h, 1d, 7d, 30d, 90d; 1h when absent) as from..to in unix seconds.
+func nmsRange(r *http.Request) (from, to int64, ok bool) {
+	spans := map[string]time.Duration{"15m": 15 * time.Minute, "1h": time.Hour, "6h": 6 * time.Hour, "1d": 24 * time.Hour, "7d": 7 * 24 * time.Hour,
+		"30d": 30 * 24 * time.Hour, "90d": 90 * 24 * time.Hour}
+	rg := r.URL.Query().Get("range")
+	if rg == "" {
+		rg = "1h"
+	}
+	d, ok := spans[rg]
+	if !ok {
+		return 0, 0, false
+	}
+	now := time.Now()
+	return now.Add(-d).Unix(), now.Unix(), true
+}
+
+func (w *WebServer) handleNMSDevices(rw http.ResponseWriter, r *http.Request, s *Session) {
+	if !w.nmsGate(rw) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	rep := nms.Svc.Devices(ctx)
+	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"devices": rep.Devices, "node_errors": rep.Errors, "self": rep.Self,
+		"nodes": w.nmsNodeNames(), "poll_s": int(nms.Svc.PollEvery() / time.Second)}})
+}
+
+// GET /api/nms/dashboard: the Dashboard page (the whole cluster), with the node names for its poller column.
+func (w *WebServer) handleNMSDashboard(rw http.ResponseWriter, r *http.Request, s *Session) {
+	if !w.nmsGate(rw) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": nms.Svc.Dashboard(ctx), "nodes": w.nmsNodeNames()})
+}
+
+// nmsNodeNames is the host name of every node by its node ID, for the Poller column.
+func (w *WebServer) nmsNodeNames() map[string]string {
+	out := map[string]string{}
+	if w.Mg == nil || w.Mg.Cluster() == nil || !w.Mg.Cluster().Enabled() {
+		return out
+	}
+	for _, p := range w.Mg.Cluster().View().Peers {
+		name := core.FirstNonEmpty(p.Hostname, p.Addr)
+		if p.NodeID != "" {
+			out[p.NodeID] = name
+		}
+	}
+	return out
+}
+
+func (w *WebServer) handleNMSDevice(rw http.ResponseWriter, r *http.Request, s *Session) {
+	if !w.nmsGate(rw) {
+		return
+	}
+	name := r.URL.Query().Get("name")
+	if name == "" {
+		core.JsonError(rw, http.StatusBadRequest, "name= is the device")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	sn, owner, errs := nms.Svc.Device(ctx, name)
+	platform := ""
+	var watch []string // the services chosen to watch (the device's option services): what is configured, whether or not a poll has read them yet
+	if dc, _, err := w.Mg.LiveConfig(); err == nil {
+		for _, d := range dc.EffectiveDevices() {
+			if d.Name == name {
+				platform, watch = d.Platform, device.WatchedServices(d)
+			}
+		}
+	}
+	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"platform": platform, "watch": watch, "snap": sn, "poller": owner, "copy": nms.Svc.CopyOn(name), "rates": nms.Svc.LastRates(ctx, name), "node_errors": errs,
+		"nodes": w.nmsNodeNames(), "poll_s": int(nms.Svc.PollEveryOf(name) / time.Second), "cluster_poll_s": int(nms.Svc.PollEvery() / time.Second), "collectors": nms.Svc.CollectorKinds()}})
+}
+
+func (w *WebServer) handleNMSSeries(rw http.ResponseWriter, r *http.Request, s *Session) {
+	if !w.nmsGate(rw) {
+		return
+	}
+	q := r.URL.Query()
+	dev, kind, key := q.Get("device"), q.Get("kind"), q.Get("key")
+	from, to, ok := nmsRange(r)
+	if dev == "" || !ok {
+		core.JsonError(rw, http.StatusBadRequest, "device= and range= (15m, 1h, 6h, 1d, 7d, 30d, 90d)")
+		return
+	}
+	max := 600
+	if n, err := strconv.Atoi(q.Get("points")); err == nil && n >= 50 && n <= 5000 {
+		max = n
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	smp, errs := nms.Svc.MergedSamples(ctx, dev, from, to)
+	gap := int64(nms.Svc.PollEvery()/time.Second) * 3
+	var ser nms.Series
+	switch kind {
+	case "if":
+		if key == "" {
+			core.JsonError(rw, http.StatusBadRequest, "key= is the interface")
+			return
+		}
+		ser = nms.IfSeries(smp, key, gap)
+	case "health":
+		ser = nms.GaugeSeries(smp, nms.HealthPick, gap)
+	case "sensors":
+		ser = nms.GaugeSeries(smp, nms.SensorPick, gap)
+	case "memory":
+		ser = nms.GaugeSeries(smp, nms.MemoryPick, gap)
+	case "storage":
+		ser = nms.GaugeSeries(smp, nms.StoragePick, gap)
+	case "probe":
+		if !strings.Contains(key, ":") && key != "ping" { // IP SLA and ping-MIB IDs hold a colon; a ping device's own probe is "ping"
+			core.JsonError(rw, http.StatusBadRequest, "key= is the probe's ID")
+			return
+		}
+		ser = nms.GaugeSeries(smp, nms.ProbePick(key), gap)
+	case "uptime":
+		ser = nms.TrimLead(nms.GaugeSeries(smp, nms.UptimePick, gap))
+	case "service":
+		if key == "" {
+			core.JsonError(rw, http.StatusBadRequest, "key= is the service")
+			return
+		}
+		ser = nms.TrimLead(nms.GaugeSeries(smp, nms.ServicePick(key), gap))
+	default:
+		core.JsonError(rw, http.StatusBadRequest, "kind= is if, health, sensors, memory, storage, uptime, probe or service")
+		return
+	}
+	ser = nms.Thin(ser, max)
+	ser = nms.EndGap(ser, to, gap)
+	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"series": ser, "from": from, "to": to, "node_errors": errs}})
+}
+
+func (w *WebServer) handleNMSEvents(rw http.ResponseWriter, r *http.Request, s *Session) {
+	if !w.nmsGate(rw) {
+		return
+	}
+	from, to, ok := nmsRange(r)
+	if !ok {
+		core.JsonError(rw, http.StatusBadRequest, "range= is 15m, 1h, 6h, 1d, 7d, 30d or 90d")
+		return
+	}
+	max, _ := strconv.Atoi(r.URL.Query().Get("max"))
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	evs, errs := nms.Svc.Events(ctx, r.URL.Query().Get("device"), from, to, max)
+	if evs == nil {
+		evs = []nms.Event{}
+	}
+	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"events": evs, "node_errors": errs}})
+}
+
+// handleNMSFlows is a device's Flows: what the FlowDirector clusters of the inventory saw it export (nms/collect.go).
+func (w *WebServer) handleNMSFlows(rw http.ResponseWriter, r *http.Request, s *Session) {
+	if !w.nmsGate(rw) {
+		return
+	}
+	dev := r.URL.Query().Get("device")
+	from, to, ok := nmsRange(r)
+	if dev == "" || !ok {
+		core.JsonError(rw, http.StatusBadRequest, "device= and range= (15m, 1h, 6h, 1d, 7d, 30d, 90d)")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
+	defer cancel()
+	rep, err := nms.Svc.Flows(ctx, dev, from, to)
+	if err != nil {
+		core.JsonError(rw, http.StatusBadRequest, err.Error())
+		return
+	}
+	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": rep})
+}
+
+// handleNMSLogs is a device's Logs: what the LogDirector clusters of the inventory received from it (nms/collect.go).
+func (w *WebServer) handleNMSLogs(rw http.ResponseWriter, r *http.Request, s *Session) {
+	if !w.nmsGate(rw) {
+		return
+	}
+	q := r.URL.Query()
+	dev := q.Get("device")
+	from, to, ok := nmsRange(r)
+	if dev == "" || !ok {
+		core.JsonError(rw, http.StatusBadRequest, "device= and range= (15m, 1h, 6h, 1d, 7d, 30d, 90d)")
+		return
+	}
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
+	defer cancel()
+	rep, err := nms.Svc.Logs(ctx, dev, from, to, strings.TrimSpace(q.Get("q")), q.Get("severity"), q.Get("host"), q.Get("program"), limit)
+	if err != nil {
+		core.JsonError(rw, http.StatusBadRequest, err.Error())
+		return
+	}
+	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": rep})
+}
+
+// handleNMSConfigs is a device's Configs: the versions of its configuration that the ConfigDirector clusters of the inventory hold (nms/configs.go).
+func (w *WebServer) handleNMSConfigs(rw http.ResponseWriter, r *http.Request, s *Session) {
+	if w.ro(s) { // configurations hold what the network keeps secret: a read-only account does not see them (the tab is not offered either)
+		core.JsonError(rw, http.StatusForbidden, "configurations are not available to a read-only account")
+		return
+	}
+	if !w.nmsGate(rw) {
+		return
+	}
+	dev := r.URL.Query().Get("device")
+	if dev == "" {
+		core.JsonError(rw, http.StatusBadRequest, "device=")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
+	defer cancel()
+	rep, err := nms.Svc.Configs(ctx, dev)
+	if err != nil {
+		core.JsonError(rw, http.StatusBadRequest, err.Error())
+		return
+	}
+	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": rep})
+}
+
+// handleNMSConfigDiff is what changed between two versions (collector=, backup= as Configs gave them, from=, to=, noise=0 to show time stamps).
+func (w *WebServer) handleNMSConfigDiff(rw http.ResponseWriter, r *http.Request, s *Session) {
+	if w.ro(s) { // configurations hold what the network keeps secret: a read-only account does not see them (the tab is not offered either)
+		core.JsonError(rw, http.StatusForbidden, "configurations are not available to a read-only account")
+		return
+	}
+	if !w.nmsGate(rw) {
+		return
+	}
+	q := r.URL.Query()
+	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
+	defer cancel()
+	n, _ := strconv.Atoi(q.Get("context"))
+	if q.Get("context") == "" {
+		n = 3
+	}
+	v, err := nms.Svc.ConfigDiff(ctx, q.Get("collector"), q.Get("backup"), q.Get("from"), q.Get("to"), q.Get("noise") != "0", n)
+	if err != nil {
+		core.JsonError(rw, http.StatusBadRequest, err.Error())
+		return
+	}
+	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": v})
+}
+
+// handleNMSConfigText is one configuration, a part at a time (offset= is next_offset of the part before).
+func (w *WebServer) handleNMSConfigText(rw http.ResponseWriter, r *http.Request, s *Session) {
+	if w.ro(s) { // configurations hold what the network keeps secret: a read-only account does not see them (the tab is not offered either)
+		core.JsonError(rw, http.StatusForbidden, "configurations are not available to a read-only account")
+		return
+	}
+	if !w.nmsGate(rw) {
+		return
+	}
+	q := r.URL.Query()
+	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
+	defer cancel()
+	off, _ := strconv.Atoi(q.Get("offset"))
+	v, err := nms.Svc.ConfigText(ctx, q.Get("collector"), q.Get("backup"), q.Get("version"), off)
+	if err != nil {
+		core.JsonError(rw, http.StatusBadRequest, err.Error())
+		return
+	}
+	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": v})
+}
+
+// handleNMSRecheck polls a device again now: the node that polls it is told to, and does it at its next round.
+func (w *WebServer) handleNMSRecheck(rw http.ResponseWriter, r *http.Request, s *Session) {
+	if !w.nmsGate(rw) {
+		return
+	}
+	name := r.URL.Query().Get("name")
+	if name == "" {
+		core.JsonError(rw, http.StatusBadRequest, "name= is the device")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	if !nms.Svc.Recheck(ctx, name) {
+		core.JsonError(rw, http.StatusConflict, "No node polls "+name+" now (it is paused, or not in the inventory).")
+		return
+	}
+	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"queued": name}})
+}
+
+// handleNMSServices lists every service of a Linux or Windows device, for choosing the ones to watch (the option services).
+func (w *WebServer) handleNMSServices(rw http.ResponseWriter, r *http.Request, s *Session) {
+	if !w.nmsGate(rw) {
+		return
+	}
+	name := r.URL.Query().Get("name")
+	if name == "" {
+		core.JsonError(rw, http.StatusBadRequest, "name= is the device")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
+	defer cancel()
+	l, err := nms.Svc.ServicesOf(ctx, name)
+	if err != nil {
+		core.JsonError(rw, http.StatusBadGateway, err.Error())
+		return
+	}
+	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"services": l}})
+}

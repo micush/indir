@@ -1,0 +1,365 @@
+package nms
+
+import (
+	"bufio"
+	"compress/gzip"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"indir/device"
+)
+
+// What a node keeps, under <state>/nms:
+//
+//	snap/<device>.json            the latest snapshot of each device this node polled (what the device said, last time)
+//	series/<device>/<day>.jsonl   one Sample a line, for the counters, the health and the probes; days before today are gzipped
+//	events.jsonl, events.1.jsonl  what changed (Event), newest last; the file is turned over at eventsMaxBytes
+//
+// Each node keeps only what it polled itself.  A query asks every node and merges (cluster.go), so a device that moved from one
+// node to another reads as one history.
+
+// Sample is one round of a device's fast reads.  If is by interface name: [in octets, out octets, in packets, out packets,
+// in errors, out errors, in discards, out discards, oper (1 up, 0 down, -1 not known), speed in Mb/s] (counters as the device
+// gave them; the rates are worked out when asked).  Mem is the highest used percent of the memory pools.  Sens is the readings
+// of the sensors that have one, by name.  Probe is by probe ID.
+type Sample struct {
+	T     int64                  `json:"t"`
+	Node  string                 `json:"n,omitempty"`
+	If    map[string][10]int64   `json:"if,omitempty"`
+	CPU   *float64               `json:"cpu,omitempty"`
+	Mem   *float64               `json:"mem,omitempty"`
+	Sens  map[string]float64     `json:"sens,omitempty"`
+	MemP  map[string]float64     `json:"memp,omitempty"` // each memory's use (%), by name (v32)
+	Disk  map[string]float64     `json:"disk,omitempty"` // each file system's use (%), by name (v32)
+	Probe map[string]ProbeSample `json:"probe,omitempty"`
+	Up    *float64               `json:"up,omitempty"`  // the device's uptime in seconds as of this round (v79)
+	Svc   map[string]float64     `json:"svc,omitempty"` // each watched service: 1 running, 0 not (v78)
+}
+
+// ProbeSample is a probe's result in one round.
+type ProbeSample struct {
+	RTT   *float64 `json:"r,omitempty"`
+	Loss  *float64 `json:"l,omitempty"`
+	Jit   *float64 `json:"j,omitempty"`
+	MOS   *float64 `json:"m,omitempty"`
+	State string   `json:"s,omitempty"`
+}
+
+// Snapshot is the latest state of a device as the node that polls it knows it.  Each part has the time it was read (unix
+// seconds); a part that has not been read yet is empty.  Errors are the reads that failed in the latest round, by read.
+type Snapshot struct {
+	Device      string             `json:"device"`
+	Node        string             `json:"node"`
+	At          int64              `json:"at"`
+	Status      string             `json:"status"` // ok, warn (some reads failed), bad (none answered)
+	Detail      string             `json:"detail,omitempty"`
+	DurationMS  int64              `json:"duration_ms,omitempty"`
+	LateS       int64              `json:"late_s,omitempty"` // how long after it was due the poll started (0: on time)
+	Facts       *device.Facts      `json:"facts,omitempty"`
+	FactsAt     int64              `json:"facts_at,omitempty"`
+	Ports       []device.Port      `json:"ports,omitempty"`
+	PortsAt     int64              `json:"ports_at,omitempty"`
+	Resources   *device.Resources  `json:"resources,omitempty"`
+	ResAt       int64              `json:"resources_at,omitempty"`
+	Services    []device.Service   `json:"services,omitempty"`
+	ServicesAt  int64              `json:"services_at,omitempty"`
+	Probes      []device.Probe     `json:"probes,omitempty"`
+	ProbesAt    int64              `json:"probes_at,omitempty"`
+	Neighbors   []device.Neighbor  `json:"neighbors,omitempty"`
+	NeighAt     int64              `json:"neighbors_at,omitempty"`
+	Routing     *device.Routing    `json:"routing,omitempty"`
+	Peers       *device.PeerReport `json:"peers,omitempty"` // BGP, OSPF, OSPFv3 and BFD neighbors in one shape
+	PeersAt     int64              `json:"peers_at,omitempty"`
+	PeersUp     int                `json:"peers_up,omitempty"`   // the list carries these counts instead of the peers
+	PeersDown   int                `json:"peers_down,omitempty"` // down and not switched off on the device
+	RoutingAt   int64              `json:"routing_at,omitempty"`
+	Wireless    *device.Wireless   `json:"wireless,omitempty"` // the managed access points, wireless clients and switches of a controller
+	WirelessAt  int64              `json:"wireless_at,omitempty"`
+	Routes      []device.Route     `json:"routes,omitempty"`
+	RouteCount  int                `json:"route_count,omitempty"`
+	RoutesAt    int64              `json:"routes_at,omitempty"`
+	Inventory   []device.Component `json:"inventory,omitempty"`
+	InventoryAt int64              `json:"inventory_at,omitempty"`
+	Errors      map[string]string  `json:"errors,omitempty"`
+	Unsupported map[string]bool    `json:"unsupported,omitempty"` // reads the platform has no driver for: not asked again
+}
+
+// Event is one change a poll found.  Kind: device, interface, neighbor, sensor, probe, inventory, resource, wireless.  Severity: ok
+// (something came back), info, warn, bad.
+type Event struct {
+	T        int64  `json:"t"`
+	Device   string `json:"device"`
+	Node     string `json:"node,omitempty"`
+	Kind     string `json:"kind"`
+	Subject  string `json:"subject,omitempty"`
+	From     string `json:"from,omitempty"`
+	To       string `json:"to,omitempty"`
+	Severity string `json:"severity"`
+	Text     string `json:"text"`
+}
+
+const (
+	eventsMaxBytes = 32 << 20
+	maxRoutesKept  = 5000 // the routes kept in a snapshot (the count is always the whole table's)
+)
+
+// Store keeps one node's samples, snapshots and events on disk.
+type Store struct {
+	dir string
+	mu  sync.Mutex // the files: one writer at a time
+	now func() time.Time
+}
+
+// NewStore opens (makes) the store under dir.
+func NewStore(dir string) (*Store, error) {
+	for _, d := range []string{dir, filepath.Join(dir, "snap"), filepath.Join(dir, "series")} {
+		if err := os.MkdirAll(d, 0o750); err != nil {
+			return nil, err
+		}
+	}
+	return &Store{dir: dir, now: time.Now}, nil
+}
+
+func day(t int64) string { return time.Unix(t, 0).UTC().Format("2006-01-02") }
+
+// Append adds a sample of a device.
+func (s *Store) Append(dev string, smp Sample) error {
+	b, err := json.Marshal(smp)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d := filepath.Join(s.dir, "series", dev)
+	if err := os.MkdirAll(d, 0o750); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(filepath.Join(d, day(smp.T)+".jsonl"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o640)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(append(b, '\n'))
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return err
+}
+
+// Samples reads a device's samples from..to (unix seconds, both included), oldest first.
+func (s *Store) Samples(dev string, from, to int64) []Sample {
+	var out []Sample
+	if dev == "" || strings.ContainsAny(dev, `/\`) || dev == "." || dev == ".." {
+		return nil
+	}
+	if to-from > 3660*86400 { // nothing is kept longer than 3650 days: a wider range would only open files that are not there
+		from = to - 3660*86400
+	}
+	for t := from - from%86400; t <= to; t += 86400 {
+		base := filepath.Join(s.dir, "series", dev, day(t)+".jsonl")
+		for _, p := range []string{base, base + ".gz"} {
+			out = append(out, readSamples(p, from, to)...)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].T < out[j].T })
+	return out
+}
+
+func readSamples(path string, from, to int64) []Sample {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	var r io.Reader = f
+	if strings.HasSuffix(path, ".gz") {
+		gz, err := gzip.NewReader(f)
+		if err != nil {
+			return nil
+		}
+		defer gz.Close()
+		r = gz
+	}
+	var out []Sample
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 0, 1<<20), 64<<20)
+	for sc.Scan() {
+		var x Sample
+		if json.Unmarshal(sc.Bytes(), &x) != nil || x.T < from || x.T > to {
+			continue // a line cut short by a crash is skipped
+		}
+		out = append(out, x)
+	}
+	return out
+}
+
+// SaveSnapshot keeps the latest snapshot of a device (written whole, then renamed into place).
+func (s *Store) SaveSnapshot(sn *Snapshot) error {
+	b, err := json.Marshal(sn)
+	if err != nil {
+		return err
+	}
+	p := filepath.Join(s.dir, "snap", sn.Device+".json")
+	tmp := p + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o640); err != nil {
+		return err
+	}
+	return os.Rename(tmp, p)
+}
+
+// LoadSnapshot reads the snapshot this node kept of a device (nil when there is none).
+func (s *Store) LoadSnapshot(dev string) *Snapshot {
+	if dev == "" || strings.ContainsAny(dev, `/\`) || dev == "." || dev == ".." {
+		return nil
+	}
+	b, err := os.ReadFile(filepath.Join(s.dir, "snap", dev+".json"))
+	if err != nil {
+		return nil
+	}
+	var sn Snapshot
+	if json.Unmarshal(b, &sn) != nil || sn.Device != dev {
+		return nil
+	}
+	return &sn
+}
+
+// Snapshots reads every snapshot this node kept.
+func (s *Store) Snapshots() []*Snapshot {
+	ents, _ := os.ReadDir(filepath.Join(s.dir, "snap"))
+	var out []*Snapshot
+	for _, e := range ents {
+		if n, ok := strings.CutSuffix(e.Name(), ".json"); ok {
+			if sn := s.LoadSnapshot(n); sn != nil {
+				out = append(out, sn)
+			}
+		}
+	}
+	return out
+}
+
+// AddEvents appends events to the log, turning it over when it is full.
+func (s *Store) AddEvents(evs []Event) error {
+	if len(evs) == 0 {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p := filepath.Join(s.dir, "events.jsonl")
+	if st, err := os.Stat(p); err == nil && st.Size() > eventsMaxBytes {
+		_ = os.Rename(p, filepath.Join(s.dir, "events.1.jsonl"))
+	}
+	f, err := os.OpenFile(p, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o640)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	w := bufio.NewWriter(f)
+	for _, e := range evs {
+		b, _ := json.Marshal(e)
+		w.Write(append(b, '\n'))
+	}
+	return w.Flush()
+}
+
+// Events reads the events from..to of one device ("" for all), newest first, at most max.
+func (s *Store) Events(dev string, from, to int64, max int) []Event {
+	var out []Event
+	for _, n := range []string{"events.1.jsonl", "events.jsonl"} {
+		f, err := os.Open(filepath.Join(s.dir, n))
+		if err != nil {
+			continue
+		}
+		sc := bufio.NewScanner(f)
+		sc.Buffer(make([]byte, 0, 1<<16), 1<<20)
+		for sc.Scan() {
+			var e Event
+			if json.Unmarshal(sc.Bytes(), &e) != nil || e.T < from || e.T > to || (dev != "" && e.Device != dev) {
+				continue
+			}
+			out = append(out, e)
+		}
+		f.Close()
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].T > out[j].T })
+	if max > 0 && len(out) > max {
+		out = out[:max]
+	}
+	return out
+}
+
+// Tidy gzips the day files before today and deletes the ones older than keepDays, and the snapshots of devices no longer in
+// the inventory that were not written for as long.
+func (s *Store) Tidy(keepDays int, inventory map[string]bool) error {
+	now := s.now().UTC()
+	today := now.Format("2006-01-02")
+	oldest := now.AddDate(0, 0, -keepDays).Format("2006-01-02")
+	s.mu.Lock() // Append may be writing yesterday's file (a round that began before midnight)
+	defer s.mu.Unlock()
+	devDirs, err := os.ReadDir(filepath.Join(s.dir, "series"))
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, dd := range devDirs {
+		if !dd.IsDir() {
+			continue
+		}
+		dp := filepath.Join(s.dir, "series", dd.Name())
+		files, _ := os.ReadDir(dp)
+		left := 0
+		for _, f := range files {
+			name := f.Name()
+			dayName := strings.TrimSuffix(strings.TrimSuffix(name, ".gz"), ".jsonl")
+			p := filepath.Join(dp, name)
+			switch {
+			case dayName < oldest:
+				errs = append(errs, os.Remove(p))
+				continue
+			case strings.HasSuffix(name, ".jsonl") && dayName < today:
+				errs = append(errs, gzipFile(p))
+			}
+			left++
+		}
+		if left == 0 {
+			_ = os.Remove(dp)
+		}
+	}
+	for _, sn := range s.Snapshots() {
+		if !inventory[sn.Device] && now.Sub(time.Unix(sn.At, 0)) > time.Duration(keepDays)*24*time.Hour {
+			errs = append(errs, os.Remove(filepath.Join(s.dir, "snap", sn.Device+".json")))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// gzipFile replaces p with p.gz (appending to a .gz that is there already, as a second member).
+func gzipFile(p string) error {
+	in, err := os.Open(p)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(p+".gz", os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o640)
+	if err != nil {
+		return err
+	}
+	gz := gzip.NewWriter(out)
+	if _, err := io.Copy(gz, in); err != nil {
+		out.Close()
+		return err
+	}
+	if err := gz.Close(); err != nil {
+		out.Close()
+		return err
+	}
+	if err := out.Close(); err != nil {
+		return err
+	}
+	return os.Remove(p)
+}

@@ -1,0 +1,227 @@
+package nms
+
+// The copy of what a node polls, kept on a second node of the device's site (settings.nms_copies, 2 by default), and the polling
+// costs the nodes publish to each other.
+//
+// Every flushEvery the node that polls a device hands its new samples, its events and its latest snapshot to the device's second
+// node (ReplicaOf: the node that would poll it if this one went away), POST /cluster/nms/replica.  The second node keeps them as
+// if it had polled them; the queries already merge every node's samples (two equal times count once) and now drop equal events,
+// so the copy is never counted twice.  A second node that does not answer gets the batch with the next flush; past maxQueued
+// samples a device's oldest are dropped (the copy is a safety net, not a queue that grows without end).
+
+import (
+	"context"
+	"encoding/json"
+	"math"
+	"net/http"
+	"sort"
+	"time"
+
+	"indir/internal/cluster"
+	"indir/internal/core"
+)
+
+const (
+	maxQueued       = 240 // samples a device keeps waiting for its second node (4 hours at 60 s)
+	maxQueuedEvents = 2000
+	costStep        = 0.25 // seconds: the smallest cost step; costs are published in powers of two of it
+)
+
+// replBatch is what one node hands another: samples and the latest snapshot by device, and events.
+type replBatch struct {
+	From    string               `json:"from"`
+	Samples map[string][]Sample  `json:"samples,omitempty"`
+	Snaps   map[string]*Snapshot `json:"snaps,omitempty"`
+	Events  []Event              `json:"events,omitempty"`
+}
+
+func (b *replBatch) empty() bool {
+	return len(b.Samples) == 0 && len(b.Snaps) == 0 && len(b.Events) == 0
+}
+
+// queueReplica keeps a poll's results for the device's second node.  Called with s.mu held.
+func (s *Service) queueReplica(node, dev string, smp *Sample, evs []Event, sn *Snapshot) {
+	b := s.outbox[node]
+	if b == nil {
+		b = &replBatch{Samples: map[string][]Sample{}, Snaps: map[string]*Snapshot{}}
+		s.outbox[node] = b
+	}
+	if smp != nil {
+		q := append(b.Samples[dev], *smp)
+		if len(q) > maxQueued {
+			q = q[len(q)-maxQueued:]
+		}
+		b.Samples[dev] = q
+	}
+	b.Events = append(b.Events, evs...)
+	if len(b.Events) > maxQueuedEvents {
+		b.Events = b.Events[len(b.Events)-maxQueuedEvents:]
+	}
+	b.Snaps[dev] = sn
+}
+
+// flushReplicas hands every second node what was queued for it; what a node did not take waits for the next flush (in front of
+// what was polled since).  It runs in the background, one flush at a time.
+func (s *Service) flushReplicas(ctx context.Context) {
+	s.mu.Lock()
+	if s.flushing || len(s.outbox) == 0 {
+		s.mu.Unlock()
+		return
+	}
+	out := s.outbox
+	s.outbox = map[string]*replBatch{}
+	s.flushing = true
+	self := s.selfID
+	s.mu.Unlock()
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		failed := map[string]*replBatch{}
+		for node, b := range out {
+			if b.empty() {
+				continue
+			}
+			b.From = self
+			cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+			err := s.replSend(cctx, node, b)
+			cancel()
+			if err != nil {
+				failed[node] = b
+			}
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.flushing = false
+		for node, old := range failed { // put it back in front of what came since
+			nb := s.outbox[node]
+			if nb == nil {
+				s.outbox[node] = old
+				continue
+			}
+			for dev, q := range nb.Samples {
+				q = append(old.Samples[dev], q...)
+				if len(q) > maxQueued {
+					q = q[len(q)-maxQueued:]
+				}
+				old.Samples[dev] = q
+			}
+			for dev, sn := range nb.Snaps {
+				old.Snaps[dev] = sn
+			}
+			old.Events = append(old.Events, nb.Events...)
+			if len(old.Events) > maxQueuedEvents {
+				old.Events = old.Events[len(old.Events)-maxQueuedEvents:]
+			}
+			s.outbox[node] = old
+		}
+	}()
+}
+
+// peerByID is the cluster peer with the node ID (nil when it is not known).
+func (s *Service) peerByID(id string) *cluster.ClusterPeer {
+	for _, p := range s.otherPeers() {
+		if p.NodeID == id {
+			return &p
+		}
+	}
+	return nil
+}
+
+func (s *Service) sendReplica(ctx context.Context, node string, b *replBatch) error {
+	p := s.peerByID(node)
+	if p == nil {
+		return errNoPeer
+	}
+	var r struct{}
+	return s.cl.CallRetry(ctx, *p, "POST", "/cluster/nms/replica", b, &r, 20*time.Second)
+}
+
+type nmsErr string
+
+func (e nmsErr) Error() string { return string(e) }
+
+const errNoPeer = nmsErr("that node is not in the cluster")
+
+func handleReplica(rw http.ResponseWriter, r *http.Request, caller cluster.ClusterPeer, body []byte) {
+	var b replBatch
+	if json.Unmarshal(body, &b) != nil {
+		core.JsonError(rw, http.StatusBadRequest, "bad request")
+		return
+	}
+	if Svc == nil {
+		core.JsonError(rw, http.StatusServiceUnavailable, "this node runs no poller")
+		return
+	}
+	if err := Svc.takeReplica(&b); err != nil {
+		core.JsonError(rw, http.StatusInternalServerError, err.Error())
+		return
+	}
+	core.WriteJSON(rw, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// takeReplica keeps another node's batch.  A snapshot older than the one this node has (it polls the device itself now, or
+// another copy came first) is not kept.
+func (s *Service) takeReplica(b *replBatch) error {
+	devs := make([]string, 0, len(b.Samples))
+	for dev := range b.Samples {
+		devs = append(devs, dev)
+	}
+	sort.Strings(devs)
+	for _, dev := range devs {
+		for _, smp := range b.Samples[dev] {
+			if err := s.Store.Append(dev, smp); err != nil {
+				return err
+			}
+		}
+	}
+	if err := s.Store.AddEvents(b.Events); err != nil {
+		return err
+	}
+	for dev, sn := range b.Snaps {
+		if sn == nil || sn.Device != dev {
+			continue
+		}
+		s.mu.Lock()
+		mine := s.devs[dev]
+		s.mu.Unlock()
+		if mine != nil && mine.last != nil && mine.last.At >= sn.At {
+			continue
+		}
+		if old := s.Store.LoadSnapshot(dev); old != nil && old.At >= sn.At {
+			continue
+		}
+		if err := s.Store.SaveSnapshot(sn); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// nextCost moves a device's published cost toward what its last poll took (seconds).  The cost is published in powers of two of
+// costStep and changes only when the poll is clearly outside its step (by a quarter), so the nodes, which each fetch the costs
+// on their own clock, see the same figures nearly all the time and agree on who polls what.
+func nextCost(cur, took float64) float64 {
+	if took < costStep {
+		took = costStep
+	}
+	step := costStep * math.Pow(2, math.Round(math.Log2(took/costStep)))
+	if cur == 0 || took > cur*1.25*math.Sqrt2 || took < cur/(1.25*math.Sqrt2) {
+		return step
+	}
+	return cur
+}
+
+// fetchCosts is every node's published costs together (this node's own included).  A device two nodes publish (a handover in
+// progress) takes the larger figure, so every node picks the same.
+func (s *Service) fetchCosts(ctx context.Context) map[string]float64 {
+	reps, _ := s.fan(ctx, queryMsg{Op: "costs"}, 8*time.Second)
+	out := map[string]float64{}
+	for _, r := range reps {
+		for dev, c := range r.Costs {
+			if c > out[dev] {
+				out[dev] = c
+			}
+		}
+	}
+	return out
+}

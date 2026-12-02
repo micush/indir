@@ -1,0 +1,800 @@
+package nms
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"indir/device"
+	"indir/internal/cluster"
+	"indir/internal/core"
+)
+
+// What is read, and how often.  The fast reads (interface counters, health, probes) every PollSec (settings.poll_s, 60 s by
+// default); neighbors and the routing protocols every medEvery; the facts, the inventory and the routing table every
+// DeviceFactsMin (6 h by default) and at once when a device is first polled or answers again.
+const (
+	defaultPollSec = 60
+	defaultKeep    = 30
+	defaultMed     = 5 * time.Minute
+	defaultSlow    = 6 * time.Hour
+	roundEvery     = 2 * time.Second  // how often the poller looks at what is due
+	costEvery      = 2 * time.Minute  // how often the costs the other nodes measured are fetched
+	flushEvery     = 30 * time.Second // how often the copies are handed to the second nodes
+	startWait      = 30 * time.Second // after a start, how long to wait for the other nodes' first answers before polling
+	lateAfter      = 10 * time.Second // a poll that starts this long after it was due says so
+	maxParallel    = 64               // devices polled at once by one node (a poll mostly waits on the device)
+	tidyEvery      = time.Hour
+)
+
+// Service is this node's poller and store.  Svc is the one the daemon runs (nil when it runs none).
+type Service struct {
+	sup   *core.Supervisor
+	cl    *cluster.Cluster
+	Store *Store
+
+	mu      sync.Mutex
+	devs    map[string]*devState // the devices this node polls, or polled lately
+	owner   map[string]string    // the last assignment: device -> node ID
+	placed  map[string]bool      // the devices the last assignment looked at (one added since has no poller yet, and is not "no poller")
+	selfID  string
+	started time.Time
+	sem     chan struct{}
+	now     func() time.Time
+	open    func(device.Device, device.Credential) (device.Driver, error)              // device.Open (tests replace it)
+	members func() []Member                                                            // the cluster's view (tests replace it)
+	fetch   func(ctx context.Context, dev string) *Snapshot                            // the newest snapshot another node kept (handover)
+	invFn   func() ([]device.Device, map[string]device.Credential, []core.GroupConfig) // tests: the inventory without a supervisor
+
+	// the cost of polling each device: what this node measured of the devices it polls (myCost, published in steps so the
+	// other nodes see the same figure), and what every node published (costs), which the assignment balances on
+	myCost    map[string]float64
+	costs     map[string]float64
+	costsAt   time.Time
+	costFetch func(ctx context.Context) map[string]float64
+	// the copies: what this node polled and has still to hand to each device's second node, by node ID
+	replica   map[string]string // device -> the node that keeps the copy, of the devices this node polls
+	copyOf    map[string]string // the same for every device (what the pages show)
+	outbox    map[string]*replBatch
+	replSend  func(ctx context.Context, node string, b *replBatch) error
+	lastFlush time.Time
+	flushing  bool
+	fanFn     func(ctx context.Context, m queryMsg, to time.Duration) ([]queryReply, []NodeError) // tests: the cluster's answers
+
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
+}
+
+var Svc *Service
+
+type devState struct {
+	busy                        bool
+	last                        *Snapshot
+	nextFast, nextMed, nextSlow time.Time
+	handoverAsked               bool
+}
+
+// NewService makes the poller; Start runs it.
+func NewService(sup *core.Supervisor, cl *cluster.Cluster, stateDir string) (*Service, error) {
+	st, err := NewStore(filepath.Join(stateDir, "nms"))
+	if err != nil {
+		return nil, err
+	}
+	s := &Service{sup: sup, cl: cl, Store: st, devs: map[string]*devState{}, owner: map[string]string{}, sem: make(chan struct{}, maxParallel),
+		now: time.Now, open: device.Open}
+	s.members = s.clusterMembers
+	s.fetch = s.fetchFromPeers
+	s.myCost, s.costs, s.replica, s.outbox = map[string]float64{}, map[string]float64{}, map[string]string{}, map[string]*replBatch{}
+	s.costFetch = s.fetchCosts
+	s.replSend = s.sendReplica
+	return s, nil
+}
+
+// clusterMembers is the cluster's view of who may poll (this node alone when there is no cluster).
+func (s *Service) clusterMembers() []Member {
+	if s.cl != nil && s.cl.Enabled() {
+		ms := MembersFrom(s.cl.PollMembers())
+		names := map[string]string{}
+		for _, p := range s.cl.View().Peers {
+			names[p.NodeID] = p.Hostname
+		}
+		for i := range ms {
+			ms[i].Name = names[ms[i].NodeID]
+		}
+		if len(ms) > 0 && ms[0].Name == "" {
+			ms[0].Name = core.SelfHost()
+		}
+		return ms
+	}
+	return []Member{{NodeID: core.FirstNonEmpty(core.LocalNodeID(), "self"), Self: true, Up: true, Offnet: map[int]bool{}}}
+}
+
+// Start runs the poller until Stop.
+func (s *Service) Start() {
+	ctx, cancel := context.WithCancel(context.Background())
+	s.cancel = cancel
+	s.started = s.now()
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		t := time.NewTicker(roundEvery)
+		defer t.Stop()
+		lastTidy := time.Time{}
+		for {
+			s.Round(ctx)
+			if s.now().Sub(lastTidy) >= tidyEvery {
+				lastTidy = s.now()
+				s.tidy()
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+		}
+	}()
+}
+
+// Stop ends the poller and waits for the polls in flight.
+func (s *Service) Stop() {
+	if s.cancel != nil {
+		s.cancel()
+	}
+	s.wg.Wait()
+}
+
+func (s *Service) copies() int {
+	if s.sup != nil {
+		if dc := s.sup.Config(); dc != nil && dc.Settings.NMSCopies == 1 {
+			return 1
+		}
+	}
+	return 2
+}
+
+// deviceEvery is a device's poll interval: its own, else the cluster's.
+func deviceEvery(d device.Device, cluster time.Duration) time.Duration {
+	if d.PollSec > 0 {
+		return time.Duration(d.PollSec) * time.Second
+	}
+	return cluster
+}
+
+// timers are the two settings of the poller that are not the poll interval: how long one poll may take (0: as pollLimit works it
+// out) and how often the neighbors and the routing protocols are read.
+func (s *Service) timers() (timeout, medEvery time.Duration) {
+	medEvery = defaultMed
+	if s.sup == nil {
+		return
+	}
+	if dc := s.sup.Config(); dc != nil {
+		if n := dc.Settings.PollTimeoutSec; n > 0 {
+			timeout = time.Duration(n) * time.Second
+		}
+		if n := dc.Settings.DeviceNeighborsMin; n > 0 {
+			medEvery = time.Duration(n) * time.Minute
+		}
+	}
+	return
+}
+
+func (s *Service) settings() (pollEvery, slowEvery time.Duration, keep int) {
+	pollEvery, slowEvery, keep = defaultPollSec*time.Second, defaultSlow, defaultKeep
+	if s.sup == nil {
+		return
+	}
+	dc := s.sup.Config()
+	if dc == nil {
+		return
+	}
+	if n := dc.Settings.PollSec; n > 0 {
+		pollEvery = time.Duration(n) * time.Second
+	}
+	if n := dc.Settings.DeviceFactsMin; n > 0 {
+		slowEvery = time.Duration(n) * time.Minute
+	}
+	if n := dc.Settings.KeepDays; n > 0 {
+		keep = n
+	}
+	return
+}
+
+func (s *Service) tidy() {
+	_, _, keep := s.settings()
+	inv := map[string]bool{}
+	if s.sup != nil {
+		if dc := s.sup.Config(); dc != nil {
+			for _, d := range dc.Settings.Devices {
+				inv[d.Name] = true
+			}
+		}
+	}
+	if err := s.Store.Tidy(keep, inv); err != nil {
+		core.Warnf("nms: tidying the store: %v", err)
+	}
+}
+
+// inventory is the devices, the logins and the gateways as this node uses them.
+func (s *Service) inventory() ([]device.Device, map[string]device.Credential, []core.GroupConfig) {
+	if s.invFn != nil {
+		return s.invFn()
+	}
+	if s.sup == nil {
+		return nil, nil, nil
+	}
+	dc := s.sup.Config()
+	if dc == nil {
+		return nil, nil, nil
+	}
+	creds := map[string]device.Credential{}
+	for _, c := range dc.Settings.DeviceCredentials {
+		creds[c.Name] = c
+	}
+	return dc.EffectiveDevices(), creds, dc.Groups
+}
+
+// Round looks at every device once: works out who polls it, and starts the polls of this node's devices that are due.
+func (s *Service) Round(ctx context.Context) {
+	devs, creds, groups := s.inventory()
+	ms := s.members()
+	if len(ms) == 0 {
+		return
+	}
+	if s.now().Sub(s.started) < startWait {
+		for _, m := range ms[1:] {
+			if !m.Up && m.Checking {
+				return // a node not heard from yet may be polling its share: wait for its answer rather than poll everything once
+			}
+		}
+	}
+	now := s.now()
+	if s.costFetch != nil && now.Sub(s.costsAt) >= costEvery {
+		s.costsAt = now
+		cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		got := s.costFetch(cctx)
+		cancel()
+		s.mu.Lock()
+		s.costs = got
+		s.mu.Unlock()
+	}
+	s.mu.Lock()
+	costs := s.costs
+	s.mu.Unlock()
+	assign := AssignBalanced(devs, groups, ms, costs)
+	pollEvery, slowEvery, _ := s.settings()
+	replica, copyOf := map[string]string{}, map[string]string{}
+	if s.copies() > 1 {
+		for name, owner := range assign {
+			if r := ReplicaOf(name, owner, groups, ms); r != "" {
+				copyOf[name] = r
+				if owner == ms[0].NodeID {
+					replica[name] = r
+				}
+			}
+		}
+	}
+	s.mu.Lock()
+	s.selfID = ms[0].NodeID
+	s.owner = assign
+	s.placed = make(map[string]bool, len(devs))
+	for _, d := range devs {
+		s.placed[d.Name] = true
+	}
+	s.replica, s.copyOf = replica, copyOf
+	for name := range s.myCost {
+		if assign[name] != s.selfID {
+			delete(s.myCost, name) // the cost of a device is published by the node that polls it
+		}
+	}
+	var due []device.Device
+	for _, d := range devs {
+		if assign[d.Name] != s.selfID {
+			if st := s.devs[d.Name]; st != nil && !st.busy {
+				delete(s.devs, d.Name) // another node polls it now; what was kept stays on disk for the queries
+			}
+			continue
+		}
+		st := s.devs[d.Name]
+		if st == nil {
+			st = &devState{}
+			s.devs[d.Name] = st
+		}
+		if st.busy || now.Before(st.nextFast) {
+			continue
+		}
+		st.busy = true
+		due = append(due, d)
+	}
+	for name, st := range s.devs { // gone from the inventory
+		if _, ok := assign[name]; !ok && !st.busy {
+			delete(s.devs, name)
+		}
+	}
+	s.mu.Unlock()
+	if now.Sub(s.lastFlush) >= flushEvery {
+		s.lastFlush = now
+		s.flushReplicas(ctx)
+	}
+	sort.Slice(due, func(i, j int) bool { return due[i].Name < due[j].Name })
+	for i, d := range due {
+		// no free slot: the rest wait for the next round (2 s) rather than hold up this one, which also works out who polls what
+		select {
+		case s.sem <- struct{}{}:
+		default:
+			for _, r := range due[i:] {
+				s.release(r.Name)
+			}
+			return
+		}
+		s.wg.Add(1)
+		go func(d device.Device) {
+			defer s.wg.Done()
+			defer func() { <-s.sem }()
+			s.pollOne(ctx, d, creds[d.Credential], deviceEvery(d, pollEvery), slowEvery)
+		}(d)
+	}
+}
+
+func (s *Service) release(name string) {
+	s.mu.Lock()
+	if st := s.devs[name]; st != nil {
+		st.busy = false
+	}
+	s.mu.Unlock()
+}
+
+// pollOne polls one device: the reads that are due, in one session, then the sample, the events and the snapshot.
+func (s *Service) pollOne(ctx context.Context, d device.Device, c device.Credential, pollEvery, slowEvery time.Duration) {
+	s.mu.Lock()
+	st := s.devs[d.Name]
+	if st == nil {
+		st = &devState{}
+		s.devs[d.Name] = st
+	}
+	last, self := st.last, s.selfID
+	nextMed, nextSlow, dueAt := st.nextMed, st.nextSlow, st.nextFast
+	askHandover := last == nil && !st.handoverAsked
+	st.handoverAsked = true
+	s.mu.Unlock()
+	if last == nil {
+		last = s.Store.LoadSnapshot(d.Name)
+		// a snapshot another node kept more lately (the device was polled there before it came here): the changes since are
+		// found against it, so a handover reports no interface or neighbor as new
+		if askHandover && s.fetch != nil {
+			fctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			if o := s.fetch(fctx, d.Name); o != nil && (last == nil || o.At > last.At) {
+				last = o
+			}
+			cancel()
+		}
+	}
+	now := s.now()
+	nu := &Snapshot{Device: d.Name, Node: self, At: now.Unix()}
+	if last != nil { // carry what is not read this round
+		cp := *last
+		nu = &cp
+		nu.Node, nu.At, nu.Errors, nu.Detail = self, now.Unix(), nil, ""
+	}
+	slow := last == nil || last.Status == "bad" || nextSlow.IsZero() || !now.Before(nextSlow) || nu.FactsAt == 0
+	med := slow || !now.Before(nextMed)
+	var lastMS int64
+	if last != nil {
+		lastMS = last.DurationMS
+	}
+	timeout, medEvery := s.timers()
+	if d.PollTimeoutSec > 0 {
+		timeout = time.Duration(d.PollTimeoutSec) * time.Second
+	}
+	to := pollLimit(pollEvery, slow, lastMS, timeout)
+	pctx, cancel := context.WithTimeout(ctx, to)
+	t0 := time.Now()
+	asked, failed := s.read(pctx, d, c, nu, med, slow)
+	cancel()
+	if ctx.Err() != nil {
+		// the poller is stopping (a restart, an update): what this poll read was cut off by that, not by the device, so it is
+		// neither kept nor compared; the next poll after the start reads the device afresh
+		s.release(d.Name)
+		return
+	}
+	nu.DurationMS = time.Since(t0).Milliseconds()
+	nu.LateS = 0
+	if !dueAt.IsZero() && now.Sub(dueAt) >= lateAfter {
+		nu.LateS = int64(now.Sub(dueAt) / time.Second) // the poll waited for a free slot: the node has more to poll than it keeps up with
+	}
+	_, portsBad := nu.Errors["ports"]
+	_, factsBad := nu.Errors["facts"]
+	_, pingBad := nu.Errors["ping"]
+	switch {
+	case pingBad: // a ping device that does not answer is down
+		nu.Status = "bad"
+		nu.Detail = firstError(nu.Errors)
+	case asked > 0 && failed == asked, portsBad && (factsBad || !slow): // nothing answered, or the interfaces (and on a slow poll the facts) did not: a driver may answer its other reads from nothing
+		nu.Status = "bad"
+		nu.Detail = firstError(nu.Errors)
+	case failed > 0:
+		nu.Status = "warn"
+		nu.Detail = fmt.Sprintf("%d of %d reads failed: %s", failed, asked, firstError(nu.Errors))
+	default:
+		nu.Status = "ok"
+	}
+	if down := servicesDown(nu); down != "" && nu.Status != "bad" { // a watched service that is not running: the device is amber
+		nu.Status = "warn"
+		if nu.Detail == "" {
+			nu.Detail = down
+		} else {
+			nu.Detail += "; " + down
+		}
+	}
+	smp := SampleOf(nu)
+	if nu.Status != "bad" && (smp.If != nil || smp.CPU != nil || smp.Mem != nil || smp.Sens != nil || smp.MemP != nil || smp.Disk != nil || smp.Probe != nil || smp.Svc != nil) {
+		if err := s.Store.Append(d.Name, smp); err != nil {
+			core.Warnf("nms: %s: keeping a sample: %v", d.Name, err)
+		}
+	}
+	evs := Changes(last, nu)
+	if len(evs) > 0 {
+		if err := s.Store.AddEvents(evs); err != nil {
+			core.Warnf("nms: %s: keeping events: %v", d.Name, err)
+		}
+		for _, e := range evs {
+			if e.Severity == "bad" || e.Severity == "warn" {
+				core.Warnf("nms: %s: %s", d.Name, e.Text)
+			}
+		}
+	}
+	if err := s.Store.SaveSnapshot(nu); err != nil {
+		core.Warnf("nms: %s: keeping the snapshot: %v", d.Name, err)
+	}
+	s.mu.Lock()
+	if !slow && !med && nu.Status != "bad" { // the cost of the reads every round, not of the rarer long ones
+		s.myCost[d.Name] = nextCost(s.myCost[d.Name], float64(nu.DurationMS)/1000)
+	}
+	if r := s.replica[d.Name]; r != "" {
+		var keep *Sample
+		if nu.Status != "bad" && (smp.If != nil || smp.CPU != nil || smp.Mem != nil || smp.Sens != nil || smp.MemP != nil || smp.Disk != nil || smp.Probe != nil || smp.Svc != nil) {
+			keep = &smp
+		}
+		s.queueReplica(r, d.Name, keep, evs, nu)
+	}
+	st.last, st.busy = nu, false
+	st.nextFast = nextDue(dueAt, now, pollEvery)
+	if med {
+		st.nextMed = now.Add(medEvery)
+	}
+	if slow && nu.Status != "bad" {
+		st.nextSlow = now.Add(slowEvery)
+	}
+	s.mu.Unlock()
+}
+
+// nextDue is when a device is polled next: one interval after the time this poll was due, so that the polls keep their rhythm.  Taken
+// from the moment the poll started, as it was, every poll came up to two seconds later than the interval (the poller looks at what
+// is due every two seconds): the samples drifted from the chart's grid of one slot to an interval, and every half hour or so a slot
+// was empty, the same one for every device.  A poll that was far behind (a device that was down, a recheck, a first poll) starts
+// the rhythm again from now.
+func nextDue(dueAt, now time.Time, every time.Duration) time.Time {
+	if !dueAt.IsZero() && now.Sub(dueAt) >= 0 && now.Sub(dueAt) < every/4 {
+		return dueAt.Add(every)
+	}
+	return now.Add(every)
+}
+
+// pollLimit is how long one poll of a device may take: 80% of the interval (at least 20 s), 90 s at least for a slow poll (the
+// facts, the routes and the inventory).  A device that is slow but well gets twice what its last poll took (lastMS), up to what a
+// slow poll gets: otherwise one that needs a little more than the fast limit fails, its next poll is a slow one (it is down) and
+// passes, and it flaps down and up every other round.  The polls of a device never overlap, so a longer limit only delays its next.
+//
+// A limit that was set (explicit, from the settings or the device) is the limit of a fast poll as it stands; a slow poll gets 90 s
+// at least, or the explicit limit if that is longer, and a slow device still gets twice its last poll up to what a slow poll gets.
+func pollLimit(every time.Duration, slow bool, lastMS int64, explicit time.Duration) time.Duration {
+	to := every * 8 / 10
+	if to < 20*time.Second {
+		to = 20 * time.Second
+	}
+	if explicit > 0 {
+		to = explicit
+	}
+	if slow && to < 90*time.Second {
+		to = 90 * time.Second
+	}
+	if need := 2 * time.Duration(lastMS) * time.Millisecond; need > to {
+		to = min(need, max(to, 90*time.Second))
+	}
+	return to
+}
+
+func firstError(m map[string]string) string {
+	for _, k := range []string{"login", "ping", "ports", "interfaces", "resources", "sla", "neighbors", "peers", "routing", "wireless", "services", "facts", "inventory", "routes"} {
+		if e, ok := m[k]; ok {
+			return k + ": " + strings.TrimPrefix(e, k+": ") // a driver that names the read itself is not named twice ("resources: resources: …")
+		}
+	}
+	return ""
+}
+
+// read runs the reads that are due on one device and puts the answers into nu.  It returns how many reads it asked and how many
+// failed (a read the platform has no driver for is neither).
+func (s *Service) read(ctx context.Context, d device.Device, c device.Credential, nu *Snapshot, med, slow bool) (asked, failed int) {
+	now := nu.At
+	limit := ""
+	if dl, ok := ctx.Deadline(); ok {
+		limit = fmt.Sprintf("%.0f s", time.Until(dl).Seconds())
+	}
+	fail := func(what string, err error) {
+		if nu.Errors == nil {
+			nu.Errors = map[string]string{}
+		}
+		msg := err.Error()
+		if errors.Is(err, context.DeadlineExceeded) || strings.HasSuffix(msg, "context deadline exceeded") {
+			// say what ran out: the poll's time, not something inside the device
+			msg = strings.Replace(msg, "context deadline exceeded", "no answer within the poll's time limit ("+limit+")", 1)
+		}
+		nu.Errors[what] = msg
+		failed++
+	}
+	unsupported := func(what string, err error) bool {
+		if errors.Is(err, device.ErrUnsupported) {
+			if nu.Unsupported == nil {
+				nu.Unsupported = map[string]bool{}
+			}
+			nu.Unsupported[what] = true
+			return true
+		}
+		return false
+	}
+	drv, err := s.open(d, c)
+	if err != nil {
+		asked++
+		fail("login", err)
+		return
+	}
+	defer drv.Close(context.Background())
+	// the fast reads
+	if r, ok := drv.(device.Reacher); ok { // ping: whether it answers is all there is
+		asked++
+		rtt, err := r.Reach(ctx)
+		if err != nil {
+			fail("ping", err)
+			return
+		}
+		// the round trip is kept as a probe named ping, so the device page has a latency graph (SLA tab)
+		ms := float64(rtt.Microseconds()) / 1000
+		loss := 0.0
+		nu.Probes, nu.ProbesAt = []device.Probe{{ID: "ping", Source: "ping", Tag: "ping", Type: "icmp echo", Target: d.Address, State: "ok", RTTms: &ms, LossPct: &loss}}, now
+		return
+	}
+	if p, ok := drv.(device.Porter); ok && !nu.Unsupported["ports"] {
+		asked++
+		if ports, err := p.Ports(ctx); err != nil {
+			if !unsupported("ports", err) {
+				fail("ports", err)
+			} else {
+				asked--
+			}
+		} else {
+			nu.Ports, nu.PortsAt = ports, now
+		}
+	} else if !nu.Unsupported["interfaces"] { // a collector (flowdir, logdir) has no interfaces: not a failed read
+		asked++
+		if ifs, err := drv.Interfaces(ctx); err != nil {
+			if unsupported("interfaces", err) {
+				asked--
+			} else {
+				fail("interfaces", err)
+			}
+		} else {
+			ports := make([]device.Port, len(ifs))
+			for i, x := range ifs {
+				ports[i] = device.Port{Interface: x}
+			}
+			nu.Ports, nu.PortsAt = ports, now
+		}
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	if r, ok := drv.(device.Resourcer); ok && !nu.Unsupported["resources"] {
+		asked++
+		if res, err := r.Resources(ctx); err != nil {
+			if unsupported("resources", err) {
+				asked--
+			} else {
+				fail("resources", err)
+			}
+		} else {
+			nu.Resources, nu.ResAt = &res, now
+		}
+	}
+	if p, ok := drv.(device.SLAer); ok && !nu.Unsupported["sla"] {
+		asked++
+		if ps, err := p.SLA(ctx); err != nil {
+			if unsupported("sla", err) {
+				asked--
+			} else {
+				fail("sla", err)
+			}
+		} else {
+			nu.Probes, nu.ProbesAt = ps, now
+		}
+	}
+	if sv, ok := drv.(device.Servicer); ok { // the services the device's option "services" names (Linux, Windows)
+		if names := device.WatchedServices(d); len(names) > 0 {
+			asked++
+			if l, err := sv.Services(ctx, names); err != nil {
+				fail("services", err)
+			} else {
+				nu.Services, nu.ServicesAt = l, now
+			}
+		} else {
+			nu.Services, nu.ServicesAt = nil, 0
+		}
+	}
+	if !med || ctx.Err() != nil {
+		return
+	}
+	asked++
+	if ns, err := drv.Neighbors(ctx); err != nil {
+		if unsupported("neighbors", err) {
+			asked--
+		} else {
+			fail("neighbors", err)
+		}
+	} else {
+		nu.Neighbors, nu.NeighAt = ns, now
+	}
+	if r, ok := drv.(device.Router); ok && !nu.Unsupported["routing"] {
+		asked++
+		if rt, err := r.Routing(ctx); err != nil {
+			if unsupported("routing", err) {
+				asked--
+			} else {
+				fail("routing", err)
+			}
+		} else {
+			nu.Routing, nu.RoutingAt = &rt, now
+			// a driver whose routing answer holds its neighbors gives them from it: the device is not asked twice
+			if pd, ok := drv.(device.PeerDeriver); ok {
+				rep := pd.PeersFrom(rt)
+				placePeers(&rep, nu.Ports)
+				nu.Peers, nu.PeersAt = &rep, now
+			}
+		}
+	}
+	if w, ok := drv.(device.Wirelesser); ok && !nu.Unsupported["wireless"] {
+		asked++
+		if wl, err := w.Wireless(ctx); err != nil {
+			if unsupported("wireless", err) {
+				asked--
+			} else {
+				fail("wireless", err)
+			}
+		} else {
+			nu.Wireless, nu.WirelessAt = &wl, now
+		}
+	}
+	if _, derived := drv.(device.PeerDeriver); derived && !nu.Unsupported["routing"] {
+		// taken above from the routing protocols' answer (kept from the last poll when that read failed)
+	} else if pl, ok := drv.(device.PeerLister); ok && !nu.Unsupported["peers"] {
+		asked++
+		if rep, err := pl.RoutingPeers(ctx); err != nil {
+			if unsupported("peers", err) {
+				asked--
+			} else {
+				fail("peers", err)
+			}
+		} else {
+			placePeers(&rep, nu.Ports)
+			nu.Peers, nu.PeersAt = &rep, now
+		}
+	}
+	if !slow || ctx.Err() != nil {
+		return
+	}
+	asked++
+	if f, err := drv.Facts(ctx); err != nil {
+		fail("facts", err)
+	} else {
+		nu.Facts, nu.FactsAt = &f, now
+	}
+	if inv, ok := drv.(device.Inventorier); ok && !nu.Unsupported["inventory"] {
+		asked++
+		if cs, err := inv.Inventory(ctx); err != nil {
+			if unsupported("inventory", err) {
+				asked--
+			} else {
+				fail("inventory", err)
+			}
+		} else {
+			nu.Inventory, nu.InventoryAt = cs, now
+		}
+	}
+	if r, ok := drv.(device.Router); ok && !nu.Unsupported["routes"] {
+		asked++
+		if rs, err := r.Routes(ctx); err != nil {
+			if unsupported("routes", err) {
+				asked--
+			} else {
+				fail("routes", err)
+			}
+		} else {
+			nu.RouteCount = len(rs)
+			if len(rs) > maxRoutesKept {
+				rs = rs[:maxRoutesKept]
+			}
+			nu.Routes, nu.RoutesAt = rs, now
+		}
+	}
+	return
+}
+
+// Owner says which node polls a device now ("" when none), and whether that is this node.
+// CopyOn is the node that keeps the copy of what is polled of a device ("" when none does).
+func (s *Service) CopyOn(dev string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.copyOf[dev]
+}
+
+func (s *Service) Owner(dev string) (node string, here bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.owner[dev], s.owner[dev] != "" && s.owner[dev] == s.selfID
+}
+
+// placePeers names the interface of a neighbor the MIB gives no interface for (OSPFv2, BGP on a connected subnet): the port
+// whose address's subnet holds the neighbor's address.
+func placePeers(rep *device.PeerReport, ports []device.Port) {
+	type sub struct {
+		n    *net.IPNet
+		name string
+	}
+	var subs []sub
+	for _, p := range ports {
+		for _, a := range p.Addresses {
+			if _, n, err := net.ParseCIDR(a); err == nil {
+				if ones, bits := n.Mask.Size(); ones < bits { // a host route says nothing about a neighbor
+					subs = append(subs, sub{n, p.Name})
+				}
+			}
+		}
+	}
+	for i := range rep.Peers {
+		p := &rep.Peers[i]
+		if p.Interface != "" {
+			continue
+		}
+		ip := net.ParseIP(p.Address)
+		if ip == nil {
+			continue
+		}
+		best := -1
+		for _, s := range subs {
+			if ones, _ := s.n.Mask.Size(); s.n.Contains(ip) && ones > best {
+				best, p.Interface = ones, s.name
+			}
+		}
+	}
+}
+
+// servicesDown says which of the watched services are not running ("service not running: nginx, sshd"), or "" when all run.
+func servicesDown(sn *Snapshot) string {
+	var l []string
+	for _, v := range sn.Services {
+		if !v.Up {
+			l = append(l, v.Name)
+		}
+	}
+	if len(l) == 0 {
+		return ""
+	}
+	if len(l) == 1 {
+		return "service not running: " + l[0]
+	}
+	return "services not running: " + strings.Join(l, ", ")
+}

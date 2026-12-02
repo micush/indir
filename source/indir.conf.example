@@ -1,0 +1,33 @@
+{
+  "log_level": "info",
+  "groups": [
+    {
+      "group_id": 100,
+      "interface": "eth0",
+      "vip4": "10.0.0.50/24",
+      "priority": 100,
+      "lb_method": "roundrobin",
+      "real_macs": true,
+      "key": "change-me-to-a-long-random-key"
+    }
+  ],
+  "settings": {
+    "mcp_acl": ["10.0.0.0/24"]
+  },
+  "web": {
+    "listen": ":11161",
+    "group": "indir",
+    "pam_service": "indir",
+    "session_idle_minutes": 30,
+    "max_failed_logins": 3,
+    "failed_login_window_minutes": 1,
+    "lockout_minutes": 15,
+    "cert_file": "",
+    "key_file": ""
+  },
+  "cluster": {
+    "listen": ":11162",
+    "self": "10.0.0.5:11162",
+    "sync_interval_sec": 5
+  }
+}

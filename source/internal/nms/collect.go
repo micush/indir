@@ -1,0 +1,589 @@
+package nms
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"net/netip"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"indir/device"
+)
+
+// A device's flows and logs (Devices ▸ a device ▸ Flows and Logs) come from the FlowDirector and LogDirector clusters of the
+// inventory: a device of platform flowdir or logdir, with an MCP key as its credential's token.  Neither has to be polled for this;
+// each is asked when a page wants it, by the node the page is on.
+//
+// Which of their exporters and senders is this device: the ones whose address is one of the device's (its management address, and
+// every address its interfaces have), and for logs also a sender whose name (the name on Configure ▸ Senders there, its reverse DNS
+// name or the host name its messages give) is the device's name or its host name.  A collector key at the standard privacy level
+// hides public addresses ("x.x.x.x"): such an exporter or sender cannot be matched by address, and the answer says so.
+
+// CollectorPart is what one collector said.
+type CollectorPart struct {
+	Collector string   `json:"collector"`         // its name in the inventory
+	Address   string   `json:"address,omitempty"` // where it is reached (its GUI, for a link)
+	Matched   []string `json:"matched"`           // the exporters or senders that are this device (their addresses)
+	Hidden    int      `json:"hidden,omitempty"`  // exporters or senders whose address the key's privacy level hides
+	Data      any      `json:"data,omitempty"`
+	Error     string   `json:"error,omitempty"`
+}
+
+// CollectReply is the answer to a device's Flows or Logs.
+type CollectReply struct {
+	Device    string          `json:"device"`
+	Addresses []string        `json:"addresses"` // what the device was looked for by
+	Names     []string        `json:"names,omitempty"`
+	Parts     []CollectorPart `json:"parts"`
+	None      string          `json:"none,omitempty"` // why there is nothing to ask (no collector of that kind in the inventory)
+}
+
+const (
+	collectorListLife = time.Minute // the exporter and sender lists are asked again after this
+	collectorTimeout  = 25 * time.Second
+	maxSenders        = 4 // logdir's source takes one sender: a device that sends from more is searched once for each
+)
+
+type listEntry struct {
+	at   time.Time
+	list []map[string]any
+}
+
+var (
+	listMu    sync.Mutex
+	listCache = map[string]listEntry{} // collector name + tool
+)
+
+// collectors are the enabled flowdir (kind "flow") or logdir ("log") devices of the inventory, with their credentials.
+func (s *Service) collectors(kind string) ([]device.Device, map[string]device.Credential) {
+	devs, creds, _ := s.inventory()
+	var out []device.Device
+	for _, d := range devs {
+		if !d.Disabled && strings.EqualFold(d.Platform, kind+"dir") {
+			out = append(out, d)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, creds
+}
+
+// logGlobRE is what a host or program filter may hold (LogDirector takes * wildcards in them).
+var logGlobRE = regexp.MustCompile(`^[A-Za-z0-9._:%@/+*\[\]-]{1,200}$`)
+
+// CollectorKinds says which collectors the inventory has: flow, log and cfg are true when a FlowDirector, LogDirector or
+// ConfigDirector (an enabled device of platform flowdir, logdir, cfgdir) is configured.  The device page shows the Flows, Logs
+// and Configs tabs only for those that are.
+func (s *Service) CollectorKinds() map[string]bool {
+	out := map[string]bool{}
+	for _, k := range []string{"flow", "log", "cfg"} {
+		l, _ := s.collectors(k)
+		out[k] = len(l) > 0
+	}
+	return out
+}
+
+// deviceIdentity is what the device is known by: its addresses (management address, resolved when it is a name, and every
+// interface address, without the prefix length, link-local and loopback left out) and its names.
+func (s *Service) deviceIdentity(ctx context.Context, name string) (addrs []netip.Addr, names []string, ok bool) {
+	devs, _, _ := s.inventory()
+	var d *device.Device
+	for i := range devs {
+		if devs[i].Name == name {
+			d = &devs[i]
+		}
+	}
+	if d == nil {
+		return nil, nil, false
+	}
+	seen := map[netip.Addr]bool{}
+	add := func(a netip.Addr) {
+		a = a.Unmap().WithZone("")
+		if !a.IsValid() || a.IsLoopback() || a.IsLinkLocalUnicast() || a.IsUnspecified() || a.IsMulticast() || seen[a] {
+			return
+		}
+		seen[a] = true
+		addrs = append(addrs, a)
+	}
+	host := strings.TrimSpace(d.Address)
+	if a, err := netip.ParseAddr(strings.Trim(host, "[]")); err == nil {
+		add(a)
+	} else if host != "" {
+		rctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		ips, _ := net.DefaultResolver.LookupHost(rctx, host)
+		cancel()
+		for _, ip := range ips {
+			if a, err := netip.ParseAddr(ip); err == nil {
+				add(a)
+			}
+		}
+		names = append(names, strings.ToLower(host))
+	}
+	names = append(names, strings.ToLower(d.Name))
+	if sn, _, _ := s.Device(ctx, name); sn != nil {
+		for _, p := range sn.Ports {
+			for _, x := range p.Addresses {
+				x, _, _ = strings.Cut(x, "/")
+				if a, err := netip.ParseAddr(x); err == nil {
+					add(a)
+				}
+			}
+		}
+		if sn.Facts != nil && sn.Facts.Hostname != "" {
+			names = append(names, strings.ToLower(sn.Facts.Hostname))
+		}
+	}
+	return addrs, dedupe(names), true
+}
+
+func dedupe(l []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, x := range l {
+		if x != "" && !seen[x] {
+			seen[x] = true
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+// list is the collector's exporter or sender list (field: "exporters" or "senders"), kept for a minute.
+func list(ctx context.Context, rd device.CollectorReader, collector, tool, field string) ([]map[string]any, error) {
+	key := collector + "\x00" + tool
+	listMu.Lock()
+	e, ok := listCache[key]
+	listMu.Unlock()
+	if ok && time.Since(e.at) < collectorListLife {
+		return e.list, nil
+	}
+	v, err := rd.Read(ctx, tool, map[string]any{})
+	if err != nil {
+		return nil, err
+	}
+	var out []map[string]any
+	if m, ok := v.(map[string]any); ok {
+		if l, ok := m[field].([]any); ok {
+			for _, x := range l {
+				if r, ok := x.(map[string]any); ok {
+					out = append(out, r)
+				}
+			}
+		}
+	}
+	listMu.Lock()
+	listCache[key] = listEntry{at: time.Now(), list: out}
+	listMu.Unlock()
+	return out, nil
+}
+
+func str(m map[string]any, k string) string { s, _ := m[k].(string); return s }
+
+// hiddenAddr says whether a collector wrote an address with its public parts hidden (x.x.x.x, 2001:db8:x:…).
+func hiddenAddr(s string) bool {
+	_, err := netip.ParseAddr(s)
+	return err != nil && strings.Contains(s, "x")
+}
+
+// matchList picks the entries that are this device: by address, and (names not nil) by name.
+func matchList(l []map[string]any, addrs []netip.Addr, names []string) (matched []map[string]any, hidden int) {
+	mine := map[netip.Addr]bool{}
+	for _, a := range addrs {
+		mine[a] = true
+	}
+	isName := func(n string) bool {
+		n = strings.ToLower(strings.TrimSuffix(n, "."))
+		if n == "" {
+			return false
+		}
+		short, _, _ := strings.Cut(n, ".")
+		for _, x := range names {
+			xs, _, _ := strings.Cut(x, ".")
+			if n == x || short == x || n == xs {
+				return true
+			}
+		}
+		return false
+	}
+	for _, r := range l {
+		ad := str(r, "addr")
+		if a, err := netip.ParseAddr(ad); err == nil && mine[a.Unmap()] {
+			matched = append(matched, r)
+			continue
+		}
+		if names != nil && (isName(str(r, "host")) || isName(str(r, "name")) || isName(str(r, "rdns")) || isName(str(r, "rev"))) {
+			matched = append(matched, r)
+			continue
+		}
+		if hiddenAddr(ad) {
+			hidden++
+		}
+	}
+	return matched, hidden
+}
+
+// openCollector makes the reader of a collector device.
+func (s *Service) openCollector(d device.Device, c device.Credential) (device.CollectorReader, func(), error) {
+	drv, err := s.open(d, c)
+	if err != nil {
+		return nil, nil, err
+	}
+	rd, ok := drv.(device.CollectorReader)
+	if !ok {
+		drv.Close(context.Background())
+		return nil, nil, fmt.Errorf("%s: its driver cannot read flows or logs", d.Name)
+	}
+	return rd, func() { drv.Close(context.Background()) }, nil
+}
+
+// collect asks every collector of the kind, at the same time, with ask.
+func (s *Service) collect(ctx context.Context, name, kind string, ask func(ctx context.Context, rd device.CollectorReader, d device.Device, addrs []netip.Addr, names []string) CollectorPart) (CollectReply, error) {
+	rep := CollectReply{Device: name, Addresses: []string{}, Parts: []CollectorPart{}}
+	cols, creds := s.collectors(kind)
+	product := map[string]string{"flow": "FlowDirector (flowdir)", "log": "LogDirector (logdir)"}[kind]
+	if len(cols) == 0 {
+		rep.None = "No " + product + " is in the inventory: add it under Configure ▸ Devices (platform " + kind + "dir), with an MCP key made there as its login's token."
+		return rep, nil
+	}
+	addrs, names, ok := s.deviceIdentity(ctx, name)
+	if !ok {
+		return rep, fmt.Errorf("no device %q in the inventory", name)
+	}
+	for _, a := range addrs {
+		rep.Addresses = append(rep.Addresses, a.String())
+	}
+	rep.Names = names
+	rep.Parts = make([]CollectorPart, len(cols))
+	var wg sync.WaitGroup
+	for i, d := range cols {
+		wg.Add(1)
+		go func(i int, d device.Device) {
+			defer wg.Done()
+			cctx, cancel := context.WithTimeout(ctx, collectorTimeout)
+			defer cancel()
+			part := CollectorPart{Collector: d.Name, Address: d.Address, Matched: []string{}}
+			rd, done, err := s.openCollector(d, creds[d.Credential])
+			if err != nil {
+				part.Error = err.Error()
+			} else {
+				p := ask(cctx, rd, d, addrs, names)
+				done()
+				p.Collector, p.Address = part.Collector, part.Address
+				if p.Matched == nil {
+					p.Matched = []string{}
+				}
+				part = p
+			}
+			rep.Parts[i] = part
+		}(i, d)
+	}
+	wg.Wait()
+	return rep, nil
+}
+
+// Flows is what the FlowDirector clusters saw this device export from..to: the traffic over time, and the biggest conversations,
+// services and interfaces.
+func (s *Service) Flows(ctx context.Context, name string, from, to int64) (CollectReply, error) {
+	return s.collect(ctx, name, "flow", func(ctx context.Context, rd device.CollectorReader, d device.Device, addrs []netip.Addr, _ []string) CollectorPart {
+		var part CollectorPart
+		l, err := list(ctx, rd, d.Name, "flow_exporters", "exporters")
+		if err != nil {
+			part.Error = err.Error()
+			return part
+		}
+		m, hidden := matchList(l, addrs, nil)
+		part.Hidden = hidden
+		for _, e := range m {
+			part.Matched = append(part.Matched, str(e, "addr"))
+		}
+		if len(m) == 0 {
+			return part
+		}
+		base := map[string]any{"exporter": strings.Join(part.Matched, ","), "from": fmt.Sprint(from), "to": fmt.Sprint(to)}
+		with := func(kv ...any) map[string]any {
+			a := map[string]any{}
+			for k, v := range base {
+				a[k] = v
+			}
+			for i := 0; i+1 < len(kv); i += 2 {
+				a[kv[i].(string)] = kv[i+1]
+			}
+			return a
+		}
+		asks := []struct {
+			key, tool string
+			args      map[string]any
+		}{
+			{"series", "flow_timeseries", with()},
+			{"conversations", "flow_top", with("by", "conversation", "limit", 15)},
+			{"services", "flow_top", with("by", "service", "limit", 10)},
+			{"interfaces", "flow_top", with("by", "interface", "limit", 20)},
+		}
+		data := map[string]any{"exporters": m}
+		var mu sync.Mutex
+		var wg sync.WaitGroup
+		var errs []string
+		for _, a := range asks {
+			wg.Add(1)
+			go func(key, tool string, args map[string]any) {
+				defer wg.Done()
+				v, err := rd.Read(ctx, tool, args)
+				mu.Lock()
+				defer mu.Unlock()
+				if err != nil {
+					errs = append(errs, key+": "+err.Error())
+					return
+				}
+				data[key] = v
+			}(a.key, a.tool, a.args)
+		}
+		wg.Wait()
+		sort.Strings(errs)
+		part.Error = strings.Join(errs, "; ")
+		part.Data = data
+		return part
+	})
+}
+
+// logStep is the width of a point of the message counts for a range: about 60 points.
+func logStep(secs int64) string {
+	for _, s := range []struct {
+		max  int64
+		step string
+	}{{3600, "1m"}, {6 * 3600, "5m"}, {86400, "30m"}, {7 * 86400, "3h"}, {30 * 86400, "12h"}} {
+		if secs <= s.max {
+			return s.step
+		}
+	}
+	return "1d"
+}
+
+var logSevs = map[string]bool{"emerg": true, "alert": true, "crit": true, "err": true, "warning": true, "notice": true, "info": true, "debug": true}
+
+// Logs is what the LogDirector clusters received from this device from..to: the counts over time by severity and the newest
+// messages (limit, at most 1000), narrowed by q (logdir's search words) and severity (this severe or worse).
+func (s *Service) Logs(ctx context.Context, name string, from, to int64, q, severity, host, program string, limit int) (CollectReply, error) {
+	for _, g := range []struct{ k, v string }{{"host", host}, {"program", program}} {
+		if g.v != "" && !logGlobRE.MatchString(g.v) {
+			return CollectReply{}, fmt.Errorf("%s: letters, digits and . _ : %% @ / + - with * wildcards, at most 200 characters", g.k)
+		}
+	}
+	if severity != "" && !logSevs[severity] {
+		return CollectReply{}, fmt.Errorf("severity: one of emerg, alert, crit, err, warning, notice, info, debug")
+	}
+	if len(q) > 500 {
+		return CollectReply{}, fmt.Errorf("q: at most 500 characters")
+	}
+	if limit <= 0 || limit > 1000 {
+		limit = 200
+	}
+	return s.collect(ctx, name, "log", func(ctx context.Context, rd device.CollectorReader, d device.Device, addrs []netip.Addr, names []string) CollectorPart {
+		var part CollectorPart
+		l, err := list(ctx, rd, d.Name, "logs_senders", "senders")
+		if err != nil {
+			part.Error = err.Error()
+			return part
+		}
+		m, hidden := matchList(l, addrs, names)
+		part.Hidden = hidden
+		sort.SliceStable(m, func(i, j int) bool { return num(m[i]["messages"]) > num(m[j]["messages"]) })
+		var srcs []string
+		for _, e := range m {
+			a := str(e, "addr")
+			part.Matched = append(part.Matched, a)
+			if len(srcs) < maxSenders && !hiddenAddr(a) {
+				srcs = append(srcs, a)
+			}
+		}
+		if len(srcs) == 0 {
+			return part
+		}
+		type res struct {
+			stats, search map[string]any
+			err           string
+		}
+		out := make([]res, len(srcs))
+		var wg sync.WaitGroup
+		for i, src := range srcs {
+			wg.Add(1)
+			go func(i int, src string) {
+				defer wg.Done()
+				args := map[string]any{"source": src, "from": fmt.Sprint(from), "to": fmt.Sprint(to)}
+				if q != "" {
+					args["q"] = q
+				}
+				if severity != "" {
+					args["severity"] = severity
+				}
+				if host != "" {
+					args["host"] = host
+				}
+				if program != "" {
+					args["program"] = program
+				}
+				st := map[string]any{"step": logStep(to - from), "top": 10}
+				for k, v := range args {
+					st[k] = v
+				}
+				se := map[string]any{"limit": limit}
+				for k, v := range args {
+					se[k] = v
+				}
+				var e []string
+				if v, err := rd.Read(ctx, "logs_stats", st); err != nil {
+					e = append(e, "counts from "+src+": "+err.Error())
+				} else {
+					out[i].stats, _ = v.(map[string]any)
+				}
+				if v, err := rd.Read(ctx, "logs_search", se); err != nil {
+					e = append(e, "messages from "+src+": "+err.Error())
+				} else {
+					out[i].search, _ = v.(map[string]any)
+				}
+				out[i].err = strings.Join(e, "; ")
+			}(i, src)
+		}
+		wg.Wait()
+		var errs []string
+		var stats, searches []map[string]any
+		for _, r := range out {
+			if r.err != "" {
+				errs = append(errs, r.err)
+			}
+			if r.stats != nil {
+				stats = append(stats, r.stats)
+			}
+			if r.search != nil {
+				searches = append(searches, r.search)
+			}
+		}
+		part.Error = strings.Join(errs, "; ")
+		part.Data = map[string]any{"senders": m, "searched": srcs, "stats": mergeLogStats(stats), "messages": mergeLogMessages(searches, limit)}
+		return part
+	})
+}
+
+func num(v any) float64 { f, _ := v.(float64); return f }
+
+// mergeLogStats adds up the counts of several senders: total, by_severity, top_programs, and the series and severity_series,
+// which have the same buckets (the same range and step).
+func mergeLogStats(l []map[string]any) map[string]any {
+	if len(l) == 0 {
+		return nil
+	}
+	if len(l) == 1 {
+		return l[0]
+	}
+	out := map[string]any{}
+	total := 0.0
+	sev := map[string]float64{}
+	progs := map[string]float64{}
+	type pt struct{ t, c float64 }
+	series := map[float64]float64{}
+	sevSer := map[string][]float64{}
+	truncated := false
+	for _, s := range l {
+		total += num(s["total"])
+		if m, ok := s["by_severity"].(map[string]any); ok {
+			for k, v := range m {
+				sev[k] += num(v)
+			}
+		}
+		if t, ok := s["top_programs"].([]any); ok {
+			for _, x := range t {
+				if r, ok := x.(map[string]any); ok {
+					progs[str(r, "name")] += num(r["count"])
+				}
+			}
+		}
+		if p, ok := s["series"].([]any); ok {
+			for _, x := range p {
+				if r, ok := x.(map[string]any); ok {
+					series[num(r["t"])] += num(r["count"])
+				}
+			}
+		}
+		if m, ok := s["severity_series"].(map[string]any); ok {
+			for k, v := range m {
+				vals, _ := v.([]any)
+				cur := sevSer[k]
+				for i, x := range vals {
+					if i >= len(cur) {
+						cur = append(cur, 0)
+					}
+					cur[i] += num(x)
+				}
+				sevSer[k] = cur
+			}
+		}
+		if s["partial"] == true {
+			truncated = true
+		}
+		for _, k := range []string{"from", "to", "step_s"} {
+			if _, ok := out[k]; !ok && s[k] != nil {
+				out[k] = s[k]
+			}
+		}
+	}
+	out["total"] = total
+	sv := map[string]any{}
+	for k, v := range sev {
+		sv[k] = v
+	}
+	out["by_severity"] = sv
+	var pl []map[string]any
+	for k, v := range progs {
+		pl = append(pl, map[string]any{"name": k, "count": v})
+	}
+	sort.Slice(pl, func(i, j int) bool { return num(pl[i]["count"]) > num(pl[j]["count"]) })
+	if len(pl) > 10 {
+		pl = pl[:10]
+	}
+	out["top_programs"] = pl
+	var pts []pt
+	for t, c := range series {
+		pts = append(pts, pt{t, c})
+	}
+	sort.Slice(pts, func(i, j int) bool { return pts[i].t < pts[j].t })
+	sl := make([]map[string]any, len(pts))
+	for i, p := range pts {
+		sl[i] = map[string]any{"t": p.t, "count": p.c}
+	}
+	out["series"] = sl
+	ss := map[string]any{}
+	for k, v := range sevSer {
+		ss[k] = v
+	}
+	out["severity_series"] = ss
+	if truncated {
+		out["partial"] = true
+	}
+	return out
+}
+
+// mergeLogMessages puts the messages of several senders in one list by time, newest last, and keeps the newest limit.
+func mergeLogMessages(l []map[string]any, limit int) map[string]any {
+	if len(l) == 0 {
+		return nil
+	}
+	if len(l) == 1 {
+		return l[0]
+	}
+	var msgs []any
+	truncated := false
+	for _, s := range l {
+		if m, ok := s["messages"].([]any); ok {
+			msgs = append(msgs, m...)
+		}
+		truncated = truncated || s["truncated"] == true
+	}
+	t := func(x any) float64 { m, _ := x.(map[string]any); return num(m["t"]) }
+	sort.SliceStable(msgs, func(i, j int) bool { return t(msgs[i]) < t(msgs[j]) })
+	if len(msgs) > limit {
+		msgs, truncated = msgs[len(msgs)-limit:], true
+	}
+	return map[string]any{"messages": msgs, "returned": len(msgs), "truncated": truncated}
+}

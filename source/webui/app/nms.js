@@ -1,0 +1,1060 @@
+"use strict";
+// InsightDirector web GUI: the network management pages, Devices and Monitor ▸ Events (internal/nms).
+
+// ── shared helpers of the two pages ──
+const NMS = (() => {
+  const bits = (v) => (v >= 1e9 ? (v / 1e9).toFixed(2) + " Gb/s" : v >= 1e6 ? (v / 1e6).toFixed(v >= 1e8 ? 0 : 2) + " Mb/s" : v >= 1e3 ? (v / 1e3).toFixed(v >= 1e5 ? 0 : 1) + " kb/s" : Math.round(v) + " b/s");
+  const pct = (v) => (v == null ? "–" : (v >= 10 ? Math.round(v) : Number(v).toFixed(1)) + "%");
+  const num = (v, d = 1) => (v == null ? "–" : Number(v).toFixed(Number.isInteger(v) ? 0 : d));
+  const perSec = (v) => (!v ? "0" : v >= 100 ? Math.round(v).toLocaleString() : v >= 1 ? v.toFixed(1) : v.toFixed(2)) + "/s";
+  const ago = (u) => { if (!u) return "never"; const s = Math.max(0, Math.floor(Date.now() / 1000 - u)); return s < 90 ? s + " s ago" : s < 5400 ? Math.round(s / 60) + " min ago" : s < 172800 ? Math.round(s / 3600) + " h ago" : Math.round(s / 86400) + " d ago"; };
+  const dur = (s) => (!s ? "–" : s >= 86400 ? Math.floor(s / 86400) + "d " + Math.floor((s % 86400) / 3600) + "h" : s >= 3600 ? Math.floor(s / 3600) + "h " + Math.floor((s % 3600) / 60) + "m" : Math.floor(s / 60) + "m");
+  // times of alerts and events: the browser's time zone (the default) or UTC; one choice for both pages, kept in the browser
+  let localTime = true;
+  try { localTime = localStorage.getItem("alerts_local_time") !== "0"; } catch (e) {}
+  const useLocal = (v) => { if (v === undefined) return localTime; localTime = !!v; try { localStorage.setItem("alerts_local_time", localTime ? "1" : "0"); } catch (e) {} return localTime; };
+  const when = (u) => (localTime ? new Date(u * 1000).toLocaleString() : new Date(u * 1000).toLocaleString(undefined, { timeZone: "UTC" }) + " UTC");
+  const localBox = (change) => { const b = h("input", { type: "checkbox", checked: localTime }); b.addEventListener("change", () => { useLocal(b.checked); change(); });
+    return h("label", { class: "nt-opt", title: "Checked: times in your browser's time zone; unchecked: UTC" }, b, " Local time"); };
+  const STATUS = { ok: ["ok", "Answering"], warn: ["warn", "Partly"], bad: ["bad", "Not answering"], none: ["info", "Not polled yet"], off: ["", "Off"], orphan: ["warn", "No poller"] };
+  const statusOf = (row) => (row.disabled ? "off" : !row.poller ? (row.pending ? "none" : "orphan") : row.snap ? row.snap.status : "none");
+  const statusPill = (st, title) => { const [cls, word] = STATUS[st] || ["", st]; return h("span", { class: "pill " + cls, title: title || null }, word); };
+  // A state, however the device spells it ("Norm", "NotExist", "not-present"): fine is green, an empty slot grey, a warning amber,
+  // anything else red.  The alert rules read states the same way (internal/nms partOK).
+  const stateKey = (s) => String(s || "").toLowerCase().replace(/[\s_-]+/g, "");
+  const STATE_FINE = new Set(["ok", "normal", "norm", "good", "green", "running", "up", "on", "online", "connected", "poweron", "completed"]);
+  const STATE_EMPTY = new Set(["notpresent", "notexist", "notexists", "absent", "notinstalled", "empty"]);
+  const STATE_WARN = new Set(["warning", "warn", "minor", "degraded"]);
+  const stateClass = (s) => { const k = stateKey(s); return STATE_FINE.has(k) ? "ok" : STATE_EMPTY.has(k) ? "" : STATE_WARN.has(k) ? "warn" : "bad"; };
+  const statePill = (s) => { if (!s) return h("span", { class: "muted" }, "–"); return h("span", { class: "pill " + stateClass(s) }, s); };
+  const SEV = { ok: "ok", info: "info", warn: "warn", bad: "bad" };
+  // a chart series on a regular grid: the gaps (no value, or a stretch between two polls longer than the step allows) are -1
+  function grid(ser, step) {
+    const T = (ser && ser.t) || [];
+    if (T.length < 2) return null;
+    const st = ser.step || step || 60, start = T[0], n = Math.min(5000, Math.round((T[T.length - 1] - start) / st) + 1);
+    const idx = T.map((t) => Math.min(n - 1, Math.round((t - start) / st)));
+    // a slot that no poll fell in (polls a little late or early land two slots apart) is not a gap in the data: it is drawn across
+    // when the slots on both sides have a value; a slot the daemon sent as empty (a restart, a long silence) stays a gap
+    const taken = new Set(idx);
+    const col = (k, f = (v) => v) => {
+      const a = new Array(n).fill(-1);
+      ((ser.values || {})[k] || []).forEach((v, i) => { if (v != null) a[idx[i]] = f(v); });
+      for (let i = 1; i < n - 1; i++) {
+        if (taken.has(i) || a[i] !== -1) continue;
+        let j = i; while (j < n && !taken.has(j)) j++;
+        if (j >= n || j - i > 3 || a[i - 1] < 0 || a[j] < 0) { i = j; continue; }
+        for (let m = i; m < j; m++) a[m] = a[i - 1] + ((a[j] - a[i - 1]) * (m - i + 1)) / (j - i + 1);
+        i = j;
+      }
+      return a;
+    };
+    return { d: { n, start, step: st, from: start, to: T[T.length - 1] }, col };
+  }
+  const RANGES = [["1h", "Last Hour"], ["6h", "6 Hours"], ["1d", "Last Day"], ["7d", "Last Week"], ["30d", "Last Month"]];
+  function rangeBar(cur, set) {
+    const btns = new Map(RANGES.map(([id, label]) => [id, h("button", { type: "button", class: "seg", "aria-pressed": id === cur ? "true" : "false", onclick: () => { for (const [k, b] of btns) b.setAttribute("aria-pressed", k === id ? "true" : "false"); set(id); } }, label)]));
+    return h("span", { class: "segs", role: "group", "aria-label": "Time range" }, [...btns.values()]);
+  }
+  function eventsTable(evs, withDevice, open) {
+    if (!evs.length) return h("div", { class: "empty" }, "No changes in this range.");
+    return h("div", { class: "scroll" }, h("table", {},
+      h("thead", {}, h("tr", {}, ["When", ...(withDevice ? ["Device"] : []), "", "What", "Polling Node"].map((x) => h("th", {}, x)))),
+      h("tbody", {}, evs.map((e) => h("tr", {},
+        h("td", { class: "mono", title: new Date(e.t * 1000).toISOString() }, when(e.t)),
+        ...(withDevice ? [h("td", {}, open ? h("a", { href: "#", onclick: (ev) => { ev.preventDefault(); open(e.device); } }, e.device) : e.device)] : []),
+        h("td", {}, h("span", { class: "pill " + (SEV[e.severity] || "") }, e.kind)),
+        h("td", { class: "wrap" }, e.text),
+        h("td", { class: "mono muted" }, e.nodeName || e.node || ""))))));
+  }
+  // open: Devices on one device (VIEWS.devices is made further down this file, so it is looked up when called)
+  const open = (name) => VIEWS.devices.open(name);
+  // the device's memory in use, as the daemon reckons it (device.MemoryPercent): the fullest memory the device reports as its
+  // own, else its Processor pool, else the fullest pool that is not full by design (IOS-XE's lsmpi_io, the reserve pools)
+  function memPct(ms) {
+    ms = ms || [];
+    const top = (l) => (l.length ? Math.max(...l.map((x) => x.used_percent || 0)) : -1);
+    const own = ms.filter((x) => !x.pool);
+    if (own.length) return top(own);
+    const proc = ms.filter((x) => (x.name || "").toLowerCase() === "processor");
+    if (proc.length) return top(proc);
+    return top(ms.filter((x) => !/lsmpi|^reserve/i.test(x.name || "")));
+  }
+  // poll a device again now (the node that polls it does so within a couple of seconds)
+  const flash = (text, bad) => {
+    const t = h("div", { class: "kit-toast" + (bad ? " bad" : ""), role: "status" }, text);
+    document.body.append(t);
+    setTimeout(() => t.remove(), bad ? 6000 : 2500);
+  };
+  const recheck = async (name) => {
+    try { await api("POST", "/api/nms/recheck?name=" + encodeURIComponent(name), {}); flash("Rechecking " + name + "…"); }
+    catch (e) { flash(e.message || String(e), true); }
+  };
+  return { recheck, bits, pct, num, perSec, ago, dur, when, statusOf, statusPill, statePill, stateClass, grid, rangeBar, eventsTable, open, memPct, localBox, useLocal };
+})();
+
+// ── Devices, Monitor  (API: GET /api/nms/devices, /api/nms/device, /api/nms/series, /api/nms/events) ─────
+// The list: every device of the inventory, which node polls it, and what it said last time.  A row opens the device: its facts,
+// then a tab for each part (interfaces, health, neighbors, SLA probes, inventory, routing, events), with charts over a time range.
+VIEWS.devices = (() => {
+  const REFRESH_MS = 10000;
+  let main, bad, body, lastAt = 0, seq = 0, list = null, nodes = {}, pollS = 60;
+  const kept = { q: "", tab: 0, range: "1h", ifSel: null, probeSel: null, logQ: "", logSev: "" };
+  const nodeName = (id) => (!id ? "–" : nodes[id] || id);
+
+  // ── the list ──
+  // Drawn like the Dashboard: a health ring and a tile per state (a tile filters the list to its devices), then every device
+  // as a card (its state's colour, CPU and memory as bars) or, with Table, as the rows of a table.
+  const svl = (tag, attrs, ...kids) => {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs || {})) if (v != null) el.setAttribute(k, v);
+    for (const c of kids) el.append(c);
+    return el;
+  };
+  let ringN = 0, listDrawn = false, alerting = {};   // alerting: device name → its open alerts (not silenced), from every node
+  const DEV_CLS = { ok: "ok", warn: "warn", bad: "bad", orphan: "bad", none: "idle", off: "paused" };
+  const DEV_WORD = { ok: "answering", warn: "partly answering", bad: "not answering", orphan: "no poller", none: "not polled yet", off: "off" };
+  const ICONS = {
+    ok: "M5 12l4 4 10-10",
+    warn: "M12 4l9 16H3zM12 10v4M12 17h.01",
+    bad: "M6 6l12 12M18 6L6 18",
+    orphan: "M12 3v4M12 17v4M3 12h4M17 12h4M8 8l-2-2M16 8l2-2M8 16l-2 2M16 16l2 2",
+  };
+  try { kept.view = localStorage.getItem("indir.devices.view") || "cards"; } catch (_) { kept.view = "cards"; }
+  // right-click on a device of the list: Edit, Recheck and the network tools
+  // the network tools, then Add, Edit, Delete, Recheck (a read-only session has no Add, Edit or Delete)
+  const devMenu = (r) => rowMenu([...(r.address ? [...netToolMenu(r.address), "-"] : []), ...(canEdit() ? [["Add", () => deviceDialog(null)], ["Edit", () => editDevice(r.name)], ["Delete", () => deleteDevice(r.name), "danger"]] : []), ["Recheck", () => NMS.recheck(r.name)]]);
+  function drawList() {
+    const rows = list.devices || [];
+    const counts = { ok: 0, warn: 0, bad: 0, none: 0, orphan: 0, off: 0 };
+    for (const r of rows) counts[NMS.statusOf(r)]++;
+    const filter = h("input", { type: "text", class: "policy-filter", placeholder: "Filter devices", "aria-label": "Filter devices", autocomplete: "off", spellcheck: "false", value: kept.q });
+    const setFilter = (q) => { kept.q = filter.value = q; fill(); };
+    // the ring: answering counts whole, partly answering half; devices that are off are not counted
+    const counted = rows.length - counts.off, score = counted ? (counts.ok + 0.5 * counts.warn) / counted : 1;
+    const R = 78, C = 2 * Math.PI * R, gid = "devring" + ++ringN, rc = !rows.length ? "idle" : score >= 0.95 ? "ok" : score >= 0.75 ? "warn" : "bad";
+    const val = svl("circle", { cx: 100, cy: 100, r: R, class: "ring-val", stroke: "url(#" + gid + ")", "stroke-dasharray": C, "stroke-dashoffset": listDrawn ? C * (1 - score) : C, transform: "rotate(-90 100 100)" });
+    if (!listDrawn) requestAnimationFrame(() => requestAnimationFrame(() => val.setAttribute("stroke-dashoffset", C * (1 - score))));
+    const ring = svl("svg", { class: "dash-ring st-" + rc, viewBox: "0 0 200 200", role: "img", "aria-label": "Answering " + Math.round(score * 100) + "%" },
+      svl("defs", {}, svl("linearGradient", { id: gid, x1: "0", y1: "0", x2: "1", y2: "1" }, svl("stop", { offset: "0", class: "ring-a" }), svl("stop", { offset: "1", class: "ring-b" }))),
+      svl("circle", { cx: 100, cy: 100, r: R, class: "ring-track" }),
+      ...Array.from({ length: 60 }, (_, i) => { const a = (i / 60) * 2 * Math.PI; return svl("line", { x1: 100 + 92 * Math.sin(a), y1: 100 - 92 * Math.cos(a), x2: 100 + (i % 5 ? 95 : 98) * Math.sin(a), y2: 100 - (i % 5 ? 95 : 98) * Math.cos(a), class: "ring-tick" }); }),
+      val, svl("text", { x: 100, y: 104, class: "ring-pct" }, rows.length ? Math.round(score * 100) + "%" : "–"), svl("text", { x: 100, y: 130, class: "ring-cap" }, "ANSWERING"));
+    const need = counts.bad + counts.orphan + counts.warn;
+    const hero = h("section", { class: "dash-card dash-hero span-4" }, h("div", { class: "dash-hero-in" }, h("div", { class: "dash-glow st-" + rc }), ring,
+      h("div", { class: "dash-hero-text" }, h("div", { class: "dash-hero-h" }, !rows.length ? "No devices yet" : need ? need + " of " + rows.length + " need attention" : "All " + rows.length + " devices answering"),
+        h("div", { class: "dash-hero-s" }, "Polled every " + pollS + " s across the cluster" + (counts.off ? " · " + counts.off + " off" : "")))));
+    const tile = (cls, ic, label, n, line, q) => h("button", { type: "button", class: "dash-tile " + cls + (q && kept.q === q ? " on" : ""), title: q ? "Show only these devices (click again for all)" : "Show all devices",
+      onclick: () => setFilter(q && kept.q !== q ? q : "") },
+      h("div", { class: "dash-tile-top" }, svl("svg", { viewBox: "0 0 24 24", class: "dash-ico", "aria-hidden": "true" }, svl("path", { d: ic })), h("span", { class: "dash-tile-l" }, label)),
+      h("div", { class: "dash-tile-v" }, String(n)), h("div", { class: "dash-tile-s" }, line || " "));
+    const tiles = h("div", { class: "dash-tiles devtiles span-8" },
+      tile("c-ok", ICONS.ok, "Answering", counts.ok, counts.ok === counted && counted ? "all of them" : "of " + counted + " devices", "answering"),
+      tile(counts.warn ? "c-warn" : "c-t3", ICONS.warn, "Partly answering", counts.warn, "some reads failed", "partly"),
+      tile(counts.bad ? "c-bad" : "c-t3", ICONS.bad, "Not answering", counts.bad, "", "not answering"),
+      tile(counts.orphan ? "c-bad" : "c-t3", ICONS.orphan, "No poller", counts.orphan, "no node at their site answers", "no poller"));
+    const tbody = h("tbody", {}), cards = h("div", { class: "devcards" });
+    const countEl = h("span", { class: "policy-count muted" }, "");
+    const STATUS_WORDS = { ok: "answering ok", warn: "partly warn", bad: "not answering bad down", none: "not polled", orphan: "no poller", off: "off disabled" };
+    const hay = (r) => [r.snap && r.snap.peers_down ? "session down" : "", r.pin ? "pinned" : "", r.name, r.platform, platformName(r.platform), r.address, ...(r.tags || []), nodeName(r.poller), (STATUS_WORDS[NMS.statusOf(r)] || ""), r.snap && r.snap.detail].filter(Boolean).join(" ").toLowerCase();
+    const bar = (label, v) => h("div", { class: "dc-bar" }, h("span", { class: "dc-bl" }, label),
+      h("span", { class: "dc-track" }, (() => { const f = h("span", { class: "dc-fill " + (v == null || v < 0 ? "" : v >= 90 ? "g-bad" : v >= 75 ? "g-warn" : "g-ok") }); f.style.width = (v == null || v < 0 ? 0 : Math.min(100, Math.max(2, v))) + "%"; return f; })()),
+      h("span", { class: "dc-bv" }, v == null || v < 0 ? "–" : NMS.pct(v)));
+    const tableWrap = h("div", { class: "scroll" }, h("table", { class: "nmslist" },
+      h("thead", {}, h("tr", {}, ["Status", "Name", "Platform", "Address", "Gateways", "Polling Node", "Last poll", "Detail"].map((x) => h("th", {}, x)))), tbody));
+    function fill() {
+      const flt = parseFilter(kept.q), vis = flt.empty ? rows : rows.filter((r) => flt.match((w) => hay(r).includes(w)));
+      countEl.textContent = vis.length === rows.length ? rows.length + " devices" : vis.length + " of " + rows.length;
+      for (const t of tiles.children) t.classList.remove("on");
+      const order = ["bad", "orphan", "warn", "none", "ok", "off"];
+      const nal = (r) => (alerting[r.name] || []).length;
+      const byAlert = (a, b) => (nal(b) > 0) - (nal(a) > 0);   // the devices with an alert come first
+      const sorted = kept.view === "cards" ? [...vis].sort((a, b) => byAlert(a, b) || order.indexOf(NMS.statusOf(a)) - order.indexOf(NMS.statusOf(b)) || a.name.localeCompare(b.name, undefined, { numeric: true })) : [...vis].sort(byAlert);
+      const alertPill = (r) => { const l = alerting[r.name] || []; return l.length ? h("span", { class: "pill " + (l.some((a) => a.severity === "critical") ? "bad" : "warn"), title: l.map((a) => a.title + ": " + a.message).join("\n"), style: "margin-left:.5rem" }, l.length + (l.length === 1 ? " alert" : " alerts")) : null; };
+      if (kept.view === "cards") {
+        clear(cards).append(...sorted.map((r, i) => {
+          const sn = r.snap || {}, res = sn.resources || {}, cpu = res.cpu ? res.cpu.now_percent : null, mem = NMS.memPct(res.memory), st = NMS.statusOf(r);
+          return h("button", { type: "button", class: "devcard st-" + DEV_CLS[st], style: listDrawn ? null : "animation-delay:" + Math.min(500, i * 20) + "ms",
+            title: [r.name + " — " + platformName(r.platform), DEV_WORD[st] + (sn.detail ? ": " + sn.detail : ""), r.pin ? "pinned to " + r.pin : "", r.copy ? "backup node: " + nodeName(r.copy) : ""].filter(Boolean).join("\n"),
+            onclick: () => open(r.name), oncontextmenu: devMenu(r) },
+            h("div", { class: "dc-head" }, h("span", { class: "dd-dot" }), h("span", { class: "dc-name" }, r.name), alertPill(r), h("span", { class: "dc-state" }, DEV_WORD[st])),
+            h("div", { class: "dc-sub" }, platformName(r.platform), r.address ? h("span", { class: "mono" }, r.address) : null),
+            bar("CPU", cpu), bar("Mem", mem),
+            h("div", { class: "dc-foot" }, h("span", {}, nodeName(r.poller) + (r.pin ? " · pinned" : "")), h("span", {}, sn.at ? NMS.ago(sn.at) : "not polled yet")),
+            st !== "ok" && sn.detail ? h("div", { class: "dc-detail" }, sn.detail) : null);
+        }));
+        if (!sorted.length && rows.length) cards.append(h("div", { class: "dash-empty" }, "No device matches the filter."));
+      } else {
+        clear(tbody).append(...sorted.map((r) => {
+          const sn = r.snap || {}, st = NMS.statusOf(r);
+          return h("tr", { class: "click" + (r.disabled ? " muted" : ""), tabindex: "0", onclick: () => open(r.name), onkeydown: (e) => { if (e.key === "Enter") open(r.name); },
+            oncontextmenu: devMenu(r) },
+          h("td", {}, NMS.statusPill(st, sn.detail || null)),
+          h("td", {}, h("strong", {}, r.name), alertPill(r)),
+          h("td", {}, platformName(r.platform)),
+          h("td", { class: "mono" }, r.address || "–"),
+          h("td", {}, (r.gateways || []).map((g) => gwName(g)).join(", ") || h("span", { class: "muted" }, "none")),
+          h("td", { class: "mono", title: [r.pin ? "Pinned to " + r.pin + (r.poller && (r.poller === r.pin || nodeName(r.poller).toLowerCase() === r.pin.toLowerCase()) ? "" : ", which cannot poll it now") : "", r.copy ? "A copy is kept on " + nodeName(r.copy) : ""].filter(Boolean).join(". ") || null },
+            nodeName(r.poller) + (r.pin ? " · pinned" : "")),
+          h("td", {}, sn.at ? NMS.ago(sn.at) : "–"),
+          h("td", { class: "trunc", title: sn.detail || "" }, sn.detail || ""));
+        }));
+      }
+      const on = { answering: 0, partly: 1, "not answering": 2, "no poller": 3 }[kept.q];
+      if (on != null) tiles.children[on].classList.add("on");
+    }
+    filter.addEventListener("input", () => { kept.q = filter.value; fill(); });
+    const viewBtn = (v, label) => h("button", { type: "button", class: "seg", "aria-pressed": kept.view === v ? "true" : "false",
+      onclick: () => { if (kept.view === v) return; kept.view = v; try { localStorage.setItem("indir.devices.view", v); } catch (_) { /* a browser that keeps nothing */ } drawList(); } }, label);
+    fill();
+    const empty = rows.length ? null : h("div", { class: "dash-empty" }, "No devices yet. Add them under Configure ▸ Devices, each on the gateway whose nodes should poll it.");
+    const listCard = h("section", { class: "dash-card span-12 devlist" },
+      h("header", { class: "dash-head" }, h("h2", {}, "All devices"), h("span", { class: "dash-sub" }, "click one to open it"), h("span", { class: "grow" }),
+        h("span", { class: "segs", role: "group", "aria-label": "View" }, viewBtn("cards", "Cards"), viewBtn("table", "Table")),
+        csvButton("Devices", () => [["Status", "Name", "Platform", "Address", "Make", "Model", "Serial", "Gateways", "Polling Node", "Last poll (UTC)", "Detail"], ...rows.map((r) => { const f = (r.snap && r.snap.facts) || {}; return [NMS.statusOf(r), r.name, r.platform, r.address, f.vendor || "", f.model || "", f.serial || "", (r.gateways || []).join(" "), nodeName(r.poller), r.snap && r.snap.at ? csvIso(r.snap.at) : "", (r.snap && r.snap.detail) || ""]; })])),
+      h("div", { class: "policy-bar" }, filter, countEl),
+      empty || (kept.view === "cards" ? cards : tableWrap));
+    clear(body).append(h("div", { class: "dash devdash" + (listDrawn ? "" : " dash-in") }, hero, tiles, listCard));
+    listDrawn = true;
+  }
+  // a gateway by its name (or its address when it has none), from whichever list of gateways the page already has; the Devices
+  // page loads the list itself when none is there yet (loadGws), so a gateway is never shown as "gateway 161" for long
+  const gwName = (id) => {
+    const g = [...((state.cfg && state.cfg.groups) || []), ...(state.gws || [])].find((x) => x.group_id === id);
+    return g ? gwTitle(g) : "gateway " + id;
+  };
+  let gwsLoading = false;
+  const loadGws = async () => {
+    if (gwsLoading || (state.gws && state.gws.length) || (state.cfg && state.cfg.groups)) return;
+    gwsLoading = true;
+    try { state.gws = ((await api("GET", "/api/config", undefined, true)).config || {}).groups || []; state.gwsAt = Date.now(); if (!dev && state.tab === "devices") drawList(); } catch (_) { /* the numbers stay */ }
+    gwsLoading = false;
+  };
+
+  // ── changing a device from the pages of the monitor: the inventory route (validated and saved like Configure ▸ Devices) ──
+  const canEdit = () => !(state.session && state.session.read_only);
+  const invChange = (name, set) => api("POST", "/api/nms/inventory", { op: "change", name, set });
+  // Add and Edit: the fields of Configure ▸ Devices that matter (not a new login: that is Configure ▸ Devices).  name null: a new device
+  async function deviceDialog(name) {
+    let inv;
+    try { inv = (await api("GET", "/api/nms/inventory")).data; } catch (e) { flash(e.message, true); return; }
+    const adding = !name, firstPlat = PLATFORMS.includes("ios") ? "ios" : PLATFORMS[0];
+    const d = adding ? { name: "", platform: firstPlat, address: "" } : (inv.devices || []).find((x) => x.name === name);
+    if (!d) { flash("No device " + name + " in the inventory.", true); return; }
+    const nodeNames = [...new Set(Object.values(inv.nodes || {}).filter(Boolean))].sort();
+    if (d.poll_node && !nodeNames.includes(d.poll_node)) nodeNames.push(d.poll_node);
+    const ANY = "any node of the site";
+    const inp = (v, ph) => h("input", { type: "text", autocomplete: "off", spellcheck: "false", value: v || "", placeholder: ph || "" });
+    const sel = (opts, v, labels) => h("select", {}, opts.map((o) => h("option", { value: o, selected: o === v }, (labels && labels[o]) || o)));
+    const gws = inv.gateways || [];
+    const f = {
+      name: inp(d.name, "core-sw1"), platform: sel(PLATFORMS, d.platform, PLATFORM_LABEL), address: inp(d.address, "10.0.0.2"), port: inp(d.port ? String(d.port) : portDef(d.platform)),
+      opts: inp(Object.entries(d.options || {}).map(([a, b]) => a + "=" + b).join(" "), "key=value, if the platform needs one"), tags: inp((d.tags || []).join(" "), "site=dc1 role=core"),
+      cert: sel(["skip check", "check"], d.insecure ? "skip check" : "check"), every: inp(d.poll_s ? String(d.poll_s) : ""),
+      pin: sel([ANY, ...nodeNames], d.poll_node || ANY), login: sel(["", ...(inv.logins || [])], d.credential || (adding && (inv.logins || [])[0]) || "", { "": "(none)" }),
+      off: h("input", { type: "checkbox", checked: !!d.disabled }),
+      gw: h("select", { multiple: true, size: String(Math.min(Math.max(gws.length, 2), 6)) }, gws.map((g, i) => h("option", { value: String(g.id), selected: i === 0 }, g.name || "gateway " + g.id))),
+    };
+    f.platform.addEventListener("change", () => {
+      if (!f.port.value.trim() || adding) f.port.value = portDef(f.platform.value);
+      // a cloud service has its own address (Meraki: api.meraki.com): filled in unless you typed another
+      const cur = f.address.value.trim();
+      if (!cur || Object.values(SERVICE_ADDR).includes(cur)) f.address.value = SERVICE_ADDR[f.platform.value] || "";
+    });
+    if (adding && !f.address.value.trim()) f.address.value = SERVICE_ADDR[f.platform.value] || "";
+    const row = (label, el, hint) => h("label", { class: "f" }, label, el, hint ? h("span", { class: "hint" }, hint) : null);
+    const err = h("div", { "aria-live": "polite" });
+    dialog(adding ? "Add device" : "Edit device " + name, (close) => [h("form", { onsubmit: async (e) => {
+      e.preventDefault();
+      const v = (k) => f[k].value.trim();
+      if (!v("name")) { errorBox(err, "Give the device a name."); return; }
+      if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(v("name"))) { errorBox(err, "The name can't be used: up to 64 letters, digits, '.', '-' or '_', starting with a letter or digit."); return; }
+      if (!v("address") && SERVICE_ADDR[v("platform")]) f.address.value = SERVICE_ADDR[v("platform")];
+      if (!v("address")) { errorBox(err, "Give the address or host name."); return; }
+      if (v("port") && !(Number(v("port")) >= 1 && Number(v("port")) <= 65535)) { errorBox(err, "The port is 1 to 65535."); return; }
+      const port = v("port") && v("port") !== portDef(v("platform")) ? Number(v("port")) : 0;
+      const opts = {};
+      for (const p of v("opts").split(/\s+/).filter(Boolean)) {
+        const m = /^([a-z_]{1,32})=(\S{1,500})$/.exec(p);
+        if (!m) { errorBox(err, "Options are key=value pairs, separated by spaces, e.g. snmp_version=3 or services=sshd,nginx."); return; }
+        opts[m[1]] = m[2];
+      }
+      const tags = v("tags").split(/[\s,]+/).filter(Boolean);
+      const ev = v("every").replace(/\s*s$/i, "");
+      if (ev && !(/^\d+$/.test(ev) && Number(ev) >= 30 && Number(ev) <= 3600)) { errorBox(err, "Poll every is 30 to 3600 seconds, or empty for the cluster's interval."); return; }
+      const pin = v("pin") === ANY ? "" : v("pin");
+      try {
+        if (adding) {
+          const device = { name: v("name"), platform: v("platform"), address: v("address"), ...(port ? { port } : {}), ...(Object.keys(opts).length ? { options: opts } : {}), ...(tags.length ? { tags } : {}),
+            ...(v("cert") === "skip check" ? { insecure: true } : {}), ...(ev ? { poll_s: Number(ev) } : {}), ...(pin ? { poll_node: pin } : {}), ...(v("login") && !NO_LOGIN.has(v("platform")) ? { credential: v("login") } : {}), ...(f.off.checked ? { disabled: true } : {}) };
+          await api("POST", "/api/nms/inventory", { op: "add", device, gateways: [...f.gw.selectedOptions].map((o) => Number(o.value)) });
+          close(); load();
+          return;
+        }
+        const set = {};
+        if (v("name") !== d.name) set.new_name = v("name");
+        if (v("platform") !== d.platform) set.platform = v("platform");
+        if (v("address") !== d.address) set.address = v("address");
+        if (port !== (d.port || 0)) set.port = port;
+        const od = {};
+        for (const k of Object.keys(d.options || {})) if (!(k in opts)) od[k] = null;
+        for (const [k, val] of Object.entries(opts)) if ((d.options || {})[k] !== val) od[k] = val;
+        if (Object.keys(od).length) set.options = od;
+        if (tags.join(" ") !== (d.tags || []).join(" ")) set.tags = tags;
+        if ((v("cert") === "skip check") !== !!d.insecure) set.insecure = v("cert") === "skip check";
+        if (Number(ev || 0) !== (d.poll_s || 0)) set.poll_s = Number(ev || 0);
+        if (pin !== (d.poll_node || "")) set.poll_node = pin;
+        if (v("login") !== (d.credential || "")) set.credential = v("login");
+        if (f.off.checked !== !!d.disabled) set.disabled = f.off.checked;
+        if (!Object.keys(set).length) { close(); return; }
+        await invChange(name, set);
+        close(); if (set.new_name && dev === name) dev = set.new_name; load();
+      } catch (ex) { errorBox(err, ex.message); }
+    } },
+    h("div", { class: "grid" }, row("Name", f.name, adding ? "" : "Renaming keeps the history under the old name."), row("Platform", f.platform), row("Address", f.address), row("Port (optional)", f.port),
+      ...(adding ? [h("label", { class: "f wide" }, "Gateways", f.gw, h("span", { class: "hint" }, "The nodes of these gateways poll it (Ctrl-click for more than one)."))] : []),
+      row("Options (optional)", f.opts, "key=value, spaces between; services=a,b"), row("Tags (optional)", f.tags, "Separated by spaces."), row("Certificate", f.cert), row("Poll every", f.every, "Seconds. Empty: the cluster's interval."),
+      row("Poll from", f.pin), row("Login", f.login, "Logins are made in Configure ▸ Devices."), h("label", { class: "f check wide" }, f.off, "Off (not polled)")),
+    err, h("div", { class: "toolbar" }, h("button", { class: "btn primary", type: "submit" }, adding ? "Add device" : "Save"), h("button", { class: "btn", type: "button", onclick: close }, "Cancel")))]);
+    f.name.focus();
+  }
+  const editDevice = (name) => deviceDialog(name);
+  // Delete: out of the inventory (and every gateway); what was polled stays on disk until it ages out
+  function deleteDevice(name) {
+    const err = h("div", { "aria-live": "polite" });
+    dialog("Delete device " + name, (close) => [h("p", {}, "Remove " + name + " from the inventory and every gateway? Nothing is polled any more; what was polled stays on disk until it ages out."), err,
+      h("div", { class: "toolbar" }, h("button", { class: "btn danger", type: "button", onclick: async () => {
+        try { await api("POST", "/api/nms/inventory", { op: "remove", name }); close(); if (dev === name) back(); else load(); } catch (ex) { errorBox(err, ex.message); }
+      } }, "Delete"), h("button", { class: "btn", type: "button", onclick: close }, "Cancel"))]);
+  }
+  // the services of a Linux or Windows host to watch: pick them from the host's own list (the option services of the device)
+  const pendingSvc = {};   // device -> {names, rows}: what was just chosen, shown until the poll has read it
+  async function pickServices(name) {
+    let watched = [];
+    try { const inv = (await api("GET", "/api/nms/inventory")).data, x = (inv.devices || []).find((y) => y.name === name); watched = ((x && x.options && x.options.services) || "").split(/[,\s;]+/).filter(Boolean); } catch (_) { /* the list is shown without what is watched */ }
+    const status = h("div", { class: "hint", "aria-live": "polite" }, "Reading the host's services…");
+    const listEl = h("div", { class: "svclist" });
+    const err = h("div", { "aria-live": "polite" });
+    let all = [];
+    const chosen = new Set(watched);
+    const q = h("input", { type: "text", class: "listfilter", autocomplete: "off", spellcheck: "false", placeholder: "Filter: name or state: nginx, running, failed, ssh OR dns", "aria-label": "Filter services" });
+    const paint = () => {
+      const flt = parseFilter(q.value);
+      const rows = all.filter((x) => chosen.has(x.name) || flt.empty || flt.match((w) => (x.name + " " + (x.display || "") + " " + (x.state || "")).toLowerCase().includes(w)));
+      clear(listEl).append(...rows.map((x) => h("label", { class: "nt-opt svcrow" }, h("input", { type: "checkbox", checked: chosen.has(x.name), onchange: (e) => { if (e.target.checked) chosen.add(x.name); else chosen.delete(x.name); } }),
+        h("span", { class: "mono" }, x.name), h("span", { class: "muted small" }, x.display && x.display !== x.name ? x.display : ""), h("span", { class: "pill " + (x.up ? "ok" : "idle"), style: "margin-left:auto" }, x.state || "?"))));
+      status.textContent = all.length ? chosen.size + " watched of " + all.length + " services" : "";
+    };
+    q.addEventListener("input", paint);
+    dialog("Services to watch on " + name, (close) => [h("form", { onsubmit: async (e) => {
+      e.preventDefault();
+      try { const add = [...chosen].filter((n) => !watched.includes(n)), rem = watched.filter((n) => !chosen.has(n)); if (!add.length && !rem.length) { close(); return; } await invChange(name, { add_services: add, remove_services: rem }); pendingSvc[name] = { names: [...chosen], rows: all.filter((x) => chosen.has(x.name)) }; close(); api("POST", "/api/nms/recheck?name=" + encodeURIComponent(name)).catch(() => {}); load(); [2500, 6000, 12000, 20000].forEach((t) => setTimeout(load, t)); } catch (ex) { errorBox(err, ex.message); }
+    } }, listEl, q, status, err,
+    h("p", { class: "hint" }, "A watched service that is not running raises the alert Service not running, and each change is an event. Ticked ones stay shown while you filter."),
+    h("div", { class: "toolbar" }, h("button", { class: "btn primary", type: "submit" }, "Save"), h("button", { class: "btn", type: "button", onclick: close }, "Cancel")))]);
+    try {
+      const r = await api("GET", "/api/nms/services?name=" + encodeURIComponent(name));
+      all = r.data.services || [];
+      const have = new Set(all.map((x) => x.name));
+      for (const n of watched) if (!have.has(n)) all.unshift({ name: n, state: "not found", up: false });   // watched, but the host does not list it
+      paint();
+    } catch (ex) { status.textContent = ""; errorBox(err, ex.message); }
+  }
+
+  // ── one device ──
+  let dev = null, devData = null, tabEls = null;
+  let shownDev = null;   // the device whose page is on screen: the next refresh of it is drawn aside and swapped in, in place
+  function open(name) { dev = name; devData = null; shownDev = null; kept.ifSel = null; kept.probeSel = null; draw(); load(); }
+  function back() { dev = null; devData = null; shownDev = null; draw(); load(); }
+  // Configs hold what the network keeps secret: only a read/write account is offered the tab (the server refuses a read-only one too)
+  const TABS = ["Interfaces", "Health", "Services", "Neighbors", "SLA", "Inventory", "Routing", "Wireless", "Flows", "Logs", "Events"].concat(state.session && state.session.read_only ? [] : ["Configs"]);
+  // The page of a device is refreshed every 30 s.  That must not cost the reader the place: the scroll position, what was typed
+  // in a filter box and where the cursor was are taken before the refresh and put back after it.
+  function saveView() {
+    const c = document.querySelector(".content"), ins = [...body.querySelectorAll("input:not([type=checkbox]):not([type=radio]):not([type=button]),select,textarea")];
+    const ae = document.activeElement, i = ins.indexOf(ae);
+    return { top: c ? c.scrollTop : 0, win: window.scrollY, vals: ins.map((e) => e.value), focus: i, a: i >= 0 && ae.selectionStart != null ? [ae.selectionStart, ae.selectionEnd] : null };
+  }
+  function restoreView(v) {
+    const ins = [...body.querySelectorAll("input:not([type=checkbox]):not([type=radio]):not([type=button]),select,textarea")];
+    if (ins.length === v.vals.length) ins.forEach((e, k) => { if (e.value !== v.vals[k]) e.value = v.vals[k]; });
+    if (v.focus >= 0 && ins[v.focus]) { ins[v.focus].focus({ preventScroll: true }); try { if (v.a) ins[v.focus].setSelectionRange(v.a[0], v.a[1]); } catch (_) { /* a field with no selection */ } }
+    const c = document.querySelector(".content");
+    if (c) c.scrollTop = v.top;
+    window.scrollTo(0, v.win);
+  }
+  async function drawDevice(soft) {
+    const d = devData || {}, sn = d.snap;
+    const head = h("div", { class: "toolbar" }, h("button", { type: "button", class: "btn", onclick: back }, "‹ All devices"), h("span", { class: "grow" }), canEdit() ? h("button", { type: "button", class: "btn", onclick: () => editDevice(dev) }, "Edit") : null, NMS.rangeBar(kept.range, (r) => { kept.range = r; drawTab(); }));
+    if (!sn) {
+      clear(body).append(head, h("div", { class: "card" }, h("header", {}, h("h2", {}, dev)), h("div", { class: "body" }, h("div", { class: "empty" }, devData ? "Not polled yet: " + (d.poller ? "node " + nodeName(d.poller) + " polls it, and has not reported." : "no node at its site answers, or it is off.") : "Loading…"))));
+      return;
+    }
+    const f = sn.facts || {};
+    const fact = (k, v) => h("div", { class: "nmsfact" }, h("span", { class: "muted" }, k), h("span", {}, v || "–"));
+    const facts = h("div", { class: "card" }, h("header", { class: "bar" }, h("h2", {}, sn.device), h("span", { class: "grow" }), NMS.statusPill(sn.status, sn.detail)),
+      h("div", { class: "body nmsfacts" },
+        fact("Host name", f.hostname), fact("Vendor", f.vendor), fact("Model", f.model), fact("Serial", f.serial), fact("Software", f.os_version), fact("Up", NMS.dur(f.uptime_s)),
+        fact("Polling Node", nodeName(d.poller || sn.node)), fact("Backup Node", d.copy ? nodeName(d.copy) : "no other node"), fact("Last poll", NMS.ago(sn.at) + " · " + (sn.duration_ms / 1000).toFixed(1) + " s" + (sn.late_s ? " · started " + (sn.late_s < 60 ? sn.late_s + " s" : NMS.dur(sn.late_s)) + " late (its node had no free poll slot)" : "")),
+        fact("Polled every", d.poll_s ? d.poll_s + " s" + (d.cluster_poll_s && d.poll_s !== d.cluster_poll_s ? " (its own; the cluster's is " + d.cluster_poll_s + " s)" : " (the cluster's interval)") : "–"),
+        ...(sn.detail ? [h("div", { class: "nmsfact wide" }, h("span", { class: "muted" }, "Detail"), h("span", { class: sn.status === "bad" ? "bad" : "warn" }, sn.detail))] : [])));
+    // Wireless is for a controller; Flows, Logs and Configs are there only when the inventory has a FlowDirector, LogDirector or ConfigDirector
+    const col = d.collectors || {}, hidden = (t) => (t === "Wireless" && !sn.wireless) || (t === "Flows" && !col.flow) || (t === "Logs" && !col.log) || (t === "Configs" && !col.cfg) || (t === "Services" && !["linux", "windows", "winrm"].includes(d.platform)) || (d.platform === "ping" && ["Interfaces", "Health", "Neighbors", "Inventory", "Routing", "Wireless"].includes(t));   // a ping device has only its latency
+    if (hidden(TABS[kept.tab])) kept.tab = TABS.findIndex((t) => !hidden(t));
+    const buttons = TABS.map((t, i) => hidden(t) ? null : h("button", { type: "button", role: "tab", class: "dtab" + (i === kept.tab ? " on" : ""), "aria-selected": i === kept.tab ? "true" : "false", onclick: () => { kept.tab = i; drawDevice(); } }, t === "SLA" && d.platform === "ping" ? "Latency" : t)).filter(Boolean);
+    const tabsRow = h("div", { class: "dtabs nmsdevwide", role: "tablist", "aria-label": "Device parts" }, buttons), next = h("div", {});
+    shownDev = dev;
+    if (soft) {
+      // a refresh: the tab is drawn aside, the page on screen stays as it is until the new one is ready, then it is swapped in
+      const view = saveView();
+      tabEls = next;
+      await drawTab();
+      if (tabEls !== next || dev === null) return;   // the reader moved on meanwhile
+      clear(body).append(head, facts, tabsRow, next);
+      restoreView(view);
+      return;
+    }
+    tabEls = next;
+    clear(body).append(head, facts, tabsRow, next);
+    drawTab();
+  }
+  let tabSeq = 0;
+  async function series(kind, key) {
+    const r = await api("GET", "/api/nms/series?device=" + encodeURIComponent(dev) + "&kind=" + kind + (key ? "&key=" + encodeURIComponent(key) : "") + "&range=" + kept.range);
+    const miss = (r.data.node_errors || []).map((e) => e.node);
+    if (miss.length && r.data.series) r.data.series.missing = miss;   // nodes that did not answer: what they polled is not in the chart
+    return r.data.series;
+  }
+  const card = (title, ...kids) => h("div", { class: "card" }, h("header", { class: "bar" }, h("h2", {}, tc(title))), h("div", { class: "body" }, ...kids));
+  const tableCard = (title, cols, rows, csvRows, numCols = [], tableClass = "") => h("div", { class: "card" }, h("header", { class: "bar" }, h("h2", {}, tc(title)), h("span", { class: "grow" }), csvRows ? csvButton(dev + " " + title, csvRows) : null),
+    rows.length ? h("div", { class: "body flush" }, h("div", { class: "scroll" }, h("table", { class: tableClass }, h("thead", {}, h("tr", {}, cols.map((c, i) => h("th", { class: numCols.includes(i) ? "num" : "" }, c)))), h("tbody", {}, rows))))
+      : h("div", { class: "body" }, h("div", { class: "empty" }, "Nothing reported.")));
+  const pctAxis = (v) => (Number.isInteger(v) ? v : v.toFixed(1)) + "%";
+  // The enlarged chart: drawn again at a large size over the small one, centred on it and kept inside the window, so the
+  // pointer is on it as it appears; it goes when the pointer leaves it, on Escape, on scrolling, and when the tab is redrawn.
+  // It opens only once the pointer has rested on the small chart for ZOOM_DELAY_MS, not as it passes over.
+  const ZOOM_DELAY_MS = 700;
+  let zoomEl = null, zoomWait = 0;
+  function unzoom() { clearTimeout(zoomWait); if (zoomEl) { zoomEl.remove(); zoomEl = null; } }
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") unzoom(); });
+  document.addEventListener("scroll", unzoom, true);
+  function zoomChart(small, make) {
+    unzoom();
+    const r = small.getBoundingClientRect();
+    const vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
+    const w = Math.max(r.width, Math.min(900, vw - 32));
+    const z = h("div", { class: "ifzoom" }, make());
+    z.style.width = w + "px";
+    document.body.append(z);
+    const zh = z.getBoundingClientRect().height;
+    const left = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), vw - w - 8);
+    const top = Math.min(Math.max(8, r.top + r.height / 2 - zh / 2), Math.max(8, vh - zh - 8));
+    z.style.left = left + "px"; z.style.top = top + "px";
+    z.addEventListener("mouseleave", unzoom);
+    zoomEl = z;
+  }
+  // ── Flows and Logs: what the FlowDirector and LogDirector clusters of the inventory know of this device (internal/nms/collect.go) ──
+  const bytes = (v) => { v = v || 0; const u = ["B", "kB", "MB", "GB", "TB", "PB"]; let i = 0; while (v >= 1000 && i < u.length - 1) { v /= 1000; i++; } return (i ? v.toFixed(v >= 100 ? 0 : 1) : Math.round(v)) + " " + u[i]; };
+  // a chart's grid from points [{t, …}] at a regular step
+  const pointsGrid = (pts) => {
+    if (!pts || pts.length < 2) return null;
+    const step = pts[1].t - pts[0].t || 60;
+    return { n: pts.length, start: pts[0].t, step, from: pts[0].t, to: pts[pts.length - 1].t };
+  };
+  const addrName = (r, k) => { const a = (r.group || {})[k] || "", n = (r.names || {})[k]; return n ? h("span", { title: a }, n, h("span", { class: "muted mono small" }, " " + a)) : h("span", { class: "mono" }, a); };
+  const share = (r) => (r.share_pct != null ? NMS.pct(r.share_pct) : "–");
+  const rate = (r) => (r.avg_bits_per_sec != null ? NMS.bits(r.avg_bits_per_sec) : "–");
+  function flowPart(p) {
+    const d = p.data || {}, out = [];
+    const ser = ((d.series || {}).series || []).find((x) => !x.group) || ((d.series || {}).series || [])[0];
+    const g = ser && pointsGrid(ser.points);
+    if (g) {
+      const bps = ser.points.map((x) => (x.bytes * 8) / g.step), pps = ser.points.map((x) => x.packets / g.step);
+      out.push(h("div", { class: "hostcharts" },
+        QCHARTS.lineChart("Traffic seen by " + (p.matched.length > 1 ? "its exporters" : "its exporter"), g, [{ label: "Traffic", cls: "t5", values: bps, text: (i) => NMS.bits(bps[i]) }], { unit: "bits/s", floor: 1000, axis: (v) => NMS.bits(v) }),
+        QCHARTS.lineChart("Packets", g, [{ label: "Packets", cls: "t6", values: pps, text: (i) => NMS.perSec(pps[i]) }], { unit: "per second", floor: 1, axis: (v) => NMS.num(v, 1) })));
+    }
+    const rows = (k) => ((d[k] || {}).rows || []);
+    const tot = (d.conversations || d.series || {}).total;
+    if (tot) out.push(h("p", { class: "hint" }, "In this range: " + bytes(tot.bytes) + ", " + (tot.packets || 0).toLocaleString() + " packets, " + (tot.flows || 0).toLocaleString() + " flows" + (tot.avg_bits_per_sec ? ", " + NMS.bits(tot.avg_bits_per_sec) + " on average" : "") + ((d.conversations || {}).approximate ? " (long ranges come from hourly rollups that keep only the biggest)" : "") + "."));
+    const conv = rows("conversations");
+    out.push(tableCard("Top conversations", ["Host", "Host", "Bytes", "Share", "Average"], conv.map((r) => h("tr", {}, h("td", {}, addrName(r, "a")), h("td", {}, addrName(r, "b")), h("td", { class: "num" }, bytes(r.bytes)), h("td", { class: "num" }, share(r)), h("td", { class: "num" }, rate(r)))),
+      () => [["A", "A name", "B", "B name", "Bytes", "Packets", "Flows", "Share (%)", "Average (b/s)"], ...conv.map((r) => [r.group.a, (r.names || {}).a || "", r.group.b, (r.names || {}).b || "", r.bytes, r.packets, r.flows, r.share_pct ?? "", r.avg_bits_per_sec ?? ""])], [2, 3, 4]));
+    const svc = rows("services");
+    if (d.services) out.push(tableCard("Top services", ["Service", "Protocol", "Bytes", "Share", "Average"], svc.map((r) => h("tr", {}, h("td", {}, (r.names || {}).port || (r.group.port && r.group.port !== "0" ? "port " + r.group.port : "–"), r.group.port && r.group.port !== "0" ? h("span", { class: "muted mono small" }, " " + r.group.port) : null), h("td", {}, (r.names || {}).proto || r.group.proto), h("td", { class: "num" }, bytes(r.bytes)), h("td", { class: "num" }, share(r)), h("td", { class: "num" }, rate(r)))),
+      () => [["Port", "Service", "Protocol", "Bytes", "Packets", "Flows", "Share (%)", "Average (b/s)"], ...svc.map((r) => [r.group.port, (r.names || {}).port || "", (r.names || {}).proto || r.group.proto, r.bytes, r.packets, r.flows, r.share_pct ?? "", r.avg_bits_per_sec ?? ""])], [2, 3, 4]));
+    const ifs = rows("interfaces");
+    if (d.interfaces) out.push(tableCard("Interfaces in the flows", ["Interface", "Direction", "Bytes", "Share", "Average"], ifs.map((r) => h("tr", {}, h("td", {}, (r.names || {}).interface || h("span", { class: "muted" }, "ifIndex " + r.group.ifindex)), h("td", {}, r.group.direction || ""), h("td", { class: "num" }, bytes(r.bytes)), h("td", { class: "num" }, share(r)), h("td", { class: "num" }, rate(r)))),
+      () => [["Exporter", "ifIndex", "Interface", "Direction", "Bytes", "Packets", "Flows", "Share (%)", "Average (b/s)"], ...ifs.map((r) => [r.group.exporter, r.group.ifindex, (r.names || {}).interface || "", r.group.direction || "", r.bytes, r.packets, r.flows, r.share_pct ?? "", r.avg_bits_per_sec ?? ""])], [2, 3, 4]));
+    const ex = d.exporters || [];
+    out.push(h("p", { class: "hint" }, "Exported as " + ex.map((e) => e.addr + (e.format ? " (" + e.format + (e.sampling_rate > 1 ? ", 1 in " + e.sampling_rate : "") + (e.last_seen ? ", last heard " + NMS.ago(e.last_seen) : "") + ")" : "")).join(", ") + "."));
+    return out;
+  }
+  const SEV_ORDER = ["emerg", "alert", "crit", "err", "warning", "notice", "info", "debug"];
+  const sevClass = (s) => (["emerg", "alert", "crit", "err"].includes(s) ? "bad" : s === "warning" ? "warn" : s === "notice" ? "info" : "");
+  // The one filter box of the Messages bar, with LogDirector's words: words (and, or, not, !word, action=deny) plus host=sw*,
+  // program=sshd and severity=err (that severity or worse).  The text is kept (kept.logQ); Enter sends it.
+  function logFilterParts(text) {
+    const o = { q: [], host: "", program: "", severity: "" };
+    for (const w of String(text || "").trim().split(/\s+/).filter(Boolean)) {
+      const m = /^(host|program|prog|severity|sev)=(.+)$/i.exec(w);
+      if (!m) o.q.push(w);
+      else if (/^host$/i.test(m[1])) o.host = m[2];
+      else if (/^(program|prog)$/i.test(m[1])) o.program = m[2];
+      else o.severity = m[2].toLowerCase();
+    }
+    o.q = o.q.join(" ");
+    return o;
+  }
+  function logFilterBox() {
+    const qIn = h("input", { type: "text", class: "policy-filter nmslogfilter", placeholder: "failed password and not root   host=sw* program=sshd severity=err", "aria-label": "Filter messages", value: kept.logQ || "",
+      spellcheck: "false", autocomplete: "off", onkeydown: (e) => { if (e.key === "Enter") { kept.logQ = qIn.value.trim(); drawTab(); } } });
+    return qIn;
+  }
+  function logPart(p) {
+    const d = p.data || {}, out = [];
+    const st = d.stats || {}, pts = st.series || [], charts = [];
+    const g = pointsGrid(pts);
+    if (g) {
+      const ss = st.severity_series || {};
+      const col = (k) => pts.map((_, i) => ((ss[k] || [])[i] || 0));
+      const lines = ss.error || ss.warning || ss.info
+        ? [["Errors", "sev-err", col("error")], ["Warnings", "sev-warn", col("warning")], ["Other", "sev-other", col("info")]].map(([label, cls, values]) => ({ label, cls, values, text: (i) => values[i].toLocaleString() }))
+        : [{ label: "Messages", cls: "t5", values: pts.map((x) => x.count), text: (i) => pts[i].count.toLocaleString() }];
+      const per = g.step === 60 ? "minute" : g.step === 3600 ? "hour" : g.step === 86400 ? "day" : g.step >= 3600 ? g.step / 3600 + " hours" : g.step / 60 + " minutes";
+      charts.push(QCHARTS.lineChart("Messages per " + per, g, lines, { unit: "messages", floor: 5, axis: (v) => NMS.num(v, 0) }));
+    }
+    const bySev = st.by_severity || {};
+    const sevs = SEV_ORDER.filter((k) => bySev[k]);
+    const progs = st.top_programs || [];
+    // beside the chart: how many, by severity, and the busiest programs
+    if (st.total != null) charts.push(card("In this range",
+      h("div", { class: "nmslogsum" }, h("span", {}, h("strong", {}, Number(st.total).toLocaleString()), " messages"), ...sevs.map((k) => h("span", { class: "pill " + sevClass(k) }, k + " " + Number(bySev[k]).toLocaleString()))),
+      ...(progs.length ? [h("table", { class: "tight" }, h("thead", {}, h("tr", {}, h("th", {}, "Busiest programs"), h("th", { class: "num" }, "Messages"))),
+        h("tbody", {}, progs.slice(0, 8).map((x) => h("tr", {}, h("td", { class: "mono" }, x.name || "–"), h("td", { class: "num" }, Number(x.count).toLocaleString())))))] : [])));
+    if (charts.length) out.push(h("div", { class: "hostcharts" }, ...charts));
+    const msgs = [...(((d.messages || {}).messages) || [])].reverse();   // newest first
+    const more = (d.messages || {}).truncated;
+    const msgCard = tableCard("Messages" + (msgs.length ? " (" + (more ? "newest " : "") + msgs.length.toLocaleString() + ")" : ""), ["When", "Severity", "Program", "Message"],
+      msgs.map((m) => h("tr", {}, h("td", { class: "mono", title: m.time || "" }, new Date(m.t).toLocaleString()), h("td", {}, h("span", { class: "pill " + sevClass(m.severity) }, m.severity)), h("td", { class: "mono" }, m.program || ""), h("td", { class: "wrap mono small" }, m.message || ""))),
+      () => [["Time (UTC)", "Severity", "Facility", "Host", "Program", "Sender", "Message"], ...msgs.map((m) => [m.time || new Date(m.t).toISOString(), m.severity, m.facility || "", m.host || "", m.program || "", m.source || "", m.message || ""])], [], "tight nmslogs");
+    // the filter sits in the Messages bar, between its title and the download, as in LogDirector
+    const bar = msgCard.querySelector("header.bar");
+    if (bar) bar.insertBefore(logFilterBox(), bar.querySelector(".grow"));
+    out.push(msgCard);
+    const sd = d.senders || [], asked = d.searched || [];
+    out.push(h("p", { class: "hint" }, "Sent from " + sd.map((x) => x.addr + (x.host ? " (" + x.host + ")" : "")).join(", ") + (sd.length > asked.length ? "; the " + asked.length + " busiest are searched" : "") + "."));
+    return out;
+  }
+  // the answer of every collector: its data, or why there is none
+  function collectorView(rep, flows) {
+    if (rep.none) return [card(flows ? "Flows" : "Logs", h("div", { class: "empty" }, rep.none))];
+    const what = flows ? "exporter" : "sender", ids = [...(rep.addresses || []), ...(flows ? [] : rep.names || [])];
+    return rep.parts.flatMap((p) => {
+      const head = rep.parts.length > 1 ? [h("h3", { class: "dv-head" }, p.collector)] : [];
+      const err = p.error ? [h("div", { class: "notice " + (p.data ? "warn" : "bad") }, p.collector + ": " + p.error)] : [];
+      if (!p.data) {
+        if (p.error) return [...head, ...err];
+        return [...head, card(flows ? "Flows" : "Logs", h("div", { class: "empty" },
+          p.collector + " has no " + what + " that is this device. Looked for " + (ids.length ? ids.join(", ") : "its address (none known yet)") + "." +
+          (p.hidden ? " " + p.hidden + " " + what + (p.hidden > 1 ? "s'" : "'s") + " address is hidden by the privacy level of the MCP key indir uses there: give that key the privacy level none." : "")))];
+      }
+      return [...head, ...err, ...(flows ? flowPart(p) : logPart(p))];
+    });
+  }
+  async function drawTab() {
+    unzoom();
+    if (!tabEls || !devData || !devData.snap) return;
+    const my = ++tabSeq, sn = devData.snap, el = tabEls;
+    const fresh = () => my === tabSeq;
+    const unsupported = (k) => sn.unsupported && sn.unsupported[k];
+    switch (TABS[kept.tab]) {
+    case "Interfaces": {
+      const rates = devData.rates || {};
+      const ports = sn.ports || [];
+      // A click on an interface opens its charts in a row of their own just under it, small and side by side; a click on it
+      // again closes them.  Pointing at a chart shows it large over the page until the pointer leaves it.
+      const COLS = 11;
+      // an interface's addresses, one a line; IPv6 link-local ones (fe80::) dimmed
+      const addrCell = (l) => h("td", { class: "addrs" }, ...(l && l.length ? l.flatMap((a, k) => [...(k ? [h("br")] : []), h("span", { class: /^fe80:/i.test(a) ? "muted" : "" }, a)]) : ["–"]));
+      const charts = h("div", { class: "ifstrip" });
+      const rows = ports.flatMap((p) => {
+        const r = rates[p.name], admin = p.admin_up === false, oper = p.oper_up, on = kept.ifSel === p.name;
+        const tr = h("tr", { class: "click" + (on ? " sel" : "") + (admin ? " muted" : ""), "aria-expanded": on ? "true" : "false", onclick: () => { kept.ifSel = on ? null : p.name; drawTab(); } },
+          h("td", {}, h("strong", {}, p.name)), h("td", { class: "trunc", title: p.description || "" }, p.description || ""), addrCell(p.addresses),
+          h("td", {}, admin ? h("span", { class: "pill" }, "admin down") : oper == null ? "–" : h("span", { class: "pill " + (oper ? "ok" : "bad") }, oper ? "up" : "down")),
+          h("td", { class: "num" }, p.speed_mbps ? (p.speed_mbps >= 1000 ? p.speed_mbps / 1000 + " Gb/s" : p.speed_mbps + " Mb/s") : "–"),
+          h("td", { class: "num" }, r ? NMS.bits(r.in_bps) : "–"), h("td", { class: "num" }, r ? NMS.bits(r.out_bps) : "–"),
+          h("td", { class: "num" }, r && r.in_util != null ? NMS.pct(r.in_util) : "–"), h("td", { class: "num" }, r && r.out_util != null ? NMS.pct(r.out_util) : "–"),
+          h("td", { class: "num" + (r && (r.in_err || r.out_err) ? " bad" : "") }, r ? NMS.perSec(r.in_err + r.out_err) : "–"),
+          h("td", { class: "num" + (r && (r.in_disc || r.out_disc) ? " warn" : "") }, r ? NMS.perSec(r.in_disc + r.out_disc) : "–"));
+        return on ? [tr, h("tr", { class: "ifchartsrow" }, h("td", { colspan: COLS }, charts))] : [tr];
+      });
+      clear(el).append(tableCard("Interfaces", ["Name", "Description", "Addresses", "State", "Speed", "In", "Out", "In use", "Out use", "Errors", "Discards"], rows,
+        () => [["Name", "Description", "Addresses", "Admin up", "Oper up", "Speed (Mb/s)", "In (b/s)", "Out (b/s)", "Errors (/s)", "Discards (/s)"], ...ports.map((p) => { const r = rates[p.name] || {}; return [p.name, p.description || "", (p.addresses || []).join(" "), p.admin_up, p.oper_up, p.speed_mbps || "", r.in_bps ?? "", r.out_bps ?? "", r.in_err + r.out_err || "", r.in_disc + r.out_disc || ""]; })], [4, 5, 6, 7, 8, 9, 10], "tight nmsports"),
+        ...(kept.ifSel ? [] : [h("p", { class: "hint" }, "Click an interface to see its traffic over time under it; point at a chart to enlarge it.")]));
+      if (!kept.ifSel) return;
+      charts.append(h("div", { class: "empty" }, "Loading…"));
+      try {
+        const s = await series("if", kept.ifSel);
+        if (!fresh()) return;
+        const g = NMS.grid(s, pollS);
+        if (!g) { clear(charts).append(h("div", { class: "empty" }, "Not enough samples of " + kept.ifSel + " in this range yet.")); return; }
+        const inB = g.col("in_bps"), outB = g.col("out_bps"), inU = g.col("in_util"), outU = g.col("out_util"), inE = g.col("in_err"), outE = g.col("out_err"), inD = g.col("in_disc"), outD = g.col("out_disc");
+        const perSec = (title, a, b) => () => QCHARTS.lineChart(title, g.d, [{ label: "In", cls: "t5", values: a, text: (i) => NMS.perSec(a[i]) }, { label: "Out", cls: "t6", values: b, text: (i) => NMS.perSec(b[i]) }], { unit: "per second", floor: 1, axis: (v) => NMS.num(v, 2) });
+        const makers = [
+          () => QCHARTS.lineChart("Traffic", g.d, [{ label: "In", cls: "t5", values: inB, text: (i) => NMS.bits(inB[i]) }, { label: "Out", cls: "t6", values: outB, text: (i) => NMS.bits(outB[i]) }], { unit: "bits/s", floor: 1000, axis: (v) => NMS.bits(v) }),
+          ...(inU.some((v) => v >= 0) ? [() => QCHARTS.lineChart("Link use", g.d, [{ label: "In", cls: "t5", values: inU, text: (i) => NMS.pct(inU[i]) }, { label: "Out", cls: "t6", values: outU, text: (i) => NMS.pct(outU[i]) }], { unit: "%", floor: 10, axis: pctAxis })] : []),
+          perSec("Errors", inE, outE), perSec("Discards", inD, outD)];
+        charts.style.gridTemplateColumns = "repeat(" + makers.length + ", minmax(0, 1fr))";
+        clear(charts).append(...makers.map((make) => {
+          const c = make();
+          c.addEventListener("mouseenter", () => { clearTimeout(zoomWait); zoomWait = setTimeout(() => { if (c.isConnected && c.matches(":hover")) zoomChart(c, make); }, ZOOM_DELAY_MS); });
+          c.addEventListener("mouseleave", () => clearTimeout(zoomWait));
+          return c;
+        }));
+      } catch (e) { if (fresh()) fail(charts)(e); }
+      return;
+    }
+    case "Health": {
+      // A reading in short units; a fan or power supply that is fine (or absent) and reads 0 has no reading: IOS-XE gives 0 rpm
+      // and 0 W where it does not measure them.
+      const UNIT = { celsius: "°C", "degrees-celsius": "°C", watts: "W", watt: "W", "revolutions-per-minute": "rpm", rpm: "rpm", volts: "V", amperes: "A", percent: "%" };
+      const sensorReading = (s) => {
+        if (s.reading == null || (s.reading === 0 && (s.kind === "fan" || s.kind === "psu") && NMS.stateClass(s.state) !== "bad" && NMS.stateClass(s.state) !== "warn")) return "–";
+        const u = s.units ? UNIT[String(s.units).toLowerCase()] || s.units : "";
+        return NMS.num(s.reading, 2) + (u ? (u === "°C" || u === "%" ? "" : " ") + u : "");
+      };
+      const res = sn.resources;
+      if (!res) { clear(el).append(card("Health", h("div", { class: "empty" }, unsupported("resources") ? "This platform's driver does not read the device's health." : "Not read yet."))); return; }
+      const charts = h("div", { class: "hostcharts" });
+      const sens = res.sensors || [];
+      const order = { psu: 0, fan: 1, temperature: 2 };
+      sens.sort((a, b) => (order[a.kind] ?? 9) - (order[b.kind] ?? 9) || a.name.localeCompare(b.name, undefined, { numeric: true }));
+      const why = DATAVIEW.notReported(res.details && res.details.unavailable);
+      const mems = [...(res.memory || [])].sort((a, b) => !!a.pool - !!b.pool);
+      const disks = (res.storage || []).filter((d) => d.name || d.size);   // a file system the device names nothing of is not one
+      // Memory and Storage each beside its chart of use over time, then the power supplies, fans and sensors
+      const memChart = h("div", {}), diskChart = h("div", {});
+      const memCard = tableCard("Memory", ["Memory", "Used", "", "Used / total"], mems.map((m) => {
+        const fill = h("span", { class: "dv-fill " + (m.pool ? "t-other" : m.used_percent >= 90 ? "g-bad" : m.used_percent >= 75 ? "g-warn" : "g-ok") });
+        fill.style.width = Math.min(100, Math.max(1, m.used_percent || 0)).toFixed(1) + "%";
+        const gib = (b) => (b >= 1073741824 ? (b / 1073741824).toFixed(1) + " GiB" : (b / 1048576).toFixed(b >= 10485760 ? 0 : 1) + " MiB");
+        return h("tr", { class: m.pool ? "muted" : "" }, h("td", {}, m.name || "memory", m.pool ? h("span", { class: "pill tiny", title: "A heap of one process (IOS, or IOS-XE's IOSd), not the device's memory: it is not what the charts, the Dashboard and the memory alert use. IOS-XE's lsmpi_io is always nearly full by design." }, "process pool") : null),
+          h("td", { class: "num" }, NMS.pct(m.used_percent)), h("td", { class: "dv-memtrack" }, h("span", { class: "dv-track" }, fill)),
+          h("td", { class: "num" }, m.total ? gib(m.used || m.total - (m.free || 0)) + " / " + gib(m.total) : "–"));
+      }), () => [["Memory", "Process pool", "Used (%)", "Used (bytes)", "Free (bytes)", "Total (bytes)"], ...mems.map((m) => [m.name, !!m.pool, m.used_percent, m.used || "", m.free || "", m.total || ""])], [1, 3]);
+      const diskCard = tableCard("Storage", ["File system", "Used", "Size"], disks.map((d) => h("tr", {}, h("td", {}, d.name || "–"), h("td", { class: "num" }, NMS.pct(d.used_percent)), h("td", { class: "num" }, d.size ? (d.size >= 1073741824 ? (d.size / 1073741824).toFixed(1) + " GiB" : (d.size / 1048576).toFixed(0) + " MiB") : "–"))), null, [1, 2]);
+      clear(el).append(charts,
+        h("div", { class: "hostcharts" }, memCard, memChart),
+        ...(disks.length ? [h("div", { class: "hostcharts" }, diskCard, diskChart)] : [diskCard]),
+        tableCard("Power, fans and sensors", ["Kind", "Name", "State", "Reading"], sens.map((s) => h("tr", {}, h("td", {}, s.kind), h("td", {}, s.name), h("td", {}, NMS.statePill(s.state)), h("td", { class: "num" }, sensorReading(s)))),
+          () => [["Kind", "Name", "State", "Reading", "Units"], ...sens.map((s) => [s.kind, s.name, s.state || "", s.reading ?? "", s.units || ""])], [3]),
+        ...(why ? [why] : []));
+      // one line per memory (or file system), in the table's order; click a name in the legend to see that one alone
+      const useChart = (box, title, ser, names, none) => {
+        const gx = NMS.grid(ser, pollS);
+        const have = gx ? names.filter((n) => gx.col(n).some((v) => v >= 0)) : [];
+        if (!have.length) { clear(box).append(card(title, h("div", { class: "empty" }, none))); return; }
+        const cls = ["t1", "t3", "t2", "t4", "t5", "t6", "t7", "t8"];
+        clear(box).append(QCHARTS.lineChart(title, gx.d, have.slice(0, 8).map((n, k) => { const v = gx.col(n); return { label: n, cls: cls[k], values: v, text: (i) => NMS.pct(v[i]) }; }),
+          { unit: "%", fixedMax: 100, axis: pctAxis, legend: true, legendBelow: true, pick: { sel: null } }));
+      };
+      const since = "Not enough samples in this range yet: each poll keeps it from v32 on.";
+      try {
+        const [hs, ss, ms, ds, us] = await Promise.all([series("health"), series("sensors"), series("memory"), disks.length ? series("storage") : null, series("uptime").catch(() => null)]);
+        if (!fresh()) return;
+        useChart(memChart, "Memory use", ms, mems.map((m) => m.name || "memory"), since);
+        if (disks.length) useChart(diskChart, "Storage use", ds, disks.map((d) => d.name), since);
+        const miss = [...new Set([hs, ss, ms, ds].flatMap((x) => (x && x.missing) || []))];
+        if (miss.length) charts.append(h("div", { class: "msg warn" }, "Not every node answered (" + miss.map(nodeName).join(", ") + "): the stretches they polled are missing from these charts."));
+        const g = NMS.grid(hs, pollS);
+        if (g) {
+          const cpu = g.col("cpu"), mem = g.col("mem");
+          charts.append(QCHARTS.lineChart("CPU and memory", g.d, [{ label: "CPU", cls: "t1", values: cpu, text: (i) => NMS.pct(cpu[i]) }, { label: "Memory", cls: "t3", values: mem, text: (i) => NMS.pct(mem[i]) }], { unit: "%", fixedMax: 100, axis: pctAxis }));
+        }
+        const gs = NMS.grid(ss, pollS), temps = sens.filter((s) => s.kind === "temperature" && s.reading != null).map((s) => s.name);
+        if (gs && temps.length) {
+          const cls = ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8"];
+          charts.append(QCHARTS.lineChart("Temperatures", gs.d, temps.slice(0, 8).map((n, k) => { const v = gs.col(n); return { label: n, cls: cls[k], values: v, text: (i) => NMS.num(v[i]) + " °C" }; }), { unit: "°C", floor: 40, axis: (v) => Math.round(v) + " °C", legend: true, legendBelow: true }));
+        }
+        const gu = NMS.grid(us, pollS);
+        if (gu && gu.col("uptime").some((v) => v >= 0)) {   // a drop is a restart
+          const up = gu.col("uptime").map((v) => (v == null || v < 0 ? v : v / 86400));
+          charts.append(QCHARTS.lineChart("Uptime", gu.d, [{ label: "Uptime", cls: "t2", values: up, text: (i) => (up[i] == null || up[i] < 0 ? "–" : NMS.dur(Math.round(up[i] * 86400))) }], { unit: " d", floor: 1, axis: (v) => (v < 1 ? Math.round(v * 24) + " h" : Math.round(v * 10) / 10 + " d") }));
+        }
+        else if (!(gu && gu.col("uptime").some((v) => v >= 0)) && !(sn.facts && sn.facts.uptime_s)) { /* the device reports no uptime: no chart */ }
+        else if (!(gu && gu.col("uptime").some((v) => v >= 0))) charts.append(card("Uptime", h("div", { class: "empty" }, "Collecting: the chart needs two polls that read the uptime. It is kept from v79 on.")));
+        if (!g && !gs && !gu) charts.append(h("div", { class: "empty" }, "Not enough samples in this range yet."));
+      } catch (e) { if (fresh()) { fail(charts)(e); clear(memChart); clear(diskChart); } }
+      return;
+    }
+    case "Services": {
+      let vs = sn.services || [];
+      // the list is what is configured (it is saved with the device, so it stays over a reload and a restart); the polled state is shown where
+      // a poll has read it, and a service no poll has read yet says so
+      const pend = pendingSvc[dev], names = Array.isArray(devData.watch) ? devData.watch : pend ? pend.names : null;
+      if (names) {
+        const by = new Map(vs.map((v) => [v.name, v]));
+        vs = names.map((n) => by.get(n) || (pend && pend.rows.find((r) => r.name === n)) || { name: n, state: "next poll", up: true, waiting: true });
+        if (pend && devData.watch && names.length === (sn.services || []).length && names.every((n) => by.has(n))) delete pendingSvc[dev];
+      }
+      const pick = canEdit() ? h("button", { type: "button", class: "btn primary", onclick: () => pickServices(dev) }, vs.length ? "Choose services…" : "Choose services to watch…") : null;
+      // a click on a service opens its chart in a row of its own just under it (as an interface's); a click again closes it
+      const charts = h("div", { class: "ifstrip" });
+      if (kept.svcSel && !vs.some((v) => v.name === kept.svcSel)) kept.svcSel = null;
+      // right-click a service: Add (the picker), Edit (the picker too: tick or untick), Delete (stop watching it)
+      const unwatch = async (name) => {
+        const rest = vs.filter((x) => x.name !== name);
+        try {
+          await invChange(dev, { remove_services: [name] });
+          pendingSvc[dev] = { names: rest.map((x) => x.name), rows: rest };
+          if (kept.svcSel === name) kept.svcSel = null;
+          api("POST", "/api/nms/recheck?name=" + encodeURIComponent(dev)).catch(() => {});
+          load();
+        } catch (ex) { flash(ex.message, true); }
+      };
+      const svcMenu = (v) => (canEdit() ? rowMenu([["Add", () => pickServices(dev)], ["Edit", () => pickServices(dev)], ["Delete", () => unwatch(v.name), "danger"]]) : null);
+      const rows = vs.flatMap((v) => {
+        const on = kept.svcSel === v.name;
+        const tr = h("tr", { oncontextmenu: svcMenu(v), class: "click" + (v.up ? "" : " paused") + (on ? " sel" : ""), "aria-expanded": on ? "true" : "false", onclick: () => { kept.svcSel = on ? null : v.name; drawTab(); } },
+          h("td", {}, h("strong", {}, v.display || v.name)), h("td", { class: "mono" }, v.name), h("td", {}, h("span", { class: "pill " + (v.up ? "ok" : "bad") }, v.state)), h("td", {}, v.start || "–"));
+        return on ? [tr, h("tr", { class: "ifchartsrow" }, h("td", { colspan: 4 }, charts))] : [tr];
+      });
+      clear(el).append(h("div", { class: "toolbar" }, pick, h("span", { class: "muted small" }, vs.length ? vs.length + " watched" : "Nothing is watched yet.")),
+        tableCard("Services", ["Service", "Name", "State", "Starts"], rows, () => [["Service", "Name", "State", "Starts"], ...vs.map((v) => [v.display, v.name, v.state, v.start])], [], "nmsports"),
+        h("p", { class: "hint" }, (kept.svcSel || !vs.length ? "" : "Click a service to see its history under it. ") + "The services you chose to watch, read every poll" + (sn.services_at ? ", last " + NMS.ago(sn.services_at) : "") + ". One that is not running raises the alert Service not running and an event."));
+      if (!kept.svcSel) return;
+      charts.append(h("div", { class: "empty" }, "Loading…"));
+      try {
+        const sr = await series("service", kept.svcSel);
+        if (!fresh()) return;
+        const g = NMS.grid(sr, pollS);
+        if (!g) { clear(charts).append(h("div", { class: "empty" }, "Not enough samples of " + kept.svcSel + " in this range yet.")); return; }
+        const up = g.col("up");
+        charts.style.gridTemplateColumns = "minmax(0, 32rem)";
+        const make = () => QCHARTS.lineChart("Running or not", g.d, [{ label: kept.svcSel, cls: "t1", values: up, text: (i) => (up[i] == null || up[i] < 0 ? "–" : up[i] >= 1 ? "running" : "not running") }], { unit: "", fixedMax: 1, axis: (v) => (Math.abs(v - 1) < 0.01 ? "running" : Math.abs(v) < 0.01 ? "stopped" : "") });
+        const c = make();   // pointing at it shows it large, as an interface's charts do
+        c.addEventListener("mouseenter", () => { clearTimeout(zoomWait); zoomWait = setTimeout(() => { if (c.isConnected && c.matches(":hover")) zoomChart(c, make); }, ZOOM_DELAY_MS); });
+        c.addEventListener("mouseleave", () => clearTimeout(zoomWait));
+        clear(charts).append(c);
+      } catch (e) { if (fresh()) fail(charts)(e); }
+      return;
+    }
+    case "Neighbors": {
+      const ns = sn.neighbors || [];
+      clear(el).append(tableCard("Neighbors (LLDP and CDP)", ["Protocol", "Local port", "Neighbor", "Its port", "Address", "Description"],
+        ns.map((n) => h("tr", { oncontextmenu: n.remote_addr ? rowMenu(netToolMenu(n.remote_addr)) : null }, h("td", {}, (n.protocol || "").toUpperCase()), h("td", {}, n.local_port), h("td", {}, h("strong", {}, n.remote_name || "–")), h("td", {}, n.remote_port || "–"), h("td", { class: "mono" }, n.remote_addr || "–"), h("td", { class: "trunc", title: n.remote_desc || "" }, n.remote_desc || ""))),
+        () => [["Protocol", "Local port", "Neighbor", "Its port", "Address", "Description"], ...ns.map((n) => [n.protocol, n.local_port, n.remote_name, n.remote_port, n.remote_addr, n.remote_desc])]),
+      h("p", { class: "hint" }, "Read every 5 minutes" + (sn.neighbors_at ? ", last " + NMS.ago(sn.neighbors_at) : "") + ". BGP, OSPF, OSPFv3 and BFD sessions are under Routing."));
+      return;
+    }
+    case "SLA": {
+      const ps = sn.probes || [];
+      const charts = h("div", { class: "hostcharts" });
+      const ms = (v) => (v == null ? "–" : NMS.num(v) + " ms");
+      if (!kept.probeSel && ps.length === 1) kept.probeSel = ps[0].id;   // one probe (a ping device's latency): drawn without a click
+      const selP = ps.find((x) => x.id === kept.probeSel);
+      clear(el).append(...(selP ? [h("h3", { class: "nmssel" }, "Probe ", h("span", { class: "mono" }, selP.tag || selP.id))] : []), charts, tableCard("SLA probes", ["Probe", "Type", "Target", "State", "RTT", "Min / max", "Jitter", "Loss", "MOS", "Every"],
+        ps.map((p) => h("tr", { class: "click" + (kept.probeSel === p.id ? " sel" : ""), onclick: () => { kept.probeSel = p.id; drawTab(); } },
+          h("td", { title: p.id }, h("strong", {}, p.tag || p.id)), h("td", {}, p.type || "–"), h("td", { class: "mono" }, p.target || "–"), h("td", {}, NMS.statePill(p.state)),
+          h("td", { class: "num" }, ms(p.rtt_ms)), h("td", { class: "num" }, p.min_ms == null ? "–" : NMS.num(p.min_ms) + " / " + NMS.num(p.max_ms)), h("td", { class: "num" }, ms(p.jitter_ms)),
+          h("td", { class: "num" + (p.loss_pct ? " bad" : "") }, p.loss_pct == null ? "–" : NMS.pct(p.loss_pct)), h("td", { class: "num" }, p.mos == null ? "–" : p.mos.toFixed(2)), h("td", { class: "num" }, p.freq_s ? p.freq_s + " s" : "–"))),
+        () => [["ID", "Tag", "Type", "Target", "State", "RTT (ms)", "Min (ms)", "Max (ms)", "Jitter (ms)", "Loss (%)", "MOS", "Every (s)"], ...ps.map((p) => [p.id, p.tag, p.type, p.target, p.state, p.rtt_ms ?? "", p.min_ms ?? "", p.max_ms ?? "", p.jitter_ms ?? "", p.loss_pct ?? "", p.mos ?? "", p.freq_s || ""])], [4, 5, 6, 7, 8, 9]),
+      h("p", { class: "hint" }, ps.length ? "The probes the device runs itself (Cisco IP SLA, and DISMAN-PING-MIB tests such as Juniper RPM). Read every " + pollS + " s: a probe that runs more often than that is sampled." : unsupported("sla") ? "This platform's driver does not read probes." : "The device runs no probe this driver can read (IP SLA or DISMAN-PING-MIB, over SNMP)."));
+      if (!kept.probeSel) return;
+      try {
+        const s = await series("probe", kept.probeSel);
+        if (!fresh()) return;
+        const g = NMS.grid(s, pollS), p = ps.find((x) => x.id === kept.probeSel) || {};
+        if (!g) { charts.append(h("div", { class: "empty" }, "Not enough samples of this probe in this range yet.")); return; }
+        const rtt = g.col("rtt"), jit = g.col("jitter"), loss = g.col("loss");
+        charts.append(QCHARTS.lineChart("Round trip", g.d, [{ label: "RTT", cls: "t1", values: rtt, text: (i) => ms(rtt[i]) }, ...(jit.some((v) => v >= 0) ? [{ label: "Jitter", cls: "t4", values: jit, text: (i) => ms(jit[i]) }] : [])], { unit: "ms", floor: 10, axis: (v) => Math.round(v) + " ms" }));
+        if (loss.some((v) => v >= 0)) charts.append(QCHARTS.lineChart("Loss", g.d, [{ label: "Loss", cls: "t8", values: loss, text: (i) => NMS.pct(loss[i]) }], { unit: "%", floor: 5, axis: pctAxis }));
+      } catch (e) { if (fresh()) fail(charts)(e); }
+      return;
+    }
+    case "Inventory": {
+      const inv = sn.inventory || [];
+      clear(el).append(tableCard("Components", ["Class", "Name", "Description", "Model", "Serial", "Hardware", "Firmware", "Software"],
+        inv.map((c) => h("tr", {}, h("td", {}, c.class || "–"), h("td", {}, c.name || ""), h("td", { class: "trunc", title: c.descr || "" }, c.descr || ""), h("td", {}, c.model || ""), h("td", { class: "mono" }, c.serial || ""), h("td", {}, c.hw_rev || ""), h("td", {}, c.fw_rev || ""), h("td", {}, c.sw_rev || ""))),
+        () => [["Index", "Parent", "Class", "Name", "Description", "Model", "Serial", "Vendor", "Hardware", "Firmware", "Software"], ...inv.map((c) => [c.index, c.parent || "", c.class, c.name, c.descr, c.model, c.serial, c.vendor, c.hw_rev, c.fw_rev, c.sw_rev])]),
+      h("p", { class: "hint" }, inv.length ? "Read with the facts" + (sn.inventory_at ? ", last " + NMS.ago(sn.inventory_at) : "") + ". A serial that changes is an event." : unsupported("inventory") ? "This platform's driver does not list components; the chassis serial is in the facts above." : "Not read yet."));
+      return;
+    }
+    case "Wireless": {
+      const wl = sn.wireless || {}, prot = wl.protocols || {};
+      const aps = (prot.aps || []).slice().sort((a, b) => String(a.name).localeCompare(String(b.name))), cls = prot.clients || [];
+      const now = Math.floor(Date.now() / 1000), SEVC = { good: "ok", fair: "warn", poor: "bad" };
+      const multi = new Set([...aps, ...cls].map((x) => x.vdom).filter(Boolean)).size > 0;
+      const radio = (ap, band) => {
+        const r = (ap.radio || []).find((x) => new RegExp(band).test(x.radio_type || "") && x.mode === "AP");
+        if (!r) return h("span", { class: "muted" }, "–");
+        const sev = r.health && r.health.overall ? SEVC[r.health.overall.severity] || "" : "";
+        return h("span", { class: sev, title: "radio " + r.radio_id + " " + (r.radio_type || "") + ": " + (r.client_count || 0) + " clients, noise " + r.noise_floor + " dBm, " + (r.interfering_aps || 0) + " interfering APs, " + (r.tx_retries_percent || 0) + "% retries" },
+          "ch " + r.oper_chan + " · " + (r.channel_utilization_percent ?? "–") + "% · " + r.oper_txpower + " dBm");
+      };
+      const uplink = (ap) => { const l = (ap.lldp || [])[0]; return l ? (l.system_name || l.chassis_id || "") + " " + (l.port_id || "") : ""; };
+      const mbps = (bps) => (bps ? Math.round(bps / 1e6) + " Mbit/s" : "–");
+      const bytes = (n) => { if (!n) return "0"; const u = ["B", "KB", "MB", "GB", "TB"]; let i = 0; while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; } return n.toFixed(i ? 1 : 0) + " " + u[i]; };
+      const apCols = ["Access point", "Location", "State", "Clients", "2.4 GHz (channel · busy · power)", "5 GHz", "Up", "Uplink", "Firmware"].concat(multi ? ["VDOM"] : []);
+      const apRows = aps.map((a) => h("tr", {}, h("td", {}, a.name || a.wtp_id || ""), h("td", {}, a.location || ""), h("td", {}, NMS.statePill(a.connection_state || a.status)), h("td", { class: "num" }, a.clients ?? ""),
+        h("td", {}, radio(a, "2G")), h("td", {}, radio(a, "5G")), h("td", { class: "num" }, a.last_reboot_time_raw ? NMS.dur(now - a.last_reboot_time_raw) : "–"),
+        h("td", { class: "trunc", title: uplink(a) }, uplink(a)), h("td", {}, a.os_version || ""), ...(multi ? [h("td", {}, a.vdom || "")] : [])));
+      const clCols = ["Station", "Address", "MAC", "Access point", "SSID", "Band · channel", "Signal", "SNR", "Rate", "Received", "Sent"].concat(multi ? ["VDOM"] : []);
+      const clRows = cls.slice().sort((a, b) => String(a.wtp_name).localeCompare(String(b.wtp_name)) || String(a.ssid).localeCompare(String(b.ssid))).map((c) => h("tr", {},
+        h("td", { title: [c.manufacturer, c.os].filter(Boolean).join(" · ") }, c.hostname || c.host || "–"), h("td", { class: "mono" }, c.ip || ""), h("td", { class: "mono" }, c.mac || ""),
+        h("td", {}, c.wtp_name || c.wtp_id || ""), h("td", {}, c.ssid || ""), h("td", {}, ({ 2: "2.4 GHz", 5: "5 GHz", 6: "6 GHz" }[(/(\d)G$/.exec(c.radio_type || "") || [])[1]] || c.radio_type || "") + " · " + c.channel),
+        h("td", { class: "num " + (c.health && c.health.signal_strength ? SEVC[c.health.signal_strength.severity] || "" : "") }, c.signal != null ? c.signal + " dBm" : ""),
+        h("td", { class: "num " + (c.health && c.health.snr ? SEVC[c.health.snr.severity] || "" : "") }, c.snr ?? ""), h("td", { class: "num" }, mbps(c.data_rate_bps)),
+        h("td", { class: "num" }, bytes(c.bytes_rx)), h("td", { class: "num" }, bytes(c.bytes_tx)), ...(multi ? [h("td", {}, c.vdom || "")] : [])));
+      const rest = Object.keys(prot).filter((k) => k !== "aps" && k !== "clients").sort().map((k) => DATAVIEW.card(k, prot[k], { collapsed: false, prefix: dev })).filter(Boolean);
+      const unavailable = DATAVIEW.notReported(wl.unavailable);
+      clear(el).append(
+        tableCard("Access points", apCols, apRows, () => [apCols, ...aps.map((a) => [a.name, a.location, a.connection_state || a.status, a.clients, a.os_version, a.vdom])], [3, 6],
+          ""),
+        tableCard("Wireless clients", clCols, clRows, () => [clCols, ...cls.map((c) => [c.hostname || c.host, c.ip, c.mac, c.wtp_name, c.ssid, c.radio_type, c.channel, c.signal, c.snr, c.data_rate_bps, c.bytes_rx, c.bytes_tx, c.vdom])], [6, 7, 8, 9, 10]),
+        ...rest, ...(unavailable ? [unavailable] : []),
+        h("p", { class: "hint" }, "Read by the controller" + (sn.wireless_at ? ", last " + NMS.ago(sn.wireless_at) : "") + ". An access point or switch that goes away or comes back, restarts, changes firmware or moves a radio to another channel is an event (kind wireless)."));
+      return;
+    }
+    case "Routing": {
+      const rs = sn.routes || [], prot = (sn.routing && sn.routing.protocols) || {};
+      const routeRows = rs.map((r) => h("tr", {}, h("td", { class: "mono" }, r.prefix), h("td", {}, r.protocol || ""), h("td", { class: "mono" }, r.next_hop || ""), h("td", {}, r.interface || ""), h("td", { class: "num" }, r.metric ?? ""), h("td", {}, r.vrf || "")));
+      const unavailable = DATAVIEW.notReported(sn.routing && sn.routing.unavailable);
+      const pr = sn.peers || null, peers = (pr && pr.peers) || [];
+      const PROTO = { bgp: "BGP", ospf: "OSPF", ospfv3: "OSPFv3", bfd: "BFD" };
+      // what the device answered in its own shape, as tables: the live state first, the configuration folded away under it.
+      // A list of neighbors the table above already has (the protocol answered in the common shape) is not shown twice.
+      const protoOf = (k) => { const m = /^(bgp|ospf6|ospfv3|ospf|bfd)/i.exec(k); return m ? ({ ospf6: "ospfv3" })[m[1].toLowerCase()] || m[1].toLowerCase() : ""; };
+      const inPeers = (k) => pr && /neighbo|peer|session/i.test(k) && protoOf(k) && !(pr.unavailable && pr.unavailable[protoOf(k)]);
+      const keys = Object.keys(prot).sort().filter((k) => !inPeers(k) && !(k === "kernel_routes" && rs.length));
+      const nothing = [], live = [], conf = [];
+      for (const k of keys) {
+        const isConf = /^(config|cfg)[_-]/i.test(k), c = DATAVIEW.card(k, prot[k], { collapsed: isConf, prefix: dev });
+        if (!c) nothing.push(DATAVIEW.title(k));
+        else (isConf ? conf : live).push(c);
+      }
+      const peerState = (p) => h("span", { class: "pill " + (p.up ? "ok" : p.admin_down ? "" : "bad") }, p.admin_down && !p.up ? "off: " + p.state : p.state);
+      const peerCard = tableCard("Routing neighbors", ["Protocol", "Neighbor", "AS / router ID", "Local address", "State", "For", "Prefixes", "Interface", "VRF"],
+        peers.map((p) => h("tr", { oncontextmenu: p.address && p.address !== "?" ? rowMenu(netToolMenu(p.address)) : null },
+          h("td", {}, PROTO[p.protocol] || p.protocol), h("td", { class: "mono" }, p.address), h("td", { class: "mono" }, p.remote_as ? "AS " + p.remote_as : p.router_id || "–"), h("td", { class: "mono" }, p.local || "–"),
+          h("td", {}, peerState(p)), h("td", { class: "num" }, p.up && p.up_s ? NMS.dur(p.up_s) : "–"), h("td", { class: "num" }, p.prefixes == null ? "–" : p.prefixes.toLocaleString()),
+          h("td", {}, p.interface || "–"), h("td", {}, p.vrf || ""))),
+        () => [["Protocol", "Neighbor", "Router ID", "Remote AS", "Local AS", "Local address", "State", "Up", "Switched off", "Up for (s)", "Prefixes", "Interface", "VRF"], ...peers.map((p) => [p.protocol, p.address, p.router_id || "", p.remote_as || "", p.local_as || "", p.local || "", p.state, p.up, !!p.admin_down, p.up_s || "", p.prefixes ?? "", p.interface || "", p.vrf || ""])], [5, 6]);
+      const peerWhy = pr && pr.unavailable ? Object.entries(pr.unavailable).map(([k, v]) => (PROTO[k] || k) + " (" + DATAVIEW.reason(v) + ")").join(", ") : "";
+      clear(el).append(
+        ...[DATAVIEW.routingCharts(peers, rs, sn.route_count || 0)].filter(Boolean),
+        ...(pr ? [peerCard, h("p", { class: "hint" }, "Read every 5 minutes" + (sn.peers_at ? ", last " + NMS.ago(sn.peers_at) : "") + "." + (peerWhy ? " Not read: " + peerWhy + "." : ""))] : []),
+        ...live,
+        ...(!live.length && !pr && !conf.length ? [card("Routing protocols", h("div", { class: "empty" }, unsupported("routing") ? "This platform's driver does not read the routing protocols." : "None reported."))] : []),
+        tableCard("Routing table" + (sn.route_count ? " (" + sn.route_count.toLocaleString() + (sn.route_count > rs.length ? ", first " + rs.length.toLocaleString() + " shown" : "") + ")" : ""), ["Prefix", "Protocol", "Next hop", "Interface", "Metric", "VRF"], routeRows,
+          () => [["Prefix", "Protocol", "Next hop", "Interface", "Metric", "VRF"], ...rs.map((r) => [r.prefix, r.protocol, r.next_hop, r.interface, r.metric, r.vrf])], [4]),
+        ...(conf.length ? [h("h3", { class: "dv-head" }, "Configuration"), ...conf] : []),
+        ...(nothing.length ? [h("p", { class: "hint" }, "Nothing in: " + nothing.join(", ") + ".")] : []),
+        unavailable);
+      return;
+    }
+    case "Flows":
+    case "Logs": {
+      const flows = TABS[kept.tab] === "Flows";
+      const lf = logFilterParts(kept.logQ);
+      const box = h("div", {}, h("div", { class: "empty" }, "Asking " + (flows ? "FlowDirector" : "LogDirector") + "…"));
+      clear(el).append(box);
+      try {
+        const qs = "device=" + encodeURIComponent(dev) + "&range=" + kept.range + (flows ? "" : (lf.q ? "&q=" + encodeURIComponent(lf.q) : "") + (lf.severity ? "&severity=" + encodeURIComponent(lf.severity) : "") +
+          (lf.host ? "&host=" + encodeURIComponent(lf.host) : "") + (lf.program ? "&program=" + encodeURIComponent(lf.program) : ""));
+        const r = await api("GET", "/api/nms/" + (flows ? "flows" : "logs") + "?" + qs);
+        if (!fresh()) return;
+        clear(box).append(...collectorView(r.data, flows));
+      } catch (e) { if (fresh()) fail(clear(box))(e); }
+      // a filter that left nothing to hang the box on (a refused filter, no data) must still be changeable
+      if (!flows && kept.logQ && fresh() && !el.querySelector(".nmslogfilter")) el.insertBefore(h("div", { class: "toolbar nmslogbar" }, logFilterBox()), el.firstChild);
+      return;
+    }
+    case "Events": {
+      clear(el).append(h("div", { class: "empty" }, "Loading…"));
+      try {
+        const r = await api("GET", "/api/nms/events?device=" + encodeURIComponent(dev) + "&range=" + kept.range);
+        if (!fresh()) return;
+        const evs = r.data.events.map((e) => ({ ...e, nodeName: nodeName(e.node) }));
+        clear(el).append(h("div", { class: "card" }, h("header", { class: "bar" }, h("h2", {}, tc("Events"))), h("div", { class: "body flush" }, NMS.eventsTable(evs, false))));
+      } catch (e) { if (fresh()) fail(clear(el))(e); }
+      return;
+    }
+    case "Configs": {
+      clear(el).append(h("div", { class: "empty" }, "Asking ConfigDirector…"));
+      try {
+        const r = await api("GET", "/api/nms/configs?device=" + encodeURIComponent(dev));
+        if (!fresh()) return;
+        clear(el).append(...configsView(r.data, fresh));
+      } catch (e) { if (fresh()) fail(clear(el))(e); }
+      return;
+    }
+    }
+  }
+  // ── Configs: the backed-up configurations of this device that ConfigDirector (cfgdir) holds (internal/nms/configs.go) ──
+  // Tick two versions to see what changed between them (the two newest to start with), or open one.  cfgdir hides the secrets.
+  const cfgSel = {};   // per collector: the two versions ticked, oldest first
+  function configsView(rep, fresh) {
+    const card = (...kids) => h("div", { class: "card" }, h("header", { class: "bar" }, h("h2", {}, tc("Configs"))), ...kids);
+    if (rep.none) return [card(h("div", { class: "body" }, h("div", { class: "empty" }, rep.none)))];
+    return rep.parts.map((p) => {
+      if (p.error) return card(h("div", { class: "body" }, h("div", { class: "msg bad" }, p.collector + ": " + p.error)));
+      const vs = ((p.data && p.data.versions) || []).slice().reverse();   // newest first
+      const stt = (p.data && p.data.status) || {};
+      if (!vs.length) return card(h("div", { class: "body" }, h("div", { class: "empty" }, "No configuration of " + dev + " is stored in " + p.collector + " yet" + (stt.err ? ": " + stt.err : ". Tag the device backup here and let cfgdir run a backup."))));
+      const ids = vs.map((v) => v.id);
+      let sel = (cfgSel[p.collector] || []).filter((id) => ids.includes(id));
+      if (sel.length !== 2) sel = vs.length > 1 ? [ids[1], ids[0]] : [];
+      cfgSel[p.collector] = sel;
+      const opts = { noise: true, ctx: 3 };
+      const diffBox = h("div", { class: "body" }), textBox = h("div", {}), rows = h("tbody", {});
+      const q = (o) => Object.entries(o).map(([k, v]) => k + "=" + encodeURIComponent(v)).join("&");
+      const at = (t) => new Date(t * 1000).toLocaleString();
+      const pick = (id, on) => {
+        let s2 = cfgSel[p.collector].filter((x) => x !== id);
+        if (on) s2.push(id);
+        cfgSel[p.collector] = s2.slice(-2).sort();   // ids begin with the time: oldest first
+        paintRows(); showDiff();
+      };
+      const paintRows = () => {
+        const s2 = cfgSel[p.collector];
+        clear(rows).append(...vs.map((v, i) => h("tr", {},
+          h("td", {}, h("input", { type: "checkbox", "aria-label": "Compare " + at(v.at), checked: s2.includes(v.id), onchange: (e) => pick(v.id, e.target.checked) })),
+          h("td", {}, at(v.at), i === 0 ? h("span", { class: "pill tiny" }, "current") : null), h("td", { class: "mono" }, v.hash),
+          h("td", {}, h("button", { type: "button", class: "btn small", onclick: () => showText(v, 0) }, "View")))));
+      };
+      const showDiff = async () => {
+        const s2 = cfgSel[p.collector];
+        if (s2.length !== 2) { clear(diffBox).append(h("div", { class: "empty" }, vs.length > 1 ? "Tick two versions to compare." : "Only one version is stored: nothing to compare yet.")); return; }
+        clear(diffBox).append(h("div", { class: "empty" }, "Comparing…"));
+        try {
+          const d = (await api("GET", "/api/nms/configs/diff?" + q({ collector: p.collector, backup: p.backup, from: s2[0], to: s2[1], noise: opts.noise ? 1 : 0, context: opts.ctx }))).data;
+          if (!fresh()) return;
+          const df = d.diff || {}, trs = [];
+          (df.hunks || []).forEach((hk, i) => {
+            if (i) trs.push(h("tr", { class: "dl skip" }, h("td", { colspan: 4 }, "⋯")));
+            for (const l of hk.lines) trs.push(h("tr", { class: "dl " + (l.t === "+" ? "add" : l.t === "-" ? "del" : "") }, h("td", { class: "ln" }, l.a || ""), h("td", { class: "ln" }, l.b || ""), h("td", { class: "op" }, l.t === " " ? "" : l.t), h("td", {}, l.s)));
+          });
+          clear(diffBox).append(h("p", {}, at(parseInt(s2[0], 10)) + "  →  " + at(parseInt(s2[1], 10)) + "  ",
+            df.same ? h("span", { class: "pill tiny" }, "no change") : h("span", {}, h("span", { class: "pill tiny ok" }, "+" + df.added), " ", h("span", { class: "pill tiny bad" }, "−" + df.removed)),
+            df.coarse ? h("span", { class: "pill tiny warn" }, "rewritten") : null, d.truncated ? h("span", { class: "pill tiny warn" }, "cut: very long") : null),
+            trs.length ? h("div", { class: "scroll" }, h("table", { class: "diff" }, h("tbody", {}, trs))) : null);
+        } catch (e) { if (fresh()) fail(clear(diffBox))(e); }
+      };
+      const showText = async (v, off) => {
+        if (!off) clear(textBox).append(h("div", { class: "body" }, h("div", { class: "empty" }, "Loading…")));
+        try {
+          const d = (await api("GET", "/api/nms/configs/text?" + q({ collector: p.collector, backup: p.backup, version: v.id, offset: off }))).data;
+          if (!fresh()) return;
+          let pre = off ? textBox.querySelector("pre") : null;
+          if (pre) { pre.textContent += d.text; const m = textBox.querySelector("button.more"); if (m) m.remove(); }
+          else { pre = h("pre", { class: "mono wrapall" }, d.text); clear(textBox).append(h("div", { class: "body" }, h("h3", {}, dev + " · " + at(v.at)), pre)); }
+          if (d.more) pre.parentNode.append(h("button", { type: "button", class: "btn small more", onclick: () => showText(v, d.next_offset) }, "Load more"));
+        } catch (e) { if (fresh()) fail(clear(textBox))(e); }
+      };
+      paintRows();
+      const bar = h("div", { class: "body" }, h("div", { class: "toolbar" },
+        h("label", { class: "check" }, h("input", { type: "checkbox", checked: true, onchange: (e) => { opts.noise = e.target.checked; showDiff(); } }), " Hide time stamps and counters"),
+        h("select", { "aria-label": "Lines of context", onchange: (e) => { opts.ctx = Number(e.target.value); showDiff(); } }, [3, 10, 20].map((n) => h("option", { value: n }, n + " lines of context"))),
+        h("span", { class: "grow" }), h("span", { class: "muted" }, p.collector + " · secrets hidden · " + vs.length + " version" + (vs.length === 1 ? "" : "s"))));
+      showDiff();
+      return card(h("div", { class: "body flush" }, h("div", { class: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, ["", "First seen", "Hash", ""].map((c) => h("th", {}, c)))), rows))), bar, diffBox, textBox);
+    });
+  }
+  function draw() { if (dev) drawDevice(); else if (list) drawList(); }
+  async function load() {
+    const my = ++seq;
+    try {
+      if (dev) {
+        const r = await api("GET", "/api/nms/device?name=" + encodeURIComponent(dev));
+        if (my !== seq) return;
+        devData = r.data; nodes = r.data.nodes || nodes; pollS = r.data.poll_s || pollS;
+        clear(bad);
+        await drawDevice(shownDev === dev && tabEls && body.contains(tabEls));
+      } else {
+        const [r, al] = await Promise.all([api("GET", "/api/nms/devices"), alertsAll().catch(() => null)]);
+        if (my !== seq) return;
+        if (al) {   // the open alerts of every node, by the device they are about (the subject starts with its name)
+          alerting = {};
+          for (const a of al.alerts) if (!a.closed && !a.silenced_until && a.subject) { const n = a.subject.split(" ")[0]; (alerting[n] = alerting[n] || []).push(a); }
+        }
+        list = r.data; nodes = r.data.nodes || {}; pollS = r.data.poll_s || pollS;
+        loadGws();
+        clear(bad);
+        if ((r.data.node_errors || []).length) bad.append(h("div", { class: "msg warn" }, "Not every node answered (" + r.data.node_errors.map((e) => e.node).join(", ") + "): what they polled is missing."));
+        const sc = document.querySelector(".content"), keepTop = sc ? sc.scrollTop : 0, keepWin = window.scrollY;
+        if (document.activeElement && document.activeElement.classList.contains("policy-filter")) {
+          const pos = document.activeElement.selectionStart; drawList(); const f = body.querySelector(".policy-filter"); if (f) { f.focus(); f.setSelectionRange(pos, pos); }
+        } else drawList();
+        if (sc) sc.scrollTop = keepTop;
+        window.scrollTo(0, keepWin);
+      }
+      lastAt = Date.now();
+    } catch (e) { if (my === seq) fail(bad)(e); }
+  }
+  return {
+    mount(m) {
+      main = m; bad = h("div", { "aria-live": "polite" }); body = h("div", {});
+      main.append(bad, body);
+      if (dev) drawDevice();
+      load();
+    },
+    async poll() { if (Date.now() - lastAt >= (dev ? 30000 : REFRESH_MS)) await load(); },
+    open(name) { selectTab("devices"); open(name); },
+    // openAt: a device on one of its tabs (the global search: "Routing", "Interfaces", …; "" keeps the tab it was on)
+    openAt(name, tab) { const i = TABS.indexOf(tab); if (i >= 0) kept.tab = i; selectTab("devices"); open(name); },
+    // all: Devices on the list of all devices (not the device last opened)
+    // (the device is dropped first, so the list is drawn straight away and never the device for a moment)
+    all() { dev = null; devData = null; selectTab("devices"); },
+  };
+})();
+
+// ── Events, Monitor  (API: GET /api/nms/events) ─────
+// What the polls found changing, on every device: interfaces up and down, neighbors that came or went, power supplies and fans,
+// probes that failed, parts swapped, devices that stopped answering.
+VIEWS.events = (() => {
+  let bad, body, filterEl, lastAt = 0, seq = 0, evs = [];
+  const kept = { range: "1d", q: "", sev: "" };
+  function render() {
+    const flt = parseFilter(kept.q);
+    const vis = evs.filter((e) => (!kept.sev || (kept.sev === "problems" ? e.severity === "bad" || e.severity === "warn" : true)) && (flt.empty || flt.match((w) => [e.device, e.kind, e.text, e.nodeName].join(" ").toLowerCase().includes(w))));
+    // the top: how many, how many of them problems and warnings, on how many devices, each with its events over the range
+    const SECS = { "1h": 3600, "6h": 21600, "1d": 86400, "7d": 604800, "30d": 2592000 }[kept.range] || 86400, NB = 24, now = Math.floor(Date.now() / 1000);
+    const per = (f) => { const a = new Array(NB).fill(0); for (const e of vis) if (f(e)) a[Math.max(0, Math.min(NB - 1, Math.floor(((e.t - (now - SECS)) / SECS) * NB)))]++; return a; };
+    const nBad = vis.filter((e) => e.severity === "bad").length, nWarn = vis.filter((e) => e.severity === "warn").length;
+    const byDev = {}; for (const e of vis) byDev[e.device] = (byDev[e.device] || 0) + 1;
+    const busiest = Object.entries(byDev).sort((a, b) => b[1] - a[1])[0];
+    clear(body).append(KIT.tiles([
+      { tone: "t1", icon: "list", label: "Events", value: vis.length.toLocaleString(), sub: "in this range", extra: KIT.spark(per(() => true), "t1") },
+      { tone: nBad ? "bad" : "ok", icon: nBad ? "bad" : "ok", label: "Problems", value: nBad.toLocaleString(), sub: nBad ? "things that went wrong" : "none", extra: KIT.spark(per((e) => e.severity === "bad"), "bad") },
+      { tone: nWarn ? "warn" : "ok", icon: nWarn ? "warn" : "ok", label: "Warnings", value: nWarn.toLocaleString(), sub: nWarn ? "worth a look" : "none", extra: KIT.spark(per((e) => e.severity === "warn"), "warn") },
+      { tone: "t7", icon: "dev", label: "Devices", value: Object.keys(byDev).length, sub: busiest ? "most: " + busiest[0] + " (" + busiest[1] + ")" : "none changed" }]), h("div", { class: "card" }, h("header", { class: "bar" }, h("h2", {}, tc("Events")), h("span", { class: "grow" }), h("span", { class: "muted" }, vis.length + (vis.length === evs.length ? "" : " of " + evs.length)),
+      csvButton("Events", () => [["When (UTC)", "Device", "Kind", "Severity", "What", "From", "To", "Polling Node"], ...vis.map((e) => [csvIso(e.t), e.device, e.kind, e.severity, e.text, e.from || "", e.to || "", e.nodeName || e.node || ""])])),
+    h("div", { class: "body flush" }, NMS.eventsTable(vis, true, (d) => VIEWS.devices.open(d)))));
+  }
+  async function load() {
+    const my = ++seq;
+    try {
+      const [r, d] = await Promise.all([api("GET", "/api/nms/events?range=" + kept.range + "&max=5000"), api("GET", "/api/nms/devices").catch(() => null)]);
+      if (my !== seq) return;
+      const nodes = (d && d.data.nodes) || {};
+      evs = r.data.events.map((e) => ({ ...e, nodeName: nodes[e.node] || e.node }));
+      clear(bad);
+      render();
+      lastAt = Date.now();
+    } catch (e) { if (my === seq) fail(bad)(e); }
+  }
+  return {
+    mount(main) {
+      bad = h("div", { "aria-live": "polite" }); body = h("div", {});
+      filterEl = h("input", { type: "text", class: "policy-filter", placeholder: "Filter events", "aria-label": "Filter events", autocomplete: "off", spellcheck: "false", value: kept.q, oninput: () => { kept.q = filterEl.value; render(); } });
+      const sev = h("select", { "aria-label": "Which events", onchange: (e) => { kept.sev = e.target.value; render(); } }, h("option", { value: "" }, "All events"), h("option", { value: "problems" }, "Problems only"));
+      sev.value = kept.sev;
+      main.append(bad, h("div", { class: "toolbar qbar" }, NMS.rangeBar(kept.range, (r) => { kept.range = r; load(); }), h("span", { class: "grow" }), sev, NMS.localBox(render), filterEl), body);
+      load();
+    },
+    async poll() { if (Date.now() - lastAt >= 15000) await load(); },
+  };
+})();

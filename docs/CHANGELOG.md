@@ -1,0 +1,1438 @@
+# Changelog
+
+## [v95] - 2026-12-02 — Adding a watched service no longer replaces the list
+
+Saving the service picker (and *Delete* in the right-click menu) used to send the whole list as the browser had it, replacing what the device had. If that list was empty or old when the dialog opened, saving one service left only that one. The change now says what to **add** and what to **remove** (`add_services`, `remove_services` in the inventory `change`), and the server applies it to the list the device has at that moment, so the rest are kept. Saving without a change does nothing. The configuration history now records the list before and after (`services a,b → a,b,c`), so a list that changes can be traced.
+
+## [v94] - 2026-12-02 — Fix: the Services tab was blank in v93
+
+v93 read a variable that does not exist in the tab's code, so the Services tab drew nothing. Fixed.
+
+## [v93] - 2026-12-02 — The watched services stay on the Services tab until a poll reads them
+
+The services you watch are saved with the device in the cluster's configuration, so they survive a restart of any node. The Services tab, though, listed only what the last poll had read, so right after adding services (or after reloading the page, or on another node's console) the new ones were missing until the next poll, and could look as if they had vanished. The tab now lists what is configured: a service no poll has read yet is shown with the state *next poll*, and a removed one is gone at once.
+
+## [v92] - 2026-12-02 — No Add device button on the Devices list
+
+The *Add device* button next to the Cards/Table switch is gone. Add is in the right-click menu of the list (and of a device), as before.
+
+## [v91] - 2026-12-02 — Choose the devices of the CPU and memory card
+
+The Dashboard's **CPU and memory** card shows the six busiest devices; *Choose devices…* under it lets you tick which six to show instead (of the devices that report a CPU or memory), and *Automatic* goes back to the busiest. Kept in this browser, apart from the Device map's choice.
+
+## [v90] - 2026-12-02 — Right-click a service: Add, Edit, Delete
+
+On the device's Services tab, right-click a service for **Add** (the picker, to watch more), **Edit** (the same picker, to tick or untick) and **Delete** (stop watching that service). Before, a service could only be removed by unticking it in the picker, which was not obvious.
+
+## [v89] - 2026-12-02 — A device with a watched service down goes amber
+
+When a service you watch on a device is not running, the device's status is **amber** (some reads failed) instead of green, in the Topology, the Dashboard's device map and the Devices list, and its detail says which: `service not running: nginx`. It turns green again when the service runs. It is not an event of its own and does not make the device count as not answering: the alert *Service not running* and the service's event already say so.
+
+## [v88] - 2026-12-02 — A service's chart enlarges when you point at it
+
+The chart under a service on the Services tab now enlarges over the page when you hold the pointer on it, as an interface's charts do.
+
+## [v87] - 2026-12-02 — A Meraki organization's devices and serial numbers are in its Inventory tab
+
+The **Inventory** tab of a Cisco Meraki device that is a whole organization lists every device of the organization with its serial number, model and firmware, and its state, network, addresses, MAC and tags in the description, the way a FortiGate lists its FortiSwitches and FortiAPs. A serial that changes is an event, as for any inventory. A single Meraki device (option `serial`) shows itself. Read with the facts (every few hours, and when you recheck the device).
+
+## [v86] - 2026-12-02 — README rewritten and brought up to date
+
+The README is rewritten and brought up to date (the platforms, service watching, the device page and the dashboard). Entries that described where the code came from are reworded.
+
+## [v85] - 2026-12-02 — A service's chart opens under its row
+
+On the Services tab a click on a service opens its history chart in a row just under it, as an interface's charts open, and a second click closes it (before, the chart was drawn above the table).
+
+## [v84] - 2026-12-02 — The ring on Alerts means something
+
+The ring on the Alerts page was filled by an invented score (one critical alert left it two thirds full). It now shows the share of the open alerts that still need attention (not acknowledged, not silenced): one critical alert and nothing else open is a full ring; when some of the open alerts are acknowledged or silenced the ring is only partly filled; with nothing needing attention it is full and green.
+
+## [v83] - 2026-12-02 — The service and uptime charts: no empty stretch, clear axis
+
+The service chart showed an empty frame with "up, up, up, down, down" on its axis: the hours before the history was kept filled the range, and a service with one or two recorded polls drew no line. The service and uptime charts now start at their first recorded poll (with fewer than two, the chart says it has not enough samples yet), and the service axis reads *running* and *stopped*.
+
+## [v82] - 2026-12-02 — The Uptime chart says when it has nothing yet
+
+On the Health tab the Uptime chart (v79) was left out silently until two polls had recorded the uptime. It now shows a card saying it is collecting (for a device that reports an uptime).
+
+## [v81] - 2026-12-02 — Cisco Meraki: the address fills itself in
+
+In the **Add device** and **Edit device** dialogs, choosing Cisco Meraki fills in `api.meraki.com` (an address you typed is kept, and an empty one is filled when you save). One Meraki device instead of the whole organization: Options `serial=Q2XX-XXXX-XXXX`.
+
+## [v80] - 2026-12-02 — An outage that is still going shows on the charts
+
+A device that stopped answering kept its charts (CPU, memory, uptime, interfaces, services, probes) ending at the last good poll, so nothing looked wrong. The charts now run to the end of the range, and the stretch with no polls is a gap. (While a device does not answer no sample is kept, so a gap is what an outage is.)
+
+## [v79] - 2026-12-02 — An Uptime chart under Health
+
+The device's **Health** tab has an **Uptime** chart: how long the device had been up at each poll, over the chosen range. A sawtooth drop is a restart. Every poll records it (from the last facts read plus the time since); history starts with the first poll after this update. API: `kind=uptime` on `/api/nms/series`.
+
+## [v78] - 2026-12-02 — A history chart for each watched service
+
+Every poll now records whether each watched service was running. On the device's **Services** tab, click a service to see its chart (running or not over the chosen range, like the interface charts). History starts from the first poll after this update. API: `GET /api/nms/series?kind=service&key=<service name>`.
+
+## [v77] - 2026-12-02 — The Dashboard's Device map shows at most 16 devices
+
+The **Device map** no longer grows with the fleet: it shows 16 devices (those with a problem first). When there are more, *Choose devices…* under it lets you tick which ones to show, up to 16, with a filter; *Automatic* goes back to the first 16. The choice is kept in this browser. A device that is down, orphaned or warning is always shown, first, even if you did not choose it (still 16 at most).
+
+## [v76] - 2026-12-02 — Windows (WinRM) driver; a service you add shows at once
+
+**New platform Windows (WinRM)** for Windows servers without SSH: the same PowerShell reads as Windows (SSH) (resources, disks, interfaces, services, SLA), run over WinRM (WS-Management) on HTTPS port 5986. Login `DOMAIN\user`, `user@domain` or a local user, with its password; NTLMv2 by default. Options: `auth=basic` for Basic login, `scheme=http` for port 5985 (only if the host allows unencrypted WinRM). Kerberos is not supported, and NTLM is sent without message sealing, so use HTTPS. Not yet tried against a real Windows host.
+
+**Services tab**: after **Save** in *Choose services to watch*, the services you picked are listed immediately (as the picker read them), and the polled state replaces them as the recheck lands. Before, the tab stayed unchanged until the next poll, which made it look as if nothing was saved.
+
+## [v75] - 2026-12-02 — The services picker: filter under the list, by state too
+
+In the **Services to watch** dialog the filter box is under the list, and it matches the state as well as the name and description: `running`, `inactive`, `failed`, `nginx OR ssh`, `!running` (the usual filter words). A service that is watched and fails raises the alert *Service not running*, since failed is not running.
+
+## [v74] - 2026-12-02 — Add and Delete on the Devices list
+
+**Right-click on the Devices list** now reads: the network tools (Ping, Traceroute, Scan, Lookup, Whois), a line, then **Add**, **Edit**, **Delete**, **Recheck**. **Add** (also a button, *Add device*, in the list's header) opens the device form with the gateways to put it on (the nodes of those gateways poll it); **Delete** asks first and removes the device from the inventory and every gateway (what was polled stays on disk until it ages out). Add, Edit and Delete go through the inventory route, like Configure ▸ Devices, and a read-only session does not see them. A new login is still made in Configure ▸ Devices. Checked: the script's syntax; not driven in a browser.
+
+## [v73] - 2026-12-02 — Choose the services to watch on the device; Edit on the Devices list
+
+**Services are chosen on the device.** A Linux or Windows device has a **Services** tab: **Choose services…** reads the host's own list of services (the node that polls it logs in and lists them; systemd units, or Windows services), shows them with a box each, a filter and their state, and saving writes the watch list (the option `services`, still visible under Options) and polls the device again at once. The tab is there for every Linux and Windows device, also before anything is watched. A watched service that is not running raises the alert *Service not running* and an event, as in v71.
+
+**Right-click ▸ Edit on the Devices list** (cards and table), and an **Edit** button on the device page: the device's name (a rename keeps the history under the old name), platform, address, port, options, tags, certificate check, poll interval, polling node, login and off switch. It saves through the same route and checks as Configure ▸ Devices (validated, kept in the configuration history, copied to the other nodes). A new login is still made in Configure ▸ Devices. The right-click menu also lists Recheck and the network tools, as before.
+
+**Fixed:** the device page did not know the device's platform, so the Latency tab and the hiding of the tabs a ping device cannot use (v70) never took effect; the platform is part of the answer now. Checked: the parsing of systemctl's list (test); the scripts' syntax; not driven in a browser or against a real host.
+
+## [v72] - 2026-12-02 — Devices with alerts come first
+
+**Devices with an alert are at the top of the Devices list**, in the cards and in the table, and carry a pill ("1 alert", "3 alerts": red when one is critical; hover it for the alerts). The alerts are those of every node that are open and not silenced (an acknowledged one still counts); the rest keep their order (cards: by state, then name). Alerts about a node itself, not a device, are not counted. Also: the card's tooltip says "backup node" instead of "a copy is kept on". Checked: the script's syntax; not driven in a browser.
+
+## [v71] - 2026-12-02 — Watch services on Linux and Windows hosts; the ping graph draws
+
+**Services.** Give a Linux (SSH) or Windows device the option `services=sshd,nginx` (Configure ▸ Devices ▸ Options; names separated by commas, no spaces; systemd unit names on Linux, service names such as `Spooler` or `MSSQL$SQLEXPRESS` on Windows). Every poll reads those services: the device page gets a **Services** tab (display name, name, state, how it starts), a service that is not running raises the alert **Service not running** (warning, after 2 minutes; Configure ▸ Alerts), and a service that stops or comes back is an event (kind *service*). A name the host does not know shows as "not found" and alerts too. Linux reads with `systemctl show` as the login user (no sudo needed); Windows with `Get-Service`. A service that exits by design (a oneshot unit) counts as running when systemd says it is active. Not done: watching every automatic service without naming them. Checked: the parsing of systemctl's answer and of the names (tests, including names that carry shell characters, which are refused); not run against a real host.
+
+**The ping graph failed with "key= is the probe's ID".** The series call refused a probe ID without a colon (the IDs of IP SLA and ping-MIB probes have one), so the ping device's graph never drew. The probe named *ping* is accepted. Its tab is now named **Latency** on a ping device.
+
+## [v70] - 2026-12-02 — A latency graph for ping devices; Polling Node and Backup Node
+
+**A ping device has a graph.** The poller kept only whether a ping device answered, so its page was empty. Each poll now records the round trip as a probe named *ping*, and the device page opens on the SLA tab with the Round trip and Loss charts drawn (a one-probe device needs no click). The tabs that cannot hold anything for a ping device (Interfaces, Health, Neighbors, Inventory, Routing, Wireless) are hidden. The graph starts with the next poll; a poll that gets no answer leaves a gap, as before. The latency is the first reply of one ping per poll, so it is a sample, not a continuous measurement.
+
+**Polling Node and Backup Node.** "Polled by" is now **Polling Node** in the device list, the events and the exports, and "Copy kept on" on the device page is **Backup Node** (the other node that holds a copy of what the polling node read).
+
+## [v69] - 2026-12-02 — Drag devices on the topology map again
+
+**Devices can be dragged again on Topology.** The squares of a gateway's devices were always drawn in alphabetical order, so they could not be moved. They now follow the gateway's device list: drag a square to another place and the list is saved in that order (the dashed outline shows where it will land; Escape puts it back). Edit ▸ Arrange sorts the list by name again. Dragging is off while the filter is used or the small squares are shown, because not every device is drawn then. A gateway that was never arranged is now drawn in the order its devices were added until you drag or Arrange it.
+
+## [v68] - 2026-12-02 — Alerts of the whole cluster
+
+**Monitor ▸ Alerts shows the cluster's alerts.** Each node keeps the alerts about itself and the devices it polls, and the page showed only the node you were looking at, so an alert on another node was easy to miss. In a cluster the page (and the red mark in the menu) now asks every node and joins the answers: a **Node** column says which node holds each alert (and each silence), the title says "Alerts of the cluster", and acknowledge, silence, mark resolved and the fixes go to the node that holds the alert. A node that does not answer is named above the list. The Node menu no longer changes this page. Without a cluster nothing changes. Not changed: the alerts are still each node's own (the rules and settings were already shared), so a silence made on one node quiets that node's alert only. Checked by reading the code and syntax checks; the page was not driven in a browser.
+
+## [v67] - 2026-12-02 — Alert and event times in local time or UTC; a real CPU reading for Linux hosts; no false access-point restarts
+
+**"Access point restarted" that did not happen.** Monitor ▸ Events said four access points restarted at once, and none had. The controller (FortiGate) reports each AP's boot time worked out from its uptime, and the value moves by a few seconds between polls (or shifts when the controller loses the AP for a moment); any rise counted as a restart. Now only a boot time that moves forward by a minute or more is a restart (a real one moves it by at least the AP's uptime). Events already recorded stay. If it still reports restarts that did not happen, send the `last_reboot_time_raw` of an AP from two polls (Device ▸ Wireless raw data) and the rule can be tightened on the real numbers.
+
+**Alert times: Local time.** Monitor ▸ Alerts (next to Show closed) and Monitor ▸ Events (beside the filter) have a **Local time** box, on by default: times show in your browser's time zone; off, in UTC (marked "UTC"). One choice for both pages, remembered in the browser. Also: `TestConfigsFindsTheDeviceByNameThenAddress` depended on map order and failed at random; it now runs its cases in order.
+
+**"CPU at 232%" for a Linux host.** The CPU of a Linux device (the "Device CPU busy" alert, the CPU charts, the device page) was its load average divided by its cores, which is not the CPU in use: the load counts tasks waiting for a core or a disk too, and ns1, just rebooted and settling, showed 232% while `top` said 4% busy. A Linux device's CPU is now the share of the time its cores were not idle over one second, read from /proc/stat in the same session (a second more to a poll; iowait counts as idle), at most 100%. The load average (1, 5 and 15 minutes) and the number of cores are kept as details of the device. A host with no /proc/stat falls back to the load per core, at most 100%. The 1 and 5 minute CPU figures of a Linux host, which were the load again, are gone. Samples already stored keep their old figures.
+
+## [v66] - 2026-12-02 — A hole at the same minute in every device's charts; a device's page keeps your place
+
+**The hole in every chart at the same time.** The charts of fw1, pve10 and the other devices all broke at the same minute (05:18), and each chart once an hour or so. The cause is the poller's rhythm: it looks at what is due every 2 s, and set the next poll of a device one interval after the moment the last one *started*, so every poll came up to 2 s later than the interval. A device polled every 60 s was sampled every 61 s or so, while the chart puts a sample on a grid of one slot to 60 s: every half hour or so the samples had drifted a whole slot, one slot stayed empty and the line broke. All devices share the rhythm of the rounds, so they broke at the same moment. Fixed in two places:
+
+- The next poll is due one interval after the time the last one was due, so the polls keep their rhythm (`nextDue`). A poll that was far behind (more than a quarter of the interval: a device that was down, a recheck, a first poll) starts the rhythm again from now. A test runs 200 polls with the poller up to 2 s late and finds the next one due exactly 200 intervals on.
+- The chart draws across a slot no poll fell in (up to three in a row, with a value on both sides), which also covers the samples already kept (v64).
+
+The earlier changes of v64 and v65 (polls that missed their ports or a reading, no longer a hole) stay: they cover the holes of devices that really did not answer. I could not see the stored samples (the bundle has none), so that the drift made the holes you screenshotted is the best fit (the same minute for every device, one per hour, one slot wide), not something I measured: if a hole is still there in v66 after an hour of new samples, the samples themselves have a gap and the stored data would tell why.
+
+**The node's uptime on Monitor ▸ Node.** At the right of the range buttons: how long the host has been up and how long indir has run on it ("Up 4d 18h · indir 1d 1h"; from /proc/uptime and the daemon's start). The Node menu of the top bar shows the node you picked; a node that runs an older version shows nothing there until it is upgraded.
+
+**A device's page keeps your place when it refreshes.** The page of a device (Monitor ▸ Devices) was drawn again from scratch every 30 s: the page jumped back to the top, text typed into a filter box was lost, and a tab that fetches its data (Logs, Events, the charts) showed "Loading…" for a moment. A refresh now draws the page aside while the old one stays on screen, swaps it in when it is ready, and puts back the scroll position, what was typed in the filter boxes and the cursor. The list of devices keeps its scroll position across its refresh too.
+
+Verified: the CPU share from two lines of /proc/stat (test, with iowait, idle, all busy, and unusable input) and the Linux resources read (test); the uptime on the Node page against stub data, and the parsing of /proc/uptime (test); the rhythm test above; the late-poll test, which now counts the lateness from the due time (183 s, not 180); a page of a device with 69 interfaces, scrolled to 500 px, refreshed by the poller: still at 500 px, no script errors.
+
+Not verified: that the holes are gone on a live cluster; the typed text and the cursor across a refresh (the code puts them back by position; tried only on the scroll); the Logs, Events and Flows tabs in a browser; a chart zoomed by pointing at it is still closed by a refresh.
+
+## [v65] - 2026-12-02 — No holes in the gauge charts; the poll time limit and the neighbors check are settings
+
+**Holes in the gauge charts.** The CPU, memory, temperature and disk charts (and the probes') had holes at the same places as the traffic charts: a poll that did not get a reading left an empty point, and the line broke there. A gauge is a reading as polled, so a missing reading is now bridged: the line runs straight from the reading before to the one after, as long as they are no more than three polls apart. A longer silence stays a gap.
+
+**Poll timers.** The bundle of indir2 shows switch1 answering "ports: context deadline exceeded" every other poll: its interface table takes longer to walk than a poll of a 60 s interval may take (48 s), the next poll is a slow one with 90 s and passes, and it flaps. How long a poll may take was fixed, and so was how often the neighbors and routing protocols are read. Both can now be set (Configure ▸ Devices ▸ Checks):
+
+- **Poll time limit** (`settings.poll_timeout_s`, 10 to 600 s): how long one poll of a device may take. Empty keeps the automatic limit (80% of the interval, 20 s at least). A device can have its own in the new column "Time limit (s)" of the devices table (`poll_timeout_s`). A slow poll (facts, inventory, routes) still gets 90 s at least, or the limit if that is longer.
+- **Neighbors check** (`settings.device_neighbors_min`, 1 to 1440 min, empty is 5): how often neighbors and the routing protocols are read.
+
+The other polling timers were already settings: Poll interval (cluster and per device), Inventory check (facts, inventory and routes), and how long the samples are kept. Not settings, and not changed: how often the poller looks at what is due (2 s), how often the copies are handed to the second nodes (30 s), the wait after a start for the other nodes' answers (30 s), and the 10 s limit on fetching a device's snapshot from another node.
+
+Verified: tests for the gauge bridge (one missed reading, and a stretch that stays a gap) and for the poll limit with and without a set limit; the help covers the new fields and their hints are short (the help tests); go vet; go test passes except TestUpdateBuildApplyAndRollbackGuard, which builds with cgo and fails here only because the PAM headers are missing in this sandbox; builds for amd64, arm64, arm, 386 and riscv64.
+
+Not verified: the charts and the Settings page in a browser; that a longer limit stops switch1's timeouts, which depends on how long its ports read takes; the gaps of a reading that the device never sends (those are real).
+
+## [v64] - 2026-12-02 — No hole in a traffic chart for a poll that missed its ports
+
+A single missing point left a gap in the Traffic, Errors and Discards charts of an interface (both lines broke at the same place), although the data to cover it existed. The troubleshooting bundle of indir2 shows the cause: devices answer "ports: context deadline exceeded" now and then (switch1 46 times, fw1 8, pve11 3, grav1 and grav2 once each in the log), and the poll stores a sample without the interface table. A rate is taken between two polls, so that missing poll cost the chart its own point and the next one, a hole two or three slots wide in the line. Three changes:
+
+- A poll without the interface, or without some of its counters, is now a point of its own. Each counter is read against the last poll that had it, and the average rate over that longer stretch is given to every point the stretch covers (the use of the link too). A stretch longer than three polls is still left empty, and so is a counter that went back (a restart, a cleared counter, a 32-bit wrap). Polls without the interface after its last real point are not kept, since it may be gone for good.
+- Polls that land a little late or early can fall two slots apart on the chart's grid and leave a slot nobody filled. Such a slot, up to three in a row with a value on both sides, is now drawn across. A gap the daemon reports (a long silence, a restart) stays a gap.
+- The ports timeouts themselves are not changed: switch1 is asked for its ports every 2 minutes in that log and does not answer in time. Raising the time its ports reads may take is a separate step.
+
+Verified: tests for a missed counter, a poll without the ports, and the gap that stays at a shorter limit; the grid change run on a polls-too-late series and on one with a reported gap; go vet passes; go test passes except TestUpdateBuildApplyAndRollbackGuard, which builds with cgo and fails here only because the PAM headers are missing in this sandbox; builds for amd64, arm64, arm, 386 and riscv64.
+
+Not verified: the full go test run on this change; the chart in a browser with your device's data (the bundle has no samples).
+
+## [v63] - 2026-12-02 — Topology: the top box is only a filter
+
+### Changed
+- On the topology map the top box is **just a filter** ("Filter devices"): it narrows the devices drawn, with no search results dropping down and Enter doing nothing. On every other page it is the search, as before. Escape clears the filter.
+
+### Verified
+- `node --check`; headless-Chrome screenshot with "grav" typed (no dropdown, 3 shapes left).
+
+### Not verified
+- In a real browser, moving between the map and other pages with text in the box.
+
+## [v62] - 2026-12-02 — Topology: one box for search and filter, and a finished look
+
+### Changed
+- On the topology map the **top Search box also filters the devices drawn** (same words as before, `node=` too); the separate "Filter devices" box is gone. Escape clears both. The cross-device search results still drop down when there are any; "Nothing found" no longer covers the map.
+- The map has the dashboard look, with the same layout: a dotted backdrop with the accent line, status-coloured glow on the circle and the squares, rounded squares, softer links, a pill legend. Styling only, nothing moves (the map is redrawn on every poll, so an animation would restart each time).
+
+### Verified
+- `node --check`; headless-Chrome screenshots of the map in dark and light mode and with "grav" typed (3 shapes left).
+
+### Not verified
+- A real indir with many devices (the small-squares mode), dragging, and a very wide map.
+
+## [v61] - 2026-12-02 — Rings: the arc is always drawn
+
+### Fixed
+- v60 could leave a ring with no arc ("100%" in an empty circle) when the first draw of the page was morphed into an element already on screen. The arc now always carries its final value, and the sweep-in is a CSS animation that runs only when the ring is first made, so polls leave it still.
+
+### Verified
+- `node --check`; screenshots of Scheduler and Cluster with the arc drawn.
+
+### Not verified
+- Across several polls in a real browser (the sweep not repeating).
+
+## [v60] - 2026-12-02 — The rings no longer empty and redraw on every poll
+
+### Fixed
+- Every ring made by the page kit (Cluster, Gateways, Alerts, Anycast, Scheduler, Certificate) was emptied and swept in again on each poll: the page is rebuilt and morphed into the one on screen, and the rebuilt ring started empty. A ring now sweeps in only the first time its caption is shown and carries its final value afterwards.
+
+### Verified
+- `node --check`; the frames of the second screencast showed the repeat on the Cluster page.
+
+### Not verified
+- In a browser after the fix. A ring that shows again after you leave the page and come back no longer sweeps in.
+
+## [v59] - 2026-12-02 — Operate ▸ Node: the ring no longer sweeps on every poll
+
+### Fixed
+- The hero on Operate ▸ Node was built again on every poll, so its ring replayed its draw animation every few seconds. It is now drawn again only when the paused state or the scheduled host action changes. The other pages with a ring update in place and were not changed.
+
+### Verified
+- `node --check`; the frames of the screencast showed the repeat.
+
+### Not verified
+- In a browser after the fix.
+
+## [v58] - 2026-12-02 — Recheck in the device menu
+
+### Added
+- **Recheck** at the bottom of a device's Network tools menu on the topology map (under Whois), and at the bottom of the right-click menu of a device in the Devices list. It polls the device again within about 2 seconds, the slow reads too, on whichever node polls it (`POST /api/nms/recheck?name=`). A small message at the bottom of the page says it was queued, or that no node polls the device (paused or unknown).
+
+### Verified
+- `TestRecheckQueuesTheOwnersDevice`; `go vet`, `go test ./internal/nms ./internal/web`, `node --check`.
+
+### Not verified
+- In a browser, or across a real cluster where the poller is another node.
+
+## [v57] - 2026-12-02 — Every page gets the dashboard look
+
+### Changed
+- A shared kit (`webui/app/kit.js`) and CSS give all pages the Dashboard/Devices look: rounded cards with an accent line, tiles with icon, big number and sub line, a ring hero.
+- Cards, `.stat` and `.qtile` are restyled globally, so Configure forms, Monitor ▸ Node and MCP usage pick up the look without code changes.
+- Hero and/or tiles added to: Alerts, Cluster (Monitor and Operate), Gateways, Events, Anycast (Monitor and Operate), Log, Capture, Operate ▸ Node, Scheduler, History, Upgrade, Users and Certificate.
+
+### Verified
+- `node --check` on every script, `go vet`, `go test .` (CGO_ENABLED=0), and screenshots in headless Chrome (dark mode, stubbed API) of most of the changed pages.
+
+### Not verified
+- A real indir in a real browser; light mode and narrow screens were not looked at page by page.
+- Capture, Operate ▸ Node, Users, Monitor ▸ Node and the Configure pages were not looked at in a screenshot after the change.
+
+## [v56] - 2026-12-02 — Logs: LogDirector's filter box in the Messages bar
+
+### Changed
+- The Logs tab has the **one filter box LogDirector has, in the Messages bar** (between the title and the download), in place of the search box and the severity list above the charts. It takes logdir's words (`link down`, `error and not timeout`, `action=deny`) plus `host=sw*`, `program=sshd` and `severity=err` (that severity or worse), as LogDirector's own page does; Enter sends it. `GET /api/nms/logs` takes `host=` and `program=` (wildcards `*`, checked) beside `q=` and `severity=`. A filter that leaves no Messages bar (a refused one) puts the box back on top so it can be changed.
+
+### Verified
+- `TestNMSLogs`-style tests of `internal/nms` updated for the new arguments; `go vet`, `go test ./internal/nms ./internal/web ./device`, `node --check`.
+
+### Not verified
+- In a real browser or against a real LogDirector with a host or program filter. LogDirector's severity list in the page (the tiles that filter by severity) is not copied: use `severity=`.
+
+## [v55] - 2026-12-02 — Flows, Logs and Configs tabs only where there is a collector
+
+### Changed
+- The **Flows**, **Logs** and **Configs** tabs of the device page are shown only when the inventory has an enabled FlowDirector (platform `flowdir`), LogDirector (`logdir`) or ConfigDirector (`cfgdir`) device. Before, the tabs were always there and said what to add. `GET /api/nms/device` carries `collectors` (`flow`, `log`, `cfg`) for it. Configs stays hidden from a read-only account as well.
+
+### Verified
+- `TestCollectorKindsFollowTheInventory` (none; cfgdir and logdir configured with flowdir disabled); a jsdom run with only a LogDirector: Logs shown, Flows and Configs not.
+- `gofmt`, `go vet`, `go test ./internal/...` (cgo off), `node --check`.
+
+### Not verified
+- In a real browser or indir. A page left open on an older version shows the tabs as before until it reloads itself.
+
+## [v54] - 2026-12-02 — Wireless tab: FortiAPs, wireless clients and FortiSwitches
+
+### Added
+- **Wireless tab** on the device page of a controller (shown only when the device has any), after Routing. **Access points**: state, location, clients, each radio's channel, busy time and power (coloured by the controller's own health rating, with noise, interfering APs and retries on hover), uptime, firmware and the switch and port it hangs from by LLDP. **Wireless clients**: host name, address, MAC, access point, SSID, band and channel, signal, SNR, rate, bytes received and sent. **Switches** and their ports as the controller answers them. Both tables export to CSV.
+- **Events (kind `wireless`)**: an access point or switch that is no longer connected (bad) or is back (ok), restarted, got other firmware, or whose radio moved to another channel.
+- FortiOS reads `monitor/wifi/managed_ap`, `wifi/client`, `switch-controller/managed-switch/status` and `port-stats` in every VDOM (each row says which; fw1 keeps its access points in `wifi`, which the tab now shows).
+- `device.Wirelesser`; the poll keeps the answer in the snapshot with the other medium-rate reads.
+
+### Verified
+- `TestFortiOSWireless` with the shapes fw1 answers (FortiOS 7.6.3: four FortiAPs in VDOM `wifi`, the empty `net` and `root`), `TestWirelessChanges`.
+- A jsdom run of the tab with those shapes: the tab appears for a controller and is absent for a device without one; access point, radio, uplink, client, rate and switch cells drawn; a disconnected AP red, a connected one green.
+- `gofmt`, `go vet ./...`, `go test` (cgo off), `node --check` of every script.
+
+### Not verified
+- **FortiSwitches**: fw1 manages none, so the switch list and `port-stats` were never answered; they are shown as the controller sends them (generic tables) and the change events for switches are untested against a real one. `port-stats` may need a switch name on some releases; if refused it is listed under Not reported.
+- Not drawn in a real browser; not run in a real indir.
+- Not yet: per-AP history charts, rogue AP lists, and the access points as devices of their own.
+
+## [v53] - 2026-12-01 — Configs tab: a device's backed-up configurations, next to Events
+
+### Added
+- **Configs tab on the device page**, right after Events. It shows the configurations of the device that a **ConfigDirector** (cfgdir) cluster has backed up: the versions newest first, two ticked to compare (the two newest to start with), the changed lines in colour with 3, 10 or 20 lines of context, time stamps and counters the device changes by itself hidden or shown, and any version opened as text (paged).
+  - **Read/write accounts only.** A read-only account is not offered the tab, and `GET /api/nms/configs`, `/configs/diff` and `/configs/text` answer it 403 whatever the page does.
+  - New platform **cfgdir** (Configure ▸ Devices; address of a cfgdir gateway, port 443, an MCP key made there as the login's token), read like LogDirector and FlowDirector. Only its read tools are reachable from here (nodes, topology, `backup_devices`, `backup_versions`, `backup_get`, `backup_diff`); `backup_run` is not, and `device_change_raw` on it is refused.
+  - The device is found in cfgdir by its name, then by its address. With no cfgdir in the inventory the tab says how to add one.
+  - Configurations arrive through cfgdir's MCP, so secrets are hidden (and public addresses too at the standard privacy level of that key). With the key's privacy level set to **none** in cfgdir, nothing is filtered: none means none (cfgdir change, same day).
+
+### Verified
+- `TestCfgdirDriver`, the Configs tests of `internal/nms` (lookup by name and address, "none" says why, argument checks), `TestConfigsRefuseReadOnly`, `TestEveryPlatformIsWritable`.
+- `gofmt`, `go vet ./...`, `go test ./...` (cgo off; `TestUpdateBuildApplyAndRollbackGuard` needs the PAM headers and fails here for that reason alone; `TestSessionHoldsOnEveryNode` failed once under load and passes alone), and `node --check` of every script.
+
+### Not verified
+- Against a real cfgdir, a real indir or a browser: the tab's page code was syntax-checked but not drawn.
+- Choosing versions by Events (the version nearest an event) is not done.
+
+## [v52] - 2026-12-01 — FortiGate: every VDOM, not only root
+
+### Fixed
+- **A FortiGate was read in one VDOM only** (the token's own, root), so what lives in another VDOM was missing: the four FortiAPs of fw1 (the wireless controller can be enabled in any VDOM), and the routes, neighbors, interfaces and policies of the others.
+  - With no `vdom` option set (or `all`), indir now lists the VDOMs (`/cmdb/system/vdom`, asked again every 5 minutes, root first) and reads each of them. Set `vdom` to a name to read that one only, as before.
+  - **Inventory**: the FortiGate, its HA members and its transceivers once; the FortiSwitches and FortiAPs of every VDOM, under the FortiGate.
+  - **Routes**: each VDOM's table; a route's VRF is the VDOM name when there are several.
+  - **Routing neighbors** (BGP, OSPF) of every VDOM, the VDOM as their VRF. The Routing tab's detail lists the rows of all VDOMs, each marked with its `vdom`; a single object (such as the BGP configuration) is kept once per VDOM, as "config_bgp (dmz)".
+  - **Firewall**: the same, for the policies and objects.
+  - **Interfaces, ports and VLANs**: the union by name.
+- A VDOM the token cannot read is left out, as long as the first one answered. A token that cannot list the VDOMs at all (a VDOM-restricted admin, or an old release) reads its own VDOM, as before.
+
+### Verified
+- `TestFortiOSEveryVDOM`: a FortiGate with root and dmz: the four access points of dmz are listed under the FortiGate (which is not listed twice); the routes of each VDOM have its name as VRF; the BGP neighbor of dmz is marked `vdom` dmz and is a peer in VRF dmz.
+- `TestFortiOSInventory`, `TestFortiOSInventoryRefused` (a `vdom` option set: that VDOM only) and the other FortiOS tests.
+- `gofmt`, `go build`, `go vet ./...`, `go test -race ./...`, and `node --check` of every script.
+
+### Not verified
+- On fw1 itself, with its real VDOMs. A FortiGate with many VDOMs takes proportionally more requests per poll (at most 64 VDOMs are read).
+- Resources (CPU, memory, sensors) and LLDP neighbors are the box's own and are read once.
+
+## [v51] - 2026-12-01 — FortiOS inventory: access points and switches when the live list is not there, and why
+
+### Fixed
+- **A FortiGate's Inventory (fw1) listed only the FortiGate, not its four access points.** The live list of managed access points is the only thing v50 asked for; when it answered an error or nothing, nothing was shown and nothing said why.
+  - When the live list of access points (`/monitor/wifi/managed_ap`) or of FortiSwitches (`/monitor/switch-controller/managed-switch/status`) is empty or refused, the **configured** ones are listed instead (`/cmdb/wireless-controller/wtp`, `/cmdb/switch-controller/managed-switch`), with their serial numbers.
+  - **A read that is refused or fails is now a row**, "not read: monitor/wifi/managed_ap", with what the FortiGate answered (a token whose admin profile has no Wireless Controller access answers 403). A model without the feature (404) is left out as before.
+
+### Verified
+- `TestFortiOSInventoryRefused`: the live list answers 403: the two configured access points are listed, a row says what was refused, and a 404 (no transceiver table) adds none.
+- `TestFortiOSInventory` and the checks: `gofmt`, `go build`, `go vet ./...`, `go test -race ./...`, `node --check`.
+
+### Not verified
+- On fw1: why the access points were not listed there. The row on the Inventory tab will say. If it is a 403, the API user's admin profile needs read access to Wireless Controller (and Switch Controller for FortiSwitches).
+
+## [v50] - 2026-12-01 — Inventory for FortiOS
+
+### Added
+- **The Inventory tab of a FortiGate** (platform fortios) lists:
+  - the FortiGate itself: model, serial number and release with its build;
+  - the other members of its HA cluster (`/monitor/system/ha-peer`);
+  - its transceivers, with vendor, part number, serial number and revision (`/monitor/system/interface/transceivers`);
+  - the FortiSwitches it manages, and the FortiAPs, with serial number, release and status.
+  - Everything but the FortiGate's own status is optional: a release or model that lacks one of the others lists the rest.
+- Searched from the global search box, and a replaced part or new serial number is noticed.
+
+### Verified
+- `TestFortiOSInventory`: the FortiGate, its HA peer (not listed twice), a transceiver (an empty row left out), a FortiSwitch and a FortiAP.
+- `gofmt`, `go build`, `go vet ./...`, `go test -race ./...`, and `node --check` of every script.
+
+### Not verified
+- On a real FortiGate: the field names come from Fortinet's API documentation and the sample answers here. Which of the optional lists a model answers varies; the transceiver table needs FortiOS 7.0 or later.
+
+## [v49] - 2026-12-01 — Inventory for NX-OS, EOS, Junos and AOS-CX
+
+### Added
+- **The Inventory tab is filled for the other API platforms too**, as v48 did for IOS-XE:
+  - **NX-OS** (`show inventory`): chassis, slots and modules, power supplies, fans and transceivers, with part number, serial number and version.
+  - **EOS** (`show inventory`): the system, power supplies, fan trays, cards and transceivers. Empty slots are left out.
+  - **Junos** (`get-chassis-inventory`): the chassis, its modules (routing engines, FPCs, power supplies, fans) and their sub-modules (PICs, transceivers), each under its parent.
+  - **AOS-CX**: the subsystems (the chassis and any line cards or management modules) with their product information, and each one's power supplies and fans.
+- They are searched from the global search box, and a replaced module or changed serial number is noticed.
+
+### Not added
+- FortiOS, BIG-IP, PAN-OS and ACI: they have no hardware inventory of this kind to read (their serial number and model are already in the facts).
+
+### Verified
+- `TestAPIInventory`: each of the four, from sample answers: the chassis with its model and serial number, modules, power supplies, fans and transceivers; EOS's empty slot left out; Junos sub-modules under their parent.
+- `gofmt`, `go build`, `go vet ./...`, `go test -race ./...`, and `node --check` of every script.
+
+### Not verified
+- On real devices: the field names are from the vendors' documentation and the sample answers here. A release that names them differently shows fewer fields, or an empty list.
+
+## [v48] - 2026-12-01 — Inventory for IOS-XE
+
+### Fixed
+- **A Cisco IOS-XE switch (platform iosxe, RESTCONF) showed "Nothing reported" on its Inventory tab.** Only the SNMP driver (ios) read an inventory. The IOS-XE driver now reads the hardware inventory (`Cisco-IOS-XE-device-hardware-oper`, device-inventory):
+  - chassis, each stack member, modules, power supplies, fans and transceivers;
+  - with the part number (as Model), serial number, hardware version and description.
+- They are also searched from the global search box, and a replaced module or changed serial number is noticed as for SNMP devices.
+
+### Verified
+- `TestIOSXEInventory`: a chassis, a power supply and a transceiver are read with their classes, part and serial numbers.
+- `gofmt`, `go build`, `go vet ./...`, `go test -race ./...`, and `node --check` of every script.
+
+### Not verified
+- On the switch itself (a C9300L): the model must answer on its RESTCONF; an old release without it shows an empty inventory.
+
+## [v47] - 2026-12-01 — The search box just says Search
+
+### Changed
+- The search box at the top left now reads "Search" (it read "Search everything: address, route, AS, name, serial…"). Help ▸ Dashboard still says what it finds.
+
+### Verified
+- `gofmt`, `go build`, `go vet ./...`, `go test -race ./...`, and `node --check` of every script.
+
+## [v46] - 2026-12-01 — Search everything, from every page
+
+### Added
+- **A search box at the top left of every page.** Press / or Ctrl+K (⌘K) to get to it. Results show under it as you type, the best first, each with what it is and where it was found.
+  - Click a result, or pick it with ↓ ↑ and press Enter, to go there:
+    - the device on the right tab (Interfaces, Neighbors, Routing, Inventory, SLA or Events);
+    - the gateway on Topology;
+    - the Configure page a setting is on;
+    - Monitor ▸ Cluster for a node.
+  - The row or field it came from is scrolled to and lit for a moment.
+  - The box and its results stay put while the top bar redraws.
+- **What it searches**: everything the cluster knows, from every node (`GET /api/search?q=`).
+  - Each node searches the devices it polls or keeps a copy of; the node asked merges the answers.
+  - **Devices**: name, host name, vendor, model, serial, software, and the inventory as configured (platform, address, tags), polled yet or not.
+  - **Interfaces**: name, description, MAC address and addresses. An address also finds the interface whose subnet holds it.
+  - **Routes**: prefix, next hop, interface, protocol and VRF.
+    - An address finds every route that covers it, the most specific first, with the default route last.
+    - A prefix finds the routes inside it.
+  - **Routing neighbors** (BGP, OSPF, OSPFv3, BFD): address, router ID, local address, AS numbers, state, interface and VRF. AS65001, "asn 65001" or a bare 65001 finds the BGP sessions with that AS.
+  - **The routing protocols as the device answered them**: every value, such as a BGP neighbor's description.
+  - **LLDP and CDP neighbors**, **inventory** (components, models, serial numbers), **SLA probes**, and the **last 7 days of events**.
+  - **The gateways** (name, addresses, FQDNs, anycast addresses, neighbors), **the nodes** (host names, addresses) and **every value of indir's own configuration**, with the page it is on.
+- **How it matches**:
+  - Several words must all be found in the same thing.
+  - An exact match ranks above a match at the start, which ranks above a match anywhere.
+  - At most 25 hits of one kind from one device (a full routing table answers an address with many routes; the most specific are kept) and 200 in all. "Show all" lists more than the first 60.
+- **Secrets are never searched or shown**: passwords, tokens, keys, communities, the MCP keys' values, LLDP/SSO secrets, and secret values inside the routing protocols.
+- Help ▸ Dashboard says how to use it.
+
+### Verified
+- `TestSearchSnapshot`:
+  - An address finds the interface on its subnet first, then the routes that cover it, most specific first.
+  - A prefix, AS numbers written three ways, an LLDP neighbor, a serial, a probe.
+  - Two words together, and a word found nowhere.
+  - A value inside the routing protocols is found; a password inside them is not.
+- `TestSearchEventsAndCaps`: events, and the cap on a full routing table keeping the most specific route.
+- `TestSearchConfig`:
+  - A device as configured, and a gateway by its address (opens Topology on it).
+  - A login's user name (Configure ▸ Devices), an LDAP server (Web GUI) and an MCP key's name (MCP).
+  - None of five secrets is found or shown.
+- `TestSearchEndpoint`: refused when not signed in, nothing for one letter, a setting found with its page.
+- In headless Chrome, with sample answers:
+  - / goes to the box. Typing lists the results with their kinds and places.
+  - The box and its open list survive a redraw of the top bar.
+  - ↓ then Enter opened core1 on its Routing tab with the route's row lit. No script errors.
+- `gofmt`, `go build`, `go vet ./...`, `go test -race ./...`, and `node --check` of every script.
+
+### Not verified
+- On the cluster itself, with real devices and a large routing table.
+
+### Not searched
+- Devices' running configurations: indir does not read or keep them. It searches what the devices answer: interfaces, routes, neighbors, the routing protocols and the inventory.
+
+## [v45] - 2026-12-01 — Every table sorts by any column
+
+### Added
+- **Click any column header to sort the table by it.** Click again to reverse the order, and a third time to return to the table's own order. An arrow shows which way it is sorted; Enter or Space works on a focused header.
+  - This is one script (app/sorttable.js) that picks up every table with a header row as it appears. Pages need nothing of their own, and a table added later sorts too.
+  - Cells sort as values:
+    - Times ("19 s ago" before "3 min ago").
+    - Dates.
+    - Rates and sizes (900 Mbps before 1.2 Gbps) and percentages.
+    - Addresses (10.0.0.9 before 10.0.0.10, IPv4 before IPv6).
+    - Names with numbers as numbers (sw2 before sw10).
+    - Empty cells ("–") stay last whichever way.
+  - The order is kept when the page refreshes the table on its timer. Clicking a sorted row still opens that row's device.
+  - A row opened under another, such as an interface's charts, moves with its row. The groups of the alert rules stay as they are, and rows are sorted within each group.
+  - The editors of Configure (tables of input fields) are left alone: the order of their rows is the data.
+- Help ▸ Devices says so.
+
+### Verified
+- In headless Chrome, with sample answers:
+  - The Devices table by name (both ways), by Last poll and by Address.
+  - The order kept across a redraw that adds a device, with its arrow still on.
+  - A third click goes back to the page's order. The first row of a sorted table opens that device.
+  - An interface's chart row moves with its interface. Alert-rule groups are sorted within themselves.
+  - An editor table is not made sortable. No script errors.
+- The value rules: names, "ago" times, percentages, bit rates, IPv4 and IPv6 addresses, dates, and empty cells last in both directions.
+- `gofmt`, `go build`, `go vet ./...`, `go test -race ./...`, and `node --check` of every script.
+
+## [v44] - 2026-12-01 — Checks shows only what the poller uses; the Devices table names its gateways
+
+### Changed
+- **Devices ▸ Table, Gateways column:** each gateway is shown by its name ("cush"), or by its address when it has none. Before, it showed "gateway 161" unless Configure had been opened first.
+  - The page now loads the gateway list itself when it doesn't have one yet.
+- **Devices ▸ Table:** the CPU and Memory columns are gone. The cards still show both as bars, and the device's own page still has both, with charts.
+- **Active checks, Active facts and Idle checks are gone from Configure ▸ Devices ▸ Checks.**
+  - They came from netdir's device health check, which indir does not run. Nothing read them, so changing them did nothing.
+  - A configuration that has them still loads and keeps them, so nothing breaks on upgrade or on restoring a backup.
+- **Idle facts is now "Inventory check"**: how often the facts, the inventory and the routing table are read (6 h by default). A device is still read again at once when it answers after not answering.
+- The help says the same.
+
+### Verified
+- In headless Chrome, with sample answers: the table's columns are Status, Name, Platform, Address, Gateways, Polled by, Last poll and Detail. Gateways read "cush", and "cush, 10.9.9.9" for a device on a gateway that has no name. No script errors.
+- `gofmt`, `go build`, `go vet ./...`, `go test -race ./...`, and `node --check` of every script.
+
+## [v43] - 2026-12-01 — FlowDirector and LogDirector devices are green; Add device names itself from the address
+
+### Fixed
+- **A FlowDirector or LogDirector device was amber**, with "1 of 3 reads failed: interfaces: not supported on this platform".
+  - A collector has no interfaces. The poller marked a missing read as unsupported for neighbors, resources, SLA and routing, but not for interfaces, so it counted as a failed read. (v40 said this already worked: it did not.)
+  - Interfaces now go the same way: the read is marked unsupported, it isn't asked again, and the device is green when its other reads answer.
+  - `TestCollectorWithoutInterfacesIsGreen` checks this. Without the fix it fails with the very message seen on the cluster.
+- **Add device with no name gave a puzzling message**, "A name is up to 64 letters, digits…", at the bottom of the form, while the Name field showed only its grey example (core-sw1).
+  - When the Name field is empty, it is filled from the host name as you leave the Address field: flowdir.cush.local gives "flowdir". A name you typed is never changed.
+  - If the address is an IP address, there is nothing to take the name from. The form then says "Give the device a name (the Name field, at the top)."
+  - A name that can't be used is quoted in the message, which also says what a name may hold.
+- The Options placeholder shows the SNMP example only for SNMP. Other platforms say "key=value, if the platform needs one".
+
+### Verified
+- In headless Chrome, with sample answers:
+  - FlowDirector picked and flowdir.cush.local typed: Name became "flowdir".
+  - Name emptied and 10.0.0.9 typed: Add device shows the new message.
+  - No script errors.
+- The name rule: host name to first label, IPv4 and IPv6 give none, leading characters that can't be used are dropped.
+- `node --check` of every script, and the full Go checks.
+
+## [v42] - 2026-12-01 — The Devices menu always opens the list of all devices
+
+### Changed
+- **Clicking Devices in the side menu always opens the list of all devices.** Before, it reopened the device last looked at.
+  - The Dashboard's tiles already went to the list.
+  - The list is drawn straight away: the device no longer shows for a moment first.
+  - Opening a device from anywhere else (a search, an alert, the topology) still opens that device.
+
+### Verified
+- In headless Chrome, with sample answers: open switch1 (the device page shows), then click Devices in the side menu. The list of all devices shows, with no script errors.
+- `node --check` of every script, and the full Go checks.
+
+## [v41] - 2026-12-01 — The login hints follow the platform
+
+### Changed
+- **Add device ▸ ＋ new login:** the hints under User name, Password and Token now say what each field is for the platform picked, and change when the platform changes. The full text is also in each hint's tooltip.
+  - The old hints were the same for every platform, and the Token hint was cut off at "SNMP community/privacy …".
+  - SNMP: "SNMPv3: the user. v2c: leave empty.", "SNMPv3: the authentication password.", "v2c: the community. v3: privacy key."
+  - FlowDirector and LogDirector: user name and password not used; Token is "An MCP key made on that cluster."
+  - Meraki: Token is "The Meraki dashboard API key."
+  - Linux and Windows (SSH): the SSH user, its password, or an SSH private key in Token.
+  - The other API platforms: the API user and its password, or an API token instead.
+
+### Verified
+- Every hint is at most 36 characters, the length of the one that already showed in full. `node --check` of every script, and the full Go checks.
+
+### Not verified
+- Not opened in a browser.
+
+## [v40] - 2026-12-01 — FlowDirector and LogDirector can be added as devices
+
+### Fixed
+- **flowdir and logdir could not be picked when adding a device**, so the Flows and Logs tabs added in v36 had nothing to read from.
+  - The back end accepted both platforms. The Platform list of the Add device form, and of Configure ▸ Devices, did not have them.
+  - They are now listed as **FlowDirector (flows)** and **LogDirector (logs)**.
+  - Give a gateway address of the cluster (port 443) and a login whose **Token** is an MCP key made there.
+  - The collector is polled for its state like any device: facts and resources. It has no interfaces or neighbors, and those reads are marked unsupported rather than failed.
+- Help ▸ Configure ▸ Devices ▸ Platform says how to add them and which key to use.
+
+### Verified
+- The platform list, as the form builds it, now includes both, in alphabetical order.
+- `gofmt`, `go build`, `go vet ./...`, `go test -race ./...`, and `node --check` of every script.
+
+### Not verified
+- Not opened in a browser, and not against a live flowdir or logdir.
+
+## [v39] - 2026-12-01 — The cluster no longer splits when the primary's host is renamed
+
+### Fixed
+- **The cluster split after the hosts were renamed (mondir1 → indir1, mondir2 → indir2).**
+  - The primary moved its own address to the new name. The replica learned the new name as a peer, but went on following "mondir1:11162", which named no member any more.
+  - Both nodes then logged "reports primary … promote exactly one node to resolve" every 5 seconds. The replica's settings sync failed with "the primary mondir1:11162 is not a known peer".
+  - Now, when a member comes back under a new name with the same node ID and it was the primary, it stays the primary under the new name.
+  - A replica that is already stuck repairs itself on the next sync (within seconds of the update), with no promotion needed. This happens only when the address it follows names no member, and a member at the same epoch says it is itself the primary. A real split between two members is still left to the operator.
+
+### Verified
+- `TestRenamedPrimaryIsFollowed` covers:
+  - The rename carries the primary along.
+  - A stuck replica follows the member that claims to be primary.
+  - A claim is not followed if it comes from another epoch or from a node that is not a member.
+  - A real conflict between two members is not touched.
+- `gofmt`, `go build`, `go vet ./...`, `go test -race ./...`, and `node --check` of every script.
+
+### Not verified
+- On the renamed cluster itself. The test reproduces its state as the troubleshooting bundle shows it: epoch 43, indir2 following mondir1:11162, and indir1 known by its node ID.
+
+## [v38] - 2026-12-01 — Edit menu order: Gateway, MCP, Arrange
+
+### Changed
+- Right-click the gateway circle ▸ **Edit**: the submenu now reads **Gateway, MCP, Arrange**, the same order as netdir. Arrange used to come before MCP.
+
+### Verified
+- `gofmt`, `go build`, `go vet ./...`, `go test -race ./...`, and `node --check` of every script.
+
+### Not verified
+- The menu was not opened in a browser. Only the order of the menu entries changed.
+
+## [v37] - 2026-12-01 — Renamed to InsightDirector (indir)
+
+### Changed
+- **The name**: Monitoring Director (`mondir`) is now **InsightDirector** (`indir`): the binary (`/usr/local/sbin/indir`), the
+  Go module, the state and config (`/var/lib/indir/indir.conf`, `indir-web.crt`/`.key`), the socket (`/run/indir/indir.sock`),
+  the service (`indir.service`), the PAM service and file (`/etc/pam.d/indir`), the login groups (`indir`, `indir-ro`,
+  `indir-users`), the environment variables (`INDIR_*`), the metrics (`indir_*`, and the Grafana dashboard and Prometheus
+  alerts in contrib/), the virtual-MAC links (`indirN.M`), the uninstaller (`indir-uninstall`), the GitHub repository the
+  updater and get.sh read (`micush/indir`), the GUI's title and the MCP server's name.  The entries below keep the name they
+  were released under.
+- **Kept, so a cluster can move a node at a time**: the cluster's wire names still say mondir (the join code `mondir-join-v1:`,
+  the signed headers `X-Mondir-*`, the signature's context, the nodes' certificate name `mondir-node`, the backup account
+  `mondirbackup`), and so do the FRR route-maps and prefix-lists (`MONDIR-IN`, `MONDIR-OUT`, `MONDIR-OSPF-*`,
+  `MONDIR-ANYCAST-*`) and the statistics file's format key.  An indir node and a mondir v36 node form one cluster.
+- **Upgrading from mondir**: the in-app update of a mondir node cannot cross the rename (it looks for a build called mondir);
+  run install.sh (or get.sh) on each node, one at a time.  It carries the mondir install over, once, when
+  `/var/lib/mondir/mondir.conf` exists and there is no indir config yet: it stops and disables `mondir.service` (and a mondir
+  started by hand), copies `/var/lib/mondir` into `/var/lib/indir` (never over a file that is there) with `mondir*` files
+  renamed `indir*`; in the copied config it renames mondir to indir in the login groups and PAM service and nowhere else; it
+  adds the members of `mondir`, `mondir-ro` and `mondir-users` to the indir groups; it deletes mondir's virtual-MAC links,
+  renames `frr.conf.pre-mondir` to `frr.conf.pre-indir` (so indir-uninstall puts it back) and removes mondir's lldpd file
+  (indir writes its own while LLDP is on).  The old directory, binary and unit stay as a backup: `mondir-uninstall --purge`
+  removes them and leaves indir alone.  An nmsdir install is still carried over the same way.
+- An frr.conf written by mondir is known as the daemon's own: it is not saved as the copy from before indir.
+
+### Added
+- A backup made by mondir restores: its magic and product are taken, its files are renamed and its configuration's login
+  groups and PAM service say indir, as install.sh does.
+- The README's **Upgrading from mondir**.
+
+### Verified
+- gofmt, `go vet ./...`, `go test -race ./...` and `node --check` on every script, on the renamed tree.  A new test restores a
+  mondir backup (files renamed, the config's groups and PAM service renamed and nothing else, a wrong magic still refused).
+- install.sh on this machine (no systemd) over a made-up mondir install (a config, certificate and key, history, the three
+  login groups with a member each, frr.conf.pre-mondir, mondir's lldpd file): the state copied and renamed, the config's groups
+  and PAM service renamed and nothing else, the members added to indir, indir-ro and indir-users, the FRR copy renamed, the
+  lldpd file removed, the old directory kept; the renamed daemon started on the carried-over config; then
+  `indir-uninstall --purge`.
+
+### Not verified
+- On a machine with systemd, across a live cluster (an indir node next to mondir v36 nodes), or the deletion of mondir's
+  virtual-MAC links (links cannot be made in this container).
+
+## [v36] - 2026-12-01 — a device's Flows and Logs, from flowdir and logdir
+
+### Added
+- Two tabs on a device, Flows and Logs, filled from the FlowDirector (flowdir) and LogDirector (logdir) clusters of the
+  inventory (Configure ▸ Devices, platform flowdir or logdir, an MCP key as the login's token): nothing new to configure.
+  - Flows: the device is found among flowdir's exporters by its management address and every address of its interfaces; the
+    tab shows its traffic and packets over the range, the top conversations and services, and its interfaces in the flows.
+  - Logs: the device is found among logdir's senders by those addresses, or by its name or host name as the sender gives it
+    (up to the 4 busiest senders are searched); the tab shows messages over time (errors, warnings, the rest), the counts by
+    severity and the busiest programs, and the newest 200 messages, with logdir's search words and a severity to narrow them.
+  - When nothing matches, the tab says what it looked for, and how many exporters or senders the key's privacy level hides.
+  - `GET /api/nms/flows?device=&range=` and `GET /api/nms/logs?device=&range=&q=&severity=&limit=`; the exporter and sender
+    lists are kept for a minute.  The flowdir/logdir driver gains `Read` (a read tool straight, without the tool list first).
+- The Devices CSV has the make, model and serial of each device.
+
+### Verified
+- Unit tests: matching by address and by name, the disabled collector left out, errors of one report kept beside the others,
+  two senders' counts and messages merged, the lists kept, no collector, a hidden address counted.
+- In Chrome with sample answers: both tabs, the search and severity sent, the message when no logdir is in the inventory.
+  The full checks.
+
+### Not verified
+- Against a live flowdir and logdir.
+
+## [v35] - 2026-11-30 — Devices drawn like the Dashboard
+
+### Changed
+- Devices (the list) is drawn like the Dashboard: a ring of the share of devices answering (partly answering counts half;
+  devices that are off are left out) with how many need attention, and a tile per state (Answering, Partly answering, Not
+  answering, No poller); a tile filters the list to its devices, a second click shows them all again.
+- The devices are cards, those that need attention first: each in its state's colour (a device that does not answer pulses),
+  with its platform and address, CPU and memory as bars, the node that polls it and when, and what failed.  Cards | Table
+  switches to the table as it was; the choice is kept in the browser.  Filter, CSV, right-click network tools and opening a
+  device work in both.
+
+### Verified
+- In Chrome, dark and light, with eight devices in every state: the ring, the tiles, the cards; a tile filters to its
+  devices and outlines itself; Table shows the rows; no page errors.  The full checks.
+
+### Not verified
+- With the cluster's own devices.
+
+## [v34] - 2026-11-30 — an interface's chart enlarges only when the pointer rests on it
+
+### Changed
+- Devices ▸ a device ▸ Interfaces ▸ an interface: a small chart opens large only after the pointer has rested on it for 0.7 s;
+  passing over it (or leaving before then) opens nothing.
+
+### Verified
+- In Chrome with the real chart code: a pass over a chart and 0.3 s on one open nothing; 0.9 s on one opens it.  The full checks.
+
+## [v33] - 2026-11-30 — interface addresses on every platform, shown and their changes recorded; Devices under the Dashboard
+
+### Added
+- Devices ▸ a device ▸ Interfaces has an Addresses column (IPv4 and IPv6, one a line, IPv6 link-local dimmed), and its CSV
+  an Addresses column.  The addresses were kept with each poll already; nothing showed them.
+- A change of an interface's addresses is an event (Devices ▸ Events, the device's Events tab): "Interface Vlan5 addresses
+  10.0.5.1/24 → 10.0.5.2/24", or "→ none".  IPv6 addresses that a driver starts reading on a device that had none (this
+  version, on IOS-XE, FortiOS, NX-OS and SNMP devices) are not reported as a change; once a device has IPv6, they are.
+- Addresses the drivers left out:
+  - IOS-XE: the IPv6 addresses (`ipv6-addrs` of the interfaces model; without their prefix length, as the switch gives them).
+  - SNMP (the `ios` platform, every device polled over SNMP): IP-MIB's ipAddressTable, so IPv6 addresses with their prefix
+    length, and an IPv4 address the old ipAddrTable leaves out; broadcast addresses left out.
+  - FortiOS: the secondary IPv4 addresses and the IPv6 ones (`ipv6.ip6-address`, `ip6-extra-addr`) from the interface's
+    configuration (the same read as before), and the configured address when the monitor gives none.
+  - NX-OS: the IPv6 addresses, from "show ipv6 interface vrf all" (one more command a poll; nothing changes on a switch that
+    does not answer it).
+  - BIG-IP: the self IPs, as ports of their own ("self NAME", no traffic counters), as the interface list already had them.
+  - Meraki switches: the routed (layer 3) interfaces, as ports of their own ("Vlan10 users", no traffic counters).
+  - Already complete: EOS, AOS-CX, Junos, PAN-OS, Linux, Windows, Observium and the rest.
+
+### Changed
+- Devices (was Monitor ▸ Devices) is an entry of its own right under the Dashboard, like it; Monitor no longer lists it.  Its
+  address (#devices) is unchanged.
+
+### Verified
+- TestFortiOSMoreAddresses (fw1's own configuration shapes), TestSNMPIPAddressTable, TestMerakiRoutedPorts,
+  TestNXOSIPv6Addresses, TestIOSXEInterfaceIPv6 (the shape switch1 answers), TestInterfaceAddressChangesAreEvents.  The
+  Interfaces table with addresses in Chrome: fits at 1460 px and wider.  The sidebar in Chrome: Dashboard, Devices, Topology,
+  …; Monitor without Devices.  The full checks.
+
+### Not verified
+- On the devices: NX-OS's command, BIG-IP and Meraki have no device here.
+
+## [v32] - 2026-11-30 — memory and storage use over time, above the power supplies and fans
+
+### Added
+- Each poll keeps every memory's and every file system's use (%) with the device's other samples (`memp`, `disk`), and
+  `/api/nms/series?kind=memory|storage` serves them.  Earlier samples have none: the charts fill from this version on.
+
+### Changed
+- Monitor ▸ Devices ▸ a device ▸ Health: Memory and Storage come before Power, fans and sensors, each beside a chart of its
+  use over time, one line per memory or file system (click a name in the legend to see it alone).
+
+### Fixed
+- Health: a file system the device gave no name or size for showed as an empty row ("", 0.0 %, –); it is left out.  The tab
+  ended with a stray "null" when nothing was missing from the device's answer.  Storage sizes of a GiB or more are in GiB.
+
+### Verified
+- TestMemoryAndStorageAreKeptOverTime (kept per poll, pools included; a nameless file system with no size left out; a memory
+  missing from a poll is a gap).  The memory chart beside its table in Chrome, as tall as each other, the legend picking one
+  line and back.  The full checks.
+
+### Not verified
+- On switch1.
+
+## [v31] - 2026-11-30 — an interface's charts small, just under it, and large while pointed at
+
+### Changed
+- Monitor ▸ Devices ▸ a device ▸ Interfaces: clicking an interface opens its charts (Traffic, Link use, Errors, Discards) in
+  a row of their own just under it, small and side by side on one line; clicking it again closes them.  Pointing at a chart
+  shows it large over the page, centred on the small one and kept inside the window, with its tooltip and download, until the
+  pointer leaves it (or Escape, or scrolling).  The small charts leave out the legend and download (both on the large one).
+
+### Verified
+- In Chrome with the real chart code: four charts on one line under the row at 1700 px; pointing at one opens the large chart
+  under the pointer with its tooltip; leaving it closes it; no page errors.  node --check; the full checks.
+
+### Not verified
+- Against switch1's data.
+
+## [v30] - 2026-11-30 — dashboard cards swapped
+
+### Changed
+- Dashboard: Busiest interfaces is left of Events, and CPU and memory left of the device map (each card keeps its width).
+
+### Verified
+- node --check; the full checks.
+
+### Not verified
+- In the browser.
+
+## [v29] - 2026-11-30 — separate errors and discards charts, an Interfaces table that fits, and no red for a part that is fine
+
+### Changed
+- Monitor ▸ Devices ▸ a device ▸ Interfaces ▸ an interface: "Errors and discards" is two charts, Errors and Discards, each
+  with In and Out (the old chart added in and out together).  With Traffic and Link use the four make two rows.
+- The Interfaces table fits without scrolling sideways: a device's pages may use up to 1500 px of the window (other pages keep
+  1150 px), the columns sit closer, and the description takes the room the other columns leave, cut with an ellipsis (the
+  whole of it in the cell's tooltip).  A window too narrow for the other nine columns still scrolls.
+- Health ▸ Power, fans and sensors: readings in short units (°C, W, rpm, V, A); a fan or power supply that is fine or absent
+  and reads 0 shows "–" (IOS-XE gives 0 rpm and 0 W where it does not measure them).
+
+### Fixed
+- A part's state pill was red unless it was spelled exactly "ok", "normal", "running", "up", "completed" or "not present":
+  IOS-XE's "Norm" was red, and "NotExist" too.  The pill now reads states as the alert rules do (v26), whatever the case,
+  spaces or hyphens: fine (Norm, Normal, OK, Good, Up, Running…) green; an empty slot (NotExist, Not present, Absent, Not
+  installed, Empty) grey; Warning, Minor, Degraded amber; anything else red.  The device's raw tables read "Norm" and "Good"
+  as fine too.
+
+### Verified
+- The Interfaces table rendered in Chrome at 1280, 1460 and 1800 px: no sideways scroll at any; node --check; the full checks.
+
+### Not verified
+- The Health table and the charts in the browser against switch1.
+
+## [v28] - 2026-11-30 — LDAP says why Active Directory refused a sign-in
+
+### Changed
+- When Active Directory refuses a bind, the test on Configure ▸ Logins ▸ LDAP and the sign-in log say why in words, beside
+  AD's own message: "data 532" is "the password has expired: change it, then sign in"; also no such account (525), wrong
+  user name or password (52e), not at this time of day (530), not from this computer (531), disabled (533), in too many
+  groups (568), account expired (701), must change the password first (773), locked out (775).  This covers the person's
+  own bind, the password check after the bind account's search, and the bind account itself.
+
+### Verified
+- TestADBindReason; the full checks.
+
+### Not verified
+- Against ad.cush.local.
+
+## [v27] - 2026-11-30 — every page works on whichever node is picked
+
+### Fixed
+- With another node picked in the top bar, Monitor ▸ Devices (and the device pages, events, dashboard and inventory), syslog,
+  queue statistics, the Prometheus and Grafana files, help, the LDAP test and a node's troubleshooting part answered "this part
+  of the GUI always acts on the node you are logged in to" and the page stayed on "Loading…".  The relay between nodes took
+  an allow-list of API areas, and these were never on it.  It now relays everything except what belongs to the node the
+  browser talks to (sign-in, sign-out, the session, single sign-on, the relay itself) and the cluster-wide pages that already
+  ask every node from wherever they are opened (cluster capture, Node ▸ Cluster and gateways, the troubleshooting bundle).
+  A page added later relays without being listed.
+
+### Verified
+- TestEveryPageRelays (the monitoring pages and the rest relay; sign-in, session, SSO, the relay and the cluster-wide pages
+  do not); the earlier relay tests; the full checks.
+
+### Not verified
+- On the cluster: switch1's page with indir2 picked.
+
+## [v26] - 2026-11-30 — IOS-XE fans and power supplies that are fine no longer raise "Power supply, fan or sensor failed"
+
+### Fixed
+- IOS-XE gives a part that is fine as "Norm" and an empty power-supply slot as "NotExist"; both were read as failed, so every
+  fan, temperature sensor and power supply of an IOS-XE switch raised a critical alert.  A part's state is now compared
+  without case, spaces, hyphens or underscores, and the fine-or-empty states include "Norm", "Good", "NotExist", "Absent",
+  "Not installed" and "Empty" beside "ok", "normal" and "not present".  The open alerts resolve on the next poll.  The
+  dashboard's count of failed parts uses the same reading.
+
+### Verified
+- TestPartStates (fine: Norm, Normal, OK, NotExist, Not Present, Good, Absent; failed: Fail, Faulty, Critical, Warning,
+  Shutdown, Bad, NotFunctioning); the full checks.
+
+### Not verified
+- On switch1: that the eight alerts resolve.
+
+## [v25] - 2026-11-30 — indir's own tab icon
+
+### Changed
+- The browser tab icon is indir's: a white M on the console's blue (#2457d6), in place of the old orange F.
+
+### Verified
+- The icon rendered at 128 px; the full checks.
+
+### Not verified
+- In each browser; a browser may show the old icon from its cache until the page is reloaded.
+
+## [v24] - 2026-11-30 — the console on the VIPs and anycast addresses, on 443, and a sign-in that holds on every node
+
+### Added
+- The gateways' addresses (each VIP and anycast address, port 443 by default: `settings.mcp_port`) serve the GUI as well as
+  `/mcp`, so the console is at `https://VIP/` on whichever node answers the address.  Configure ▸ Web GUI ▸ "Also on the
+  gateways' addresses" (`web.gateway_gui`, shared, on by default) turns it off.  The GUI keeps port 11161 on the nodes' own
+  addresses.  (The GUI's own listen port is not moved to 443: a listener on every address at 443 would take that port from
+  the per-address MCP listeners.)
+- A sign-in holds on every node.  Signing in, signing out, and using a session (at most once a minute) are sent to the other
+  nodes over the cluster's signed channel; a node handed a cookie it does not know asks the others once (and does not ask
+  again about an unknown cookie for 30 s).  Only the session's key (the hash of the cookie) travels.  The node that takes a
+  session over checks the account (group, directory) with its first request.  Signing out on one node signs out on all.
+- With no certificate installed, the primary hands its self-signed certificate to the other nodes as it does an installed one,
+  so every node answers with the same certificate and a browser that accepted it keeps working when an address moves.  A node
+  whose own self-signed certificate a browser had accepted asks once more after the update.
+
+### Verified
+- TestSessionHoldsOnEveryNode (signed in on one, in on the other with the same CSRF token; signed out there, out on the
+  first), TestSessionIsAskedForOnAMiss (a node that missed the sign-in asks once; an unknown cookie is asked about once),
+  TestGatewayAddressServesTheGUI (console and API on a gateway address; with gateway_gui off only /mcp), TestGatewayGUIIsShared.
+
+### Not verified
+- On the cluster: a browser kept on a VIP while the answering node changes.
+
+## [v23] - 2026-11-30 — no "indir" placeholder in a login's user name
+
+### Changed
+- Configure ▸ Devices ▸ Logins, and a new login on the topology: an empty User name is shown empty, not with a grey "indir"
+  that read as a value.
+
+### Verified
+- node --check; the web tests.
+
+## [v22] - 2026-11-30 — the dashboard counts open alerts only
+
+### Fixed
+- Dashboard ▸ Open alerts counted every alert the node returned, the closed ones too, so it showed "9 · 9 critical" while
+  Monitor ▸ Alerts said nothing was open.  It now counts the alerts that are not closed, and its "critical" the open critical
+  ones that are neither acknowledged nor silenced, as the Alerts page and the sidebar mark do.
+
+### Verified
+- node --check; the web tests.
+
+### Not verified
+- In a browser.
+
+## [v21] - 2026-11-30 — no more neighbors coming and going on a switch whose CDP table swaps
+
+### Fixed
+- IOS-XE (and IOS over SNMP): every few minutes switch1 logged "New CDP neighbor FortiAP-U421EV (eth1) on …/13" with "… on
+  …/17 is gone", though nothing moved.  The switch's LLDP table lists all of its identically named access points steadily, but
+  its CDP table holds only some of them and swaps which.  A CDP entry on a port LLDP already covers was meant to be left out,
+  but LLDP names the port Gi1/0/13 and CDP GigabitEthernet1/0/13, so they never matched and the swapping CDP entries came
+  through.  Ports are now compared in one spelling (device.CanonPort), so a CDP entry on a port LLDP has a neighbor on is left
+  out; what it added (the address, the platform) goes onto the LLDP entry of the same name.  IOS over SNMP did not leave them
+  out at all; it now does the same.
+- The change check compares neighbors' ports in that spelling too.
+
+### Verified
+- TestIOSXECDPOnLLDPPortsIsDropped with switch1's own LLDP and CDP answers (4 LLDP neighbors; the CDP one on a port with no
+  LLDP neighbor stays), TestCanonPort, TestIOSOverSNMPv2c (one entry with CDP's address).
+
+### Not verified
+- On the cluster.  The first poll after the update logs the CDP entries that are now left out as gone, once.
+
+## [v20] - 2026-11-30 — the device's Interfaces table comes before the interface charts
+
+### Changed
+- Monitor ▸ Devices ▸ a device ▸ Interfaces: the Interfaces table is at the top; the chosen interface's heading and its Traffic
+  and Errors and discards charts are under it (and the hint to pick an interface, before one is picked).
+
+### Verified
+- node --check; the web tests.
+
+### Not verified
+- Looked at in a browser.
+
+## [v19] - 2026-11-30 — Edit ▸ Arrange puts a gateway's devices in alphabetical order
+
+### Added
+- Topology: right-click a gateway ▸ Edit ▸ Arrange sorts its devices by name (case aside, numbers as numbers: sw2 before
+  sw10) and saves the order, so they are drawn in that order.  It is greyed out, with the reason, when the gateway has fewer
+  than two devices or they are already in order.  Help describes it.
+
+### Verified
+- The order on fw1, grav1, Grav2, pve10, pve11, sw2, sw10, switch1; node --check; the web tests.
+
+### Not verified
+- Clicked in a browser.
+
+## [v18] - 2026-11-30 — the nodes share the devices about evenly
+
+### Changed
+- The nodes of a site split its devices by count, with a slow device weighing a little more (1, plus up to 1 for a poll of up
+  to 60 s, in quarter steps), instead of by the seconds each poll takes.  One slow device (switch1, many seconds a poll) weighed
+  as much as five quick ones, so one node polled it alone and the other polled everything else.  Since v15 a node polls 64
+  devices at once and a slow poll mostly waits on the device, so the count is what loads a node.  The share a node may go over
+  its fair part is 25%, without the extra device it was allowed before, so six devices on two nodes go three and three.
+- Help: the gateway text says how the polling is split.
+
+### Verified
+- TestSlowDeviceDoesNotEmptyANode (switch1 at 20 s and five quick devices: 3 and 3), TestWeightIsSteady; the poller tests.
+
+### Not verified
+- On the cluster: the split after the costs are next fetched (every 2 minutes).
+
+## [v17] - 2026-11-30 — the health charts say when a node's part is missing
+
+### Changed
+- Monitor ▸ Devices ▸ Health: the CPU, memory and temperature charts already join what every node polled of the device; when a
+  node does not answer the query, the stretch it polled was left out without a word.  The charts now say which node did not
+  answer and that its stretches are missing.
+
+### Verified
+- node --check; the series endpoint's node_errors were already returned.
+
+### Not verified
+- In a browser with a node down.
+
+## [v16] - 2026-11-30 — the dashboard's throughput keeps its history when devices move between nodes
+
+### Fixed
+- Dashboard ▸ Throughput showed, for each device, only the history of the node that polls it now.  A device that moved to
+  the other node (a restart, an update, the polls rebalanced) lost its chart from before the move, so the chart could start
+  hours later than the data the nodes keep.  The chart now joins every node's history of the device; where two nodes kept the
+  same stretch (the copy), it is counted once.  What is kept on disk did not change: the samples, snapshots and events are
+  under /var/lib/indir/nms on each node and are kept for the "Keep days" setting (30 days by default), through restarts and
+  reboots.
+
+### Verified
+- TestDashKeepsHistoryAcrossNodes.
+
+### Not verified
+- On the cluster: that the 6-hour chart fills back to before 21:30.
+
+## [v15] - 2026-11-30 — polls keep up, and a late one says so
+
+### Fixed
+- Charts broke into dashes (a sample every few minutes instead of every minute) when a node had more devices than its 16 poll
+  slots kept up with: a slow or unanswering device holds a slot for up to its poll's time limit, the others waited, and the
+  round that starts polls waited with them (so the assignment of devices and the copies to the other node waited too).  A node
+  now polls up to 64 devices at once, and a round that finds no free slot leaves the rest for the next round (2 s) instead of
+  waiting.
+
+### Added
+- A poll that starts 10 s or more after it was due keeps how late it was (`late_s` in the snapshot); the device page shows it
+  beside Last poll ("started 3m late (its node had no free poll slot)").
+
+### Verified
+- TestLatePollSaysSo, TestRoundDoesNotWaitForASlot.
+
+### Not verified
+- That this is what thinned switch1's charts on the cluster: the device page's Last poll line now says whether its polls start late.
+
+## [v14] - 2026-11-30 — the devices table fits its columns; a new device starts gray
+
+### Fixed
+- Configure ▸ Devices: the column widths were set for an older order of columns, so Platform, Address, Certificate, Options and
+  Poll every were cut short ("Cisco IOS-X", "skip ch", "snmp_ve"), the Certificate and Options headers ran into each other, Poll
+  every's header spilled past the table, and the table scrolled sideways.  Each column now has a width for what it holds; Options
+  takes what is left; headers wrap at their spaces; the page widens for this table (up to 1600 px) as it does for the MCP tables,
+  and the table scrolls sideways only below about 78rem.
+- Pills in a table cell (Gateways, Tags) no longer draw a second border inside the cell, and the typing space beside them
+  shrinks, so one pill no longer pushes the row to two lines.
+
+- A device just added showed red ("No poller") until the poller's next assignment gave it a node, then gray, then green.  A
+  device no assignment has looked at yet is now "Not polled yet" (gray) on the device list, the dashboard, the topology and
+  the MCP list; "No poller" is kept for a device an assignment found no node of its site for.  The device list's rows carry
+  `pending` for it.
+
+### Verified
+- TestNewDeviceIsPendingNotOrphan: gray before the first assignment, "No poller" after one that finds no node on its site.
+- Rendered with four devices at a 1266 px wide card: every column whole, no sideways scroll, rows one line high.
+
+### Not verified
+- Every theme and browser zoom.
+
+## [v13] - 2026-12-01 — polls cut off by a restart are not kept; IOS-XE reads only the BGP sessions
+
+### Fixed
+- A poll that was running when the poller stopped (a restart, an update) was kept as "Partly answering" with the read that
+  was cut off ("routing: … context canceled") and raised an event.  It is now dropped; the next poll after the start reads the
+  device afresh.
+- IOS-XE: the routing read took the whole `bgp-state-data`, which holds every BGP path the switch has (`bgp-route-vrfs`) and
+  made a medium poll of a Catalyst take ~27 s.  It now reads `bgp-state-data/neighbors` (the sessions) and
+  `bgp-state-data/address-families` (shown as `bgp_summary`).
+
+### Changed
+- A read that runs out of the poll's time now says "no answer within the poll's time limit (N s)" instead of
+  "context deadline exceeded".
+
+### Verified
+- TestStoppedPollIsNotKept, TestTimedOutReadSaysTheLimit; device tests with the narrowed IOS-XE path.
+
+### Not verified
+- Against switch1 itself: the poll time after the narrower BGP read.
+
+## [v12] - 2026-11-30 — IOS-XE memory is the switch's, and a poll interval per device
+
+### Fixed
+- **IOS-XE memory was IOSd's heap pools, not the switch's memory.** The driver read `Cisco-IOS-XE-memory-oper` only: the IOSd pools Processor, reserve Processor and lsmpi_io. The device's memory figure was the fullest of them, and lsmpi_io is always nearly full by design. So every IOS-XE switch read "memory 100% in use" in the device list, the Dashboard gauges, the charts and the "Device memory nearly full" alert.
+  - Now read: the switch's own memory from `Cisco-IOS-XE-platform-software-oper` control-process `memory-stats` (kB). These are the figures the switch's web page and `show platform software status control-processor` give (a Catalyst: 7933508 kB total, 3792864 kB used, 48%). A stack has one per member ("System memory (switch 2, R0)").
+  - Over SNMP the same figure comes from CISCO-PROCESS-MIB cpmCPUMemoryHCUsed/HCFree (the 32-bit columns as a fallback).
+  - The IOS/IOSd pools are still listed, marked as process pools.
+- **One memory figure everywhere** (`device.MemoryPercent`):
+  - the fullest memory the device reports as its own;
+  - else its Processor pool;
+  - else the fullest pool that is not full by design (lsmpi, reserve).
+  The device list, the Dashboard, the charts and the memory alert all use it.
+
+### Added
+- **A poll interval per device** (`poll_s`, 30–3600 s; empty is the cluster's). It is in:
+  - the Add/Edit device form ("Poll every");
+  - Configure ▸ Devices ("Poll every (s)" column);
+  - the inventory API (`set.poll_s`);
+  - MCP's `nms_device_add`/`nms_device_change` (`poll_s`).
+  The poller polls such a device at its own interval.
+- The device page shows "Polled every", and whether that interval is the device's own or the cluster's.
+- The cluster's Poll interval (Configure ▸ Devices ▸ Checks) says it applies to devices without their own. The Active/Idle checks and Active facts fields there now say they are not used by the poller.
+- **Health tab Memory table:** the device's memory first, then the process pools (greyed, labelled "process pool"). Each row has a usage bar and used / total in MiB or GiB, and the table has a CSV.
+- The Health tab's "Not reported" line is the grouped, folded list the Routing tab has.
+
+### Changed
+- Monitor ▸ Devices list:
+  - "Polled by" is just the node's name: no "(this node)".
+  - The Sessions up column is gone; each device's Routing tab has the sessions.
+
+### Verified
+- gofmt, build, vet, `go test -race` on every package; `node --check` on every GUI script.
+- New tests:
+  - IOS-XE Resources with the figures of the switch's page: 48%, not lsmpi_io's 100%;
+  - SNMP system memory from CISCO-PROCESS-MIB;
+  - the MemoryPercent fallbacks;
+  - the poll_s bounds;
+  - the device's own interval in the poller.
+- In Chrome against a stand-in IOS-XE switch:
+  - the device list reads 48%;
+  - the Memory table shows System memory 3.6 GiB / 7.6 GiB above the greyed pools;
+  - the device page reads "Polled every 300 s (its own; the cluster's is 30 s)";
+  - Configure ▸ Devices has the Poll every (s) column.
+
+### Not verified
+- Not read from a real Catalyst over RESTCONF or SNMP. The model and the MIB columns are Cisco's documented ones.
+
+## [v11] - 2026-11-30 — Routing as tables and charts, neighbors on every routing platform, a clickable health card
+
+### Added
+- **The Routing tab is drawn, not dumped.** The "As the device answered" cards (raw JSON) are gone. Whatever a driver reads of its routing protocols is now shown as:
+  - tables, with state pills (green established/full/up, amber in between, red idle/down), on/off pills, in-cell bars on number columns, sortable columns, and a bar of the row states above each table;
+  - facts grids for plain settings, with each nested list as its own table under them;
+  - the configuration parts (`config_*`) folded away under a Configuration heading;
+  - a CSV button on every table.
+  Parts that answered nothing are named in one line, and the parts that could not be read are folded into one "Not reported (n)" line grouped by reason ("not on this device" for a 404) instead of a paragraph of HTTP errors.
+- **Charts at the top of the Routing tab:** Sessions (a ring per protocol with up/total and a bar of the session states), Routes by protocol, Prefix lengths, and Routes by interface.
+- **Routing neighbors on every platform that reads routing protocols.** The Routing neighbors table (protocol, neighbor, AS or router ID, local address, state, time up, prefixes, interface, VRF) and the Routing session down alert used to cover only IOS (SNMP) and EOS. Now:
+  - FortiOS: BGP (IPv4 and IPv6) and OSPF/OSPFv3 neighbors from the REST monitor.
+  - IOS-XE: BGP, OSPF, OSPFv3 and BFD from the oper models.
+  - NX-OS: BGP (IPv4 and IPv6, per VRF), OSPF, OSPFv3 and BFD.
+  - PAN-OS: BGP peers (with accepted prefixes) and OSPF neighbors.
+  - AOS-CX: BGP and OSPF/OSPFv3 per VRF.
+  - Junos: BGP, OSPF, OSPFv3 and BFD (REST RPCs).
+  - Linux with FRR: BGP, OSPF, OSPFv3 and BFD through vtysh's JSON; a host without FRR says so.
+  - Windows with Routing and Remote Access: its BGP peers; a server without it says so.
+  - BIG-IP: the table explains that session state is only in imish (which needs util/bash, never run by indir); the BGP/OSPF configuration is shown instead.
+  A neighbor that a protocol answers once per address family is one row, its prefixes added up. A test fails if a driver reads routing protocols but lists no neighbors.
+- **The Dashboard's health card is a link** to Monitor ▸ Devices ▸ All devices (click, or Enter/Space). It opens the list even when a single device was open last. The Vendors tile does the same.
+
+### Changed
+- On FortiOS, IOS-XE, NX-OS, PAN-OS, AOS-CX and BIG-IP the poller takes the neighbors from the routing read it already does, so a poll asks the device once rather than twice.
+- The Routing neighbors table has a Local address column.
+- `device.num` also reads Go integers and json.Number (it read only float64 and strings).
+
+### Verified
+- gofmt, build, vet, `go test -race` on every package; `node --check` on every GUI script.
+- New tests: the neighbors of FortiOS (from what FG200E 7.6.3 answered), IOS-XE, NX-OS, PAN-OS, AOS-CX, FRR and Windows; uptime parsing (1w2d, 2d03h, 01:02:03, …); every routing driver lists neighbors; the poller reads routing once and takes the neighbors from it.
+- In Chrome (light and dark) against a stand-in FortiGate: the Routing tab shows no JSON, its charts, the neighbors table (2 established, 1 active, 1 OSPF full), the configuration as tables; the health card opens All devices from the Dashboard after a device page.
+
+### Not verified
+- No real IOS-XE, NX-OS, PAN-OS, AOS-CX, Junos, FRR or Windows RRAS box has been read with the new neighbor code: the field names come from the vendors' documentation and examples. A field named differently leaves that column empty rather than failing the poll.
+
+## [v10] - 2026-11-30 — Ping devices, an IOS-XE that no longer flaps, and the Dashboard without holes
+
+### Added
+- **Ping, a device platform** ("Ping (up or down)", `ping`). It only pings the address and reports up or down: no login, no port, no options, nothing else read. It sends up to three ICMP echo requests (IPv4 or IPv6) per poll, and one reply is enough. It uses a raw socket, and the system's `ping` program when a raw socket is refused. A device that does not answer is down, with the reason as its detail and event ("Not answering: ping: no reply to ping from 10.0.0.9 (3 tries) …").
+  - In the Add/Edit device form, choosing Ping hides port, options, certificate and login.
+  - Configure ▸ Devices, the inventory API and MCP's `nms_device_add` accept a ping device without a login. `credential` is no longer required by the MCP tool; every other platform still needs one.
+  - On the Dashboard's Vendors tile ping devices count as "ping only".
+
+### Fixed
+- **An IOS-XE switch shown down every other minute** ("Not answering: ports: context deadline exceeded", then "Answering again"). The interface read fetched the switch's interfaces-oper tree twice, once directly and once more through Interfaces. That tree is the slowest thing a big Catalyst answers. Twice over, it ran past the fast poll's limit (80% of the interval: 48 s at 60 s). The device was then marked down, so its next poll was a slow one with 90 s, which passed, and the cycle repeated. Two fixes:
+  - the tree is read once;
+  - a device's poll may take twice what its last poll took, up to the 90 s a slow poll gets, so a slow but healthy device is not called down. Polls of one device never overlap, so a longer limit only delays its next one.
+- **FortiOS** read its interface monitor and its interface configuration twice per poll in the same way. Each is read once now.
+- **Linux (SSH): "resources: exit status 1"** on hosts with no thermal zone (most desktops and workstations, e.g. an HP Z400 running Proxmox). The resources script ended on a failed test, so it exited 1 and the load, memory and disks it had read were thrown away. The configuration script had the same weakness when its last file was missing. Both end with success now.
+- A failed read is named once in the detail: "resources: exit status 1", not "resources: resources: …".
+
+### Changed
+- **The lower half of the Dashboard is two rows of two cards, each pair the same height.**
+  - First row: **Events** and **Busiest interfaces**. Second row: the **Device map** and **CPU and memory**.
+  - Before, the cards were laid out one after another, and a short card left empty space beside a tall one.
+  - On narrow windows the cards fall one under the other.
+- **CPU and memory gauges**: the memory figure is under the arcs, not between their ends, where "mem 100%" ran into them.
+
+### Verified
+- gofmt, `go vet ./...`, `go test -race ./...` and `node --check` on every script. New tests:
+  - Ports reads each RESTCONF / FortiOS resource once (fails on v9's drivers);
+  - the poll limit for slow devices;
+  - a ping device up, down (with its detail and events) and up again;
+  - a real echo to loopback, and no reply through a blackhole route;
+  - the ICMP checksum;
+  - a ping device needs no login, but another platform still does;
+  - the Linux resources and configuration scripts run by a real shell on a host with no thermal zone (fails on v9's scripts);
+  - a read named once.
+- In a browser: two ping devices added over the API and one through the Add device form, where Ping left only Name, Platform, Address, Tags and Poll from. The one on loopback was green; the one behind a blackhole route was red, with "ping: no reply…" in the Events card. On the Dashboard, Events was as tall as Busiest interfaces, and the Device map as tall as CPU and memory, in light and dark.
+
+### Not verified
+- A real Catalyst over RESTCONF (the double read is proven by the test, but the timing comes from the description of the fault). A real Proxmox host over SSH. A multi-node cluster.
+- Note: this test machine's network answers every ping itself, even to addresses that do not exist. That is why the no-reply test uses a blackhole route.
+
+## [v9] - 2026-11-30 — The Dashboard without repeats
+
+### Changed
+- **Each figure on the Dashboard appears once.**
+  - The **Devices** tile repeated the health card's count. It is now **Vendors**: how many there are, the devices of each, and a bar split by vendor. A click opens Monitor ▸ Devices.
+  - The **Devices card** (donuts by state and by vendor) is gone: the health card has the states and the Vendors tile has the vendors.
+  - The **Throughput** chart takes the whole width it left, with larger axis labels. The last time label is no longer cut off at the right edge.
+  - The **Throughput now** tile lost its sparkline, a small copy of the chart.
+  - The **device map** tiles lost their CPU bar (the CPU and memory gauges show it) and their traffic figures (the busiest-interfaces list shows them). They show the platform instead. Hovering a tile still shows the CPU, memory and traffic.
+- The help panel and the README describe the new layout.
+
+### Verified
+- gofmt, `go vet ./...`, `go test -race ./...` and `node --check` on every script.
+- In a browser (light and dark) with seven SNMP devices, six answering:
+  - every card drew with no script errors;
+  - the Vendors tile showed 2 with the split bar;
+  - the chart spanned the page with every time label inside it;
+  - the device map showed platforms.
+
+### Not verified
+- A multi-node cluster, and real routers (routing sessions and SLA probes were zero, as in v8).
+
+## [v8] - 2026-11-30 — The Dashboard
+
+### Added
+- **Dashboard**, the start page and the first entry of the menu, where Flows used to be. It shows the whole cluster, whichever node you signed in to:
+  - a **health ring**: devices answering, with partly answering ones counted as half and paused ones left out;
+  - **tiles** for devices, interfaces up, throughput now (with a sparkline), routing sessions, SLA probes and open alerts;
+  - a **6-hour throughput chart**: in above the line and out below it, with a crosshair and a tooltip;
+  - **donuts** of the devices by state and by vendor;
+  - a **device map** with the problem devices first (a red one pulses) and a CPU bar on each;
+  - the **ten busiest interfaces**, with how full the link is;
+  - **CPU and memory gauges** for the busiest devices;
+  - **24 hours of events** by hour, and the newest ones;
+  - the **cluster**: its nodes, its gateways and the MCP calls per hour.
+  - The first drawing animates and later refreshes (every 15 s) do not. A refresh waits while the pointer is on the chart. Animations are off under "reduce motion". Clicking a device, an interface or an event opens the device; clicking a gateway opens it on Topology.
+- **`GET /api/nms/dashboard`**: the figures behind the page, gathered from every node with a new cluster query (`dash`) and cached for 15 s on each node. Virtual interfaces (VLANs, port channels, loopbacks, tunnels, bridges) are left out of the port counts and the traffic, so nothing is counted twice.
+- A help panel for the Dashboard.
+
+### Changed
+- **The device right-click menu on Topology**: **Delete** is a submenu, **From gateway** (it stays in the inventory) or **Device** (out of the inventory and off every gateway). It replaces Remove from gateway and Delete device.
+- **Chart colours are the same in both themes**: the light theme now uses the dark theme's palette. The chart status colours (green, amber, red) are new variables, so text and status pills keep their darker, readable colours in the light theme. The two theme copies of the palette in style.css became one.
+- Old bookmarks `#flow`, `#exporters` and `#cfg_exporters` open the Dashboard.
+
+### Fixed
+- **Device page** in the device right-click menu, and clicking a device square, did nothing: `NMS.open` was not exported. Both open Monitor ▸ Devices on that device again.
+
+### Verified
+- gofmt, `go vet ./...`, `go test -race ./...` and `node --check` on every script. There are new tests for the traffic totals and the top list, including one that a VLAN or port channel never shows up in it (it fails without the fix), and for a one-node Dashboard reply. The help tests cover the Dashboard panel.
+- In a browser (light and dark): one gateway, seven SNMP devices (six answering, one not):
+  - the Dashboard opened first and drew every card with no script errors and no security-policy refusals;
+  - the throughput tooltip followed the pointer;
+  - clicking a device tile opened Monitor ▸ Devices;
+  - the gateway pill counted 7 devices;
+  - Delete ▸ From gateway removed a device from the gateway, and Device page opened the device.
+
+### Not verified
+- A multi-node cluster (the `dash` query to other nodes is covered by the tests only), and a real router or switch with traffic, BGP sessions or SLA probes. The tiles for those showed zero in the test.
+
+## [v7] - 2026-11-30 — The flow collector (NetFlow, IPFIX, sFlow) removed
+
+### Removed
+- **The flow collector**: the NetFlow v5/v9, IPFIX and sFlow v5 listeners (UDP 2055, 4739, 6343), the decoders and templates, the rollup store, reports and VXLAN decoding, and the cluster routes that carried them (`/cluster/flow/*`).
+- **In the GUI**: the Flows page, **Monitor ▸ Exporters**, **Configure ▸ Exporters**, the **Flow** card of Configure ▸ Settings ▸ General (deduplication, chart mouseover, storage folder, disk and memory caps), and the exporter squares on Topology. Old bookmarks (`#flow`, `#exporters`, `#cfg_exporters`) open Topology.
+- **Over MCP**: `flow_top`, `flow_timeseries`, `flow_exporters` and `flow_status`. **CLI**: `--flow`, `--flow-top`, `--flow-args`. **API**: `/api/flow/*` (now 404, and no longer relayed to other nodes).
+- **Settings**: `settings.flow` (exporters, saved searches, ports, caps) and the per-node `flow_listen` and `flow_dir`. A configuration that still has them loads, the keys are ignored, and the next save leaves them out of the file.
+
+### Changed
+- **Topology is the start page** and the first entry of the menu. The squares under a gateway are its devices only; the filter box is now **Filter devices** (name, address, platform, tags, and `node=` for the node polling it).
+- **Small square limit** (Configure ▸ Settings ▸ General ▸ Topology) now counts devices.
+- The Go memory limit (a little above 70% of the machine's or cgroup's memory, unless `GOMEMLIMIT` is set) is set when the daemon starts; it used to be set by the collector.
+- Help, README, QUICKSTART, CLAUDE.md, `--help` and the MCP server's instructions describe a network monitoring system without flows. The example configuration has no exporters.
+- The removed source files are kept as emptied files, as the project's rule asks, so a tree copied over an older one still builds. `device/downstream.go` and its test, deleted in v4, are back as emptied files for the same reason. The flow screenshots were deleted from `snaps/`, and `snaps/topology.png` is new.
+
+### Kept on purpose
+- The `flowdir` device platform: it polls a separate FlowDirector appliance as a device (its nodes, host statistics and reports through its own MCP endpoint), like `logdir` and `dnsdir`. It is not part of indir's own collection.
+
+### Upgrading
+- Upgrade every node of a cluster: while a node still runs v6, the shared settings of the two versions differ.
+- The rollups already on disk (`flow/` in the state directory, `/var/lib/indir/flow`, or the `flow_dir` you set) are not deleted. Remove that folder by hand when you no longer need it.
+
+### Verified
+- gofmt, `go vet ./...`, `go test -race ./...` and `node --check` on every script. The MCP tests now check that the four flow tools are offered to no one and answer "unknown tool"; the proxy test checks that `/api/flow/*` is not relayed.
+- Copying the v7 tree over the v6 tree and over the v3 tree: `go vet ./...` and `go build` pass in both.
+- A daemon started on a v6-style configuration with `settings.flow` (exporters, saved searches), `flow_dir` and `flow_listen`: it started without errors. After one device change was saved, the file had no `flow` key left.
+- In a browser: Topology opened first; the menu had no Flows or Exporters entries; the gateway showed three devices (two green, one red); the filter box narrowed them to one; `#flow` opened Topology; the Settings page had no Flow card; no page asked for `/api/flow`; `/api/flow/*` answered 404.
+
+### Not verified
+- A multi-node cluster upgraded from v6, node by node.
+
+## [v6] - 2026-11-30 — Topology: gateway right-click ▸ Add ▸ Device
+
+### Added
+- **Devices on the Topology page.** Each gateway now draws a square for every device assigned to it, coloured by its poll state (working, degraded, down, not polled yet, paused). A device whose address is also a flow exporter on that gateway shares the exporter's square instead of getting a second one. Click a device square to open its device page; the filter box also matches device names, platforms and tags.
+- **Gateway right-click ▸ Add ▸ Device**, modelled on netdir's. It adds a **new device** (name, platform, address, port, options, tags, certificate check, Poll from, and an existing login or a new one with user/password/token), or **devices from the inventory** (a filtered multi-select, with "Resume the paused ones"). Saved through the same configuration write as the rest of the page.
+- **Device right-click menu**: Device page, Open, Network tools, Edit, Copy, Paste, Pause/Resume, Remove from gateway, Delete device. **Gateway ▸ Copy ▸ All devices** and **Paste** copy devices between gateways.
+- **Poll from**: pin a device to one node (`poll_node`), or leave it on any node.
+- Help: the Topology panel covers devices, the circle menu, and every field of Add device / Edit device.
+
+### Changed
+- Select lists in Topology forms show platform display names instead of their internal keys.
+
+### Differences from netdir (deliberate)
+- **Pause/Resume is for the whole cluster only.** Pausing on one node would leave the device unpolled whenever the others still assign it there.
+- **Delete is split**: *Remove from gateway* keeps the device in the inventory, *Delete device* removes it everywhere (it asks first).
+- Devices merge with exporter squares; netdir has no exporters.
+
+### Verified
+- gofmt, `go vet ./...`, `go test -race ./...` and `node --check` on every script.
+- In a browser against a running node with snmpd: Add ▸ Device made `sw2` (port 1161, tags role=lab, login `pub`), it was drawn and polled green; the device menu worked; Remove from gateway left `sw2` in the inventory; Add ▸ Device ▸ Devices from inventory put it back (gateway devices `sw1`, `sw2`, no console errors).
+
+### Not verified
+- Many devices on one gateway, or dot mode (small squares) with devices; browsers other than Chromium; a multi-node cluster (Poll from with real nodes, Paste across gateways on different nodes).
+
+## [v5] - 2026-11-30 — New default ports 11161 and 11162; gateways numbered from 161
+
+### Changed
+- **The web GUI's default port is 11161** (was 19996) and **the cluster's is 11162** (was 19997): the daemon's defaults, `install.sh`, the example configuration, the settings pages' defaults, `--help` and the docs.
+  - An existing node keeps its ports: a saved configuration always holds `web.listen` and `cluster.listen`, so only a new install, or a file written by hand without them, gets the new ones. To move a running cluster, change **Configure ▸ Web GUI ▸ Listen address** and **Configure ▸ Settings ▸ Cluster** (binding and advertised address) on each node, and open the new ports in the firewall first.
+  - The MCP listeners on the gateway addresses stay on 443.
+- **New gateways are numbered from 161** (was 230), counting up to the first free number; the allowed range is still 1 to 255, and existing gateways keep their numbers. This applies to Topology ▸ New gateway, `--canvas-add gateway` without `--group`, `--configure` and the gateway made on first start.
+
+### Verified
+- gofmt, `go vet ./...`, `go test -race ./...` and `node --check` on every script.
+- A fresh node with an empty configuration listened on 11161 (GUI) and 11162 (cluster), and `--canvas-add gateway --vip 127.0.0.60/8` made gateway 161.
+
+## [v4] - 2026-11-30 — The leftover Network Director driver removed
+
+### Removed
+- The device platform `indir` (called `nmsdir` up to v2): netdir's driver for another MCP Network Director (port 22161), and of no use here. With it went `device/downstream.go` (reaching the devices of such a director through it) and its tests. The DNS, NTP, log, flow and file director drivers are unchanged.
+- A configuration with a device on that platform is refused (no driver for the platform): remove the device first.
+
+### Verified
+- gofmt, `go vet ./...`, `go test -race ./...` and `node --check` on every script. The driver tests (MCP passthrough, write coverage, the answer-leak capture) cover the remaining director platforms.
+
+## [v3] - 2026-11-30 — Renamed to InsightDirector (indir); devices managed over MCP
+
+### Changed
+- **The name**: NMSDirector (`nmsdir`) is now **InsightDirector** (`indir`) everywhere: the binary (`/usr/local/sbin/indir`), the Go module, the state and config (`/var/lib/indir/indir.conf`), the socket (`/run/indir/indir.sock`), the service (`indir.service`), the PAM service and file (`/etc/pam.d/indir`), the login groups (`indir`, `indir-ro`), the environment variables (`INDIR_*`), the cluster's request headers (`X-Mondir-*`), the uninstaller (`indir-uninstall`) and the device platform that reaches another one of these (`indir`). The entries below keep the name they were released under.
+- A indir node does not talk to an nmsdir node (the cluster headers changed): upgrade every node of a cluster.
+- **MCP**: an **rw** caller may now change devices (below); before, rw and ro were both read-only. `mcpWriteGuard` lets exactly one non-GET route through, `POST /api/nms/inventory`, and never through `/api/proxy`. rw is still for a single address or a key, never a network.
+- MCP ▸ Usage: **Changes** counts the device write calls.
+
+### Added
+- **MCP tools to manage devices**:
+  - `nms_inventory` (every caller): the devices as configured (platform, address, port, login name, tags, options, disabled, pin, gateways), the gateways by number and name, the logins by name only, the platforms and the nodes.
+  - rw callers only: `nms_device_add` (name, platform, address, login, gateways …), `nms_device_change` (only the fields given; tags set, added or removed; options merged, null removes one; rename, with the gateways following), `nms_device_move` (replace its gateways, by number or name, and/or pin it to a node; empty unpins) and `nms_device_remove`. Each takes `dry_run`.
+  - A change is made on the configuration as saved at that moment and saved the way Configure ▸ Devices saves: validated (an unknown login, platform or gateway is refused with the list to pick from), recorded in the configuration history as `mcp@ADDRESS` or `mcp:KEY@ADDRESS`, logged, and copied to every node. A save by someone else in between is never overwritten; the change is made again on the new configuration (twice at most).
+  - A value as the privacy level hides it (an address with `x` for digits, `PUBLIC-IP-…`) is refused rather than saved.
+  - Logins and their passwords cannot be read or set over MCP: a device names a login made in the GUI.
+- `GET` and `POST /api/nms/inventory` for the same, from the GUI's API (a read-only account is refused the POST like any other change).
+- **install.sh carries an nmsdir install over**, once, when `/var/lib/nmsdir/nmsdir.conf` exists and there is no indir config yet: it stops and disables `nmsdir.service`, copies `/var/lib/nmsdir` into `/var/lib/indir` (never over a file that is already there) with `nmsdir*` files renamed `indir*`; in the carried-over config it renames nmsdir to indir in the login groups and PAM service (`web.group`, `web.read_group`, `web.pam_service`, which a saved config always spells out) and nothing else; and it adds the members of `nmsdir`, `nmsdir-ro` and `nmsdir-users` to `indir`, `indir-ro` and `indir-users`. The old directory, binary and unit are left as a backup, to be removed with `nmsdir-uninstall`.
+
+### Verified
+- gofmt, `go vet ./...`, `go test -race ./...` and `node --check` on every script, on the renamed tree.
+- The write tools through the endpoint in the test suite: add (with dry run, duplicate and unknown login refused), change (tags, options, address), a masked address refused, move (two gateways by name and number, pin; an unknown gateway refused), rename (the gateways follow), remove; an ro caller has no write tools and its call is refused.
+- Live, the renamed daemon against a local SNMP agent: an rw client added, changed, pinned and removed devices over `/mcp`; each change went into the file and the configuration history as `mcp@127.0.0.1`; the added device was polled within a poll interval and shows pinned in the GUI, whose title reads InsightDirector v3. The daemon refuses `127.0.0.0/8 rw` (rw is for one address).
+- install.sh on this machine (no systemd) over a made-up nmsdir install: state copied and renamed, the config's login groups and PAM service renamed and nothing else in it, the three old groups' members added to the new groups, the old directory kept; then `indir-uninstall --purge`.
+
+### Not verified
+- No assistant has called the write tools; they were driven by a test client.
+- The nmsdir carry-over has not run on a machine with systemd, nor on a node with a real nmsdir history, nor across a cluster.
+- As in v2: no real router has been polled.
+
+## [v2] - 2026-12-01 — Routing neighbors over SNMP, balanced polling with pins and copies, device alerts, MCP tools for devices
+
+### Added
+- **Routing neighbors** (`device/snmprouting.go`, `device/eospeers.go`), read every 5 minutes in one shape for every platform: protocol, address, router ID, local address, AS numbers, state, uptime, accepted prefixes, interface and VRF.
+  - BGP from CISCO-BGP4-MIB `cbgpPeer2Table` (IPv4 and IPv6, prefixes summed over the address families), else Juniper's BGP4-V2 (`jnxBgpM2`, routing instances named), else BGP4-MIB.
+  - OSPF from OSPF-MIB `ospfNbrTable`, OSPFv3 from OSPFV3-MIB `ospfv3NbrTable`. A neighbor counts as up when it is full or two-way.
+  - BFD from BFD-STD-MIB, else Juniper's BFD MIB.
+  - EOS over its API: `show ip/ipv6 bgp summary vrf all`, `show ip/ipv6 ospf neighbor vrf all`, `show bfd peers`.
+  - A table the agent does not have is named under the table (not read: …), not counted as a failure. Sessions are placed on interfaces by longest match on the interfaces' addresses.
+- **Events** for routing peers: down (bad), switched off (info), back up (ok), flapped between polls (warn), BGP accepted prefixes fell by half from 10 or more (warn), a new peer that is not up (warn), a peer that was up and is gone (warn).
+- **Balanced placement.** Each node publishes how long each of its devices took to poll (rounded to powers of two of 0.25 s, with hysteresis); every 2 minutes each node reads all the nodes' figures (`/cluster/nms/query` op `costs`). Pinned devices are placed first, then the rest from the slowest down, each to its best rendezvous node that is under its share × 1.25 + 1; when every node is full, the least loaded one gets it.
+- **Poll from** (`poll_node` on a device; Configure ▸ Devices, column with the cluster's nodes offered): a host name or node ID. That node polls the device while it is up and at the device's site; otherwise the device is shared out as if it were not pinned.
+- **Copies** (`nms_copies`, 1 or 2, default 2; Configure ▸ Devices ▸ Checks): the node that polls a device sends its samples, events and latest snapshot every 30 s to a second node of the site (`POST /cluster/nms/replica`), the one that would take the device over. A push that fails is kept and sent later (up to 240 samples a device and 2,000 events). Queries count a sample kept on two nodes once, and an event once.
+- **Device alerts** (Configure ▸ Alerts): Device not answering (critical, 2 min), Routing session down (critical, 1 min; sessions switched off on the device left out), Power supply, fan or sensor failed (critical, 2 min), SLA probe failing (warning, 3 min), Device CPU busy and Device memory nearly full (90 % for 15 min), Named interface down (warning, off by default: an interface with a description, up in the configuration and down). Only the node that polls a device raises its alerts.
+- **MCP tools** (read-only, through the privacy masking like every answer): `nms_devices`, `nms_device` (parts: interfaces with current rates, health, neighbors, peers, sla, inventory, routes, routing), `nms_history` (if, health, sensors or probe over 15m to 90d, as rows) and `nms_events` (optionally problems only).
+- GUI: the device list has a Sessions up column, "Polled by" shows "· pinned", and the filter knows "session down" and "pinned". The device page shows where its copy is kept. The Routing tab opens with the neighbors table (CSV download), with the protocols' raw answers folded below.
+
+### Changed
+- `Assign` is now `AssignBalanced` without costs; with no costs and no pins it gives the same owners as v1.
+- `Store.Samples` caps a range at 3,660 days.
+- The device list's snapshots carry the counts of sessions up and down instead of the sessions.
+- `VERSION` is 2.
+
+### Verified
+- gofmt, `go vet ./...`, `go test -race ./...` and `node --check` on every script.
+- Every MIB column read was checked against the MIB files (netdisco-mibs; BGP4-MIB and OSPF-MIB also against pysnmp's copies). The readers are tested on made-up tables: BGP from all three MIBs including a Juniper instance, OSPF, OSPFv3, BFD both MIBs, and the address index decoding.
+- EOS: the parser is tested on JSON in the shape of the EOS command reference (asdot AS numbers included).
+- Placement: pins, cost balancing, the cap, the copy node and the cost rounding are unit-tested. Between two services in one process: pushes fail while the copy node is down, then the backlog (samples, events, snapshot) arrives once it answers, and a query over both nodes' events counts each once. The sample de-duplication across nodes is the v1 merge, unchanged.
+- End to end against a local net-snmp agent: polling, a device that does not answer raising "Device not answering" 2 min 15 s after start, the Routing tab saying which neighbor MIBs the agent lacks, `poll_node` set in the file and shown as pinned, and the Devices, Routing, Alerts, Devices settings and Checks pages in headless Chrome with no script errors (besides the 401 before login).
+- The MCP tools: shaping tested on made-up answers; `nms_devices` and `nms_events` called through the real endpoint.
+
+### Not verified
+- No real router or switch has been read: no BGP, OSPF or BFD session has been seen over SNMP or the EOS API. The EOS field names come from documentation, not a switch.
+- The cluster parts (cost exchange, copies over HTTP between two machines, pins across nodes) ran only in unit tests, not on a real two-node cluster.
+- When a device moves to another node, an open device alert closes on the first node and opens again on the second.
+- The MCP tools were not called by an assistant.
+
+## [v1] - 2026-11-30 — NMSDirector: the first release, with a device poller
+
+nmsdir is a new product. Phase 1 of the network management system is below. It still carries a NetFlow, IPFIX and sFlow collector, which v7 removes.
+
+### Added
+- **Device inventory** (Configure ▸ Devices, tabs Devices, Logins, Checks and Tags): the driver package of netdir (`source/device/`), with its platforms (SNMP for any vendor, and the API drivers: EOS, NX-OS, IOS-XE, Junos, AOS-CX, FortiOS, PAN-OS, BIG-IP and the others). A device is put on the **gateways** whose nodes poll it (`groups[].devices`; the Gateways column). A gateway is a site. A device on no gateway is kept but not polled.
+- **The poller** (`internal/nms`). The work is split between the nodes of each site by weighted rendezvous hashing. Every node works out the same owner for every device with no coordinator, and when a node goes away only its own devices move. A node that takes a device over first fetches the last snapshot from the other nodes, so it doesn't report what it finds as changes. After a start, polling waits up to 30 s for peers that are still being checked. At most 16 devices are polled at once.
+  - Every **poll interval** (`poll_s`, 60 s): interfaces and their counters (octets, packets, errors, discards, state, speed), CPU, memory, storage, sensors (power supplies, fans, temperatures), and the SLA probes.
+  - Every 5 minutes: LLDP and CDP neighbors, and the routing protocols (BGP, OSPF and BFD on the API platforms).
+  - Every **Idle facts** interval (6 h), and when a device is first polled or answers again: the facts, the inventory with serial numbers, and the routing table (5,000 routes kept, and the count).
+- **SNMP reads for any vendor** (`device/snmpnms.go`):
+  - CPU: CISCO-PROCESS-MIB, falling back to HOST-RESOURCES;
+  - memory: CISCO-MEMORY-POOL, falling back to hrStorage RAM;
+  - storage from hrStorage;
+  - sensors from ENTITY-SENSOR-MIB and CISCO-ENVMON-MIB;
+  - the inventory from ENTITY-MIB `entPhysicalTable`;
+  - SLA probes from CISCO-RTTMON-MIB (IP SLA: RTT, jitter, loss, MOS) and DISMAN-PING-MIB (Juniper RPM and others). The NMS only reads the results the routers compute; it runs no probes of its own.
+  - The vendor now comes from sysObjectID, not a fixed "Cisco".
+- **Storage** under `<state>/nms`:
+  - one snapshot a device;
+  - one line of raw counters a poll, a file a day, gzipped once the day is over;
+  - an event log rotated at 32 MB.
+  
+  Kept for **Keep** days (`nms_keep_days`, 30). Rates are worked out from the raw counters when asked, across the samples of every node, so a device that changed poller has no hole in its charts. A brief overlap is merged.
+- **Events**: a device that stops or starts answering, interfaces up and down, neighbors that come or go, a sensor's state, a probe that starts or stops failing, a part added, swapped or removed (by serial number), a software change, a restart.
+- **Monitor ▸ Devices**: the cluster's devices with their status, poller, CPU and memory. A device opens on tabs: Interfaces (live rates, charts), Health, Neighbors, SLA, Inventory, Routing and Events, with ranges from an hour to a month. **Monitor ▸ Events**: every device's events, with a filter and CSV.
+- API: `GET /api/nms/devices`, `/api/nms/device?name=`, `/api/nms/series?device=&kind=if|health|sensors|probe&key=&range=`, `/api/nms/events`. Between nodes: `POST /cluster/nms/query` (ops `snap`, `snaps`, `samples`, `events`).
+
+### Changed
+- A device whose login is missing from the configuration is switched off (and its login cleared) when the file is loaded, with a warning, instead of the file being refused.
+- A counter the device did not hand over in a poll is stored as -1, not 0, and gives no rate. A 0 followed by the real value would have drawn a spike.
+
+### Verified
+- `TestSNMPResources`, `TestSNMPInventory`, `TestSNMPSLA` and `TestSNMPVendor` against the test agent.
+- `assign_test.go`: an even split, only a lost node's devices move, the same answer on every node, sites respected, weights.
+- `TestPollerSplitsSamplesAndHandsOver`, `TestThinAverages` and `TestIfSeriesSkipsMissingCounters`.
+- `TestV1ConfigStillLoads` now expects the inventory to be kept.
+- `gofmt`, `go vet ./...`, `go test -race ./...` and `node --check` all pass.
+- **End to end:** the built daemon polled a real net-snmp agent on one node, alongside a device that does not exist. The live agent showed:
+  - status *Answering*, vendor Net-SNMP;
+  - four interfaces with rates, CPU and memory;
+  - storage and the routing table.
+  
+  The missing device showed *Not answering* and raised an event. The new pages were checked in headless Chrome with no script errors.
+
+### Not verified
+- **No real router or switch has been polled.** The Cisco MIBs (CISCO-PROCESS, CISCO-MEMORY-POOL, CISCO-ENVMON, RTTMON, above all the jitter columns) and DISMAN-PING were only tested against the test agent's made-up tables.
+- **The split between nodes has only been run in unit tests.** That covers the handover, the snapshot fetched from a peer, and the merge of an overlap. It has not been run on a real multi-node cluster.
+
+### Not done yet (phase 2)
+- BGP, OSPF and BFD neighbors over SNMP (BGP4-MIB, OSPF-MIB, BFD-STD-MIB). For now only the API drivers report them, under Routing.
+- Rebalancing by polling cost, pinning a device to a node, and copying the samples to a second node (each node keeps only what it polled).
+- Alerts on events, and MCP tools for the NMS data.
+- The flow collector is still here, so the product does both for now.

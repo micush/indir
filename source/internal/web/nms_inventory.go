@@ -1,0 +1,398 @@
+package web
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"sort"
+	"strconv"
+	"strings"
+
+	"indir/device"
+	"indir/internal/core"
+)
+
+// The device inventory, one change at a time: GET /api/nms/inventory reads it without the logins' secrets, and
+// POST /api/nms/inventory adds, changes, moves or removes one device.  The change is made on the configuration as it is saved
+// now and saved through the same path as the Configure pages (validated, recorded in the configuration history, copied to the
+// other nodes), with the configuration it was made on as the base, so a save in between is never overwritten.  The MCP device
+// tools use these routes; a read-only session is refused by authedCT like any other change.
+
+// InvDevice is a device as the inventory routes show it: its saved settings and the gateways whose nodes poll it.
+type InvDevice struct {
+	device.Device
+	Gateways []int `json:"gateways"`
+}
+
+// InvGateway is a gateway a device can be put on.
+type InvGateway struct {
+	ID   int    `json:"id"`
+	Name string `json:"name,omitempty"`
+}
+
+// InvChange is one change.  Op is add, change, move or remove.
+type InvChange struct {
+	Op     string          `json:"op"`
+	Name   string          `json:"name"`             // the device changed, moved or removed
+	Device *device.Device  `json:"device,omitempty"` // add: the new device
+	Set    json.RawMessage `json:"set,omitempty"`    // change: the fields to set (see invSet)
+	// add and move: the gateways (number or name) whose nodes poll it; move replaces the list.  nil keeps it (move).
+	Gateways []any `json:"gateways,omitempty"`
+	// move: the node to pin it to (host name or node ID), "" to unpin; nil leaves it.
+	PollNode *string `json:"poll_node,omitempty"`
+	DryRun   bool    `json:"dry_run,omitempty"`
+}
+
+// invSet are the fields a change may set.  A field left out is kept; options are merged (a null value removes that option).
+type invSet struct {
+	NewName    *string            `json:"new_name"`
+	Platform   *string            `json:"platform"`
+	Address    *string            `json:"address"`
+	Port       *int               `json:"port"`
+	Credential *string            `json:"credential"`
+	Tags       *[]string          `json:"tags"`
+	AddTags    []string           `json:"add_tags"`
+	RemoveTags []string           `json:"remove_tags"`
+	Options    map[string]*string `json:"options"`
+	// the watched services are added to and removed from the list the device has now (not replaced by a list the caller read earlier)
+	AddServices    []string `json:"add_services"`
+	RemoveServices []string `json:"remove_services"`
+	Insecure       *bool    `json:"insecure"`
+	CAPEM          *string  `json:"ca_pem"`
+	Disabled       *bool    `json:"disabled"`
+	PollNode       *string  `json:"poll_node"`
+	PollSec        *int     `json:"poll_s"` // 0: the cluster's poll interval
+}
+
+func invGateways(dc *core.DaemonConfig) []InvGateway {
+	var out []InvGateway
+	for _, g := range dc.Groups {
+		out = append(out, InvGateway{ID: g.GroupID, Name: g.Name})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
+
+func invDevices(dc *core.DaemonConfig) []InvDevice {
+	var out []InvDevice
+	for _, d := range dc.Settings.Devices {
+		out = append(out, InvDevice{Device: d, Gateways: invGatewaysOf(dc, d.Name)})
+	}
+	return out
+}
+
+func invGatewaysOf(dc *core.DaemonConfig, name string) []int {
+	gws := []int{}
+	for _, g := range dc.Groups {
+		if core.ContainsStr(g.Devices, name) {
+			gws = append(gws, g.GroupID)
+		}
+	}
+	return gws
+}
+
+// invResolve turns gateway numbers or names into group IDs.
+func invResolve(dc *core.DaemonConfig, refs []any) ([]int, error) {
+	var ids []int
+	for _, r := range refs {
+		var s string
+		switch v := r.(type) {
+		case float64:
+			s = strconv.Itoa(int(v))
+		case string:
+			s = strings.TrimSpace(v)
+		default:
+			return nil, fmt.Errorf("gateway %v: a number or a name", r)
+		}
+		found := 0
+		for _, g := range dc.Groups {
+			if strconv.Itoa(g.GroupID) == s || (g.Name != "" && strings.EqualFold(g.Name, s)) {
+				found = g.GroupID
+				break
+			}
+		}
+		if found == 0 {
+			var names []string
+			for _, g := range invGateways(dc) {
+				names = append(names, strings.TrimSpace(fmt.Sprintf("%d %s", g.ID, g.Name)))
+			}
+			return nil, fmt.Errorf("no gateway %q (the gateways: %s)", s, strings.Join(names, ", "))
+		}
+		if !containsInt(ids, found) {
+			ids = append(ids, found)
+		}
+	}
+	return ids, nil
+}
+
+func containsInt(a []int, v int) bool {
+	for _, x := range a {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+// invPlace puts the device on exactly the gateways ids (and takes it off the others).
+func invPlace(dc *core.DaemonConfig, name string, ids []int) {
+	for i := range dc.Groups {
+		g := &dc.Groups[i]
+		var keep []string
+		for _, n := range g.Devices {
+			if n != name {
+				keep = append(keep, n)
+			}
+		}
+		if containsInt(ids, g.GroupID) {
+			keep = append(keep, name)
+		}
+		g.Devices = keep
+	}
+}
+
+func invFind(dc *core.DaemonConfig, name string) int {
+	for i, d := range dc.Settings.Devices {
+		if strings.EqualFold(d.Name, name) {
+			return i
+		}
+	}
+	return -1
+}
+
+// ApplyInvChange makes ch on dc and says what it did.  dc is validated afterwards by the caller.
+func ApplyInvChange(dc *core.DaemonConfig, ch InvChange) (string, string, error) {
+	switch ch.Op {
+	case "add":
+		if ch.Device == nil || ch.Device.Name == "" {
+			return "", "", errors.New("add: device with at least name, platform, address and (but for ping) credential")
+		}
+		d := *ch.Device
+		d.Unattached = false
+		if invFind(dc, d.Name) >= 0 {
+			return "", "", fmt.Errorf("there is already a device %s (change or move it instead)", d.Name)
+		}
+		ids, err := invResolve(dc, ch.Gateways)
+		if err != nil {
+			return "", "", err
+		}
+		dc.Settings.Devices = append(dc.Settings.Devices, d)
+		invPlace(dc, d.Name, ids)
+		msg := "added " + d.Name
+		if len(ids) == 0 {
+			msg += " (on no gateway: it is kept but not polled until it is moved onto one)"
+		}
+		return d.Name, msg, nil
+	case "change", "move", "remove":
+	default:
+		return "", "", fmt.Errorf("op %q: add, change, move or remove", ch.Op)
+	}
+	i := invFind(dc, ch.Name)
+	if i < 0 {
+		return "", "", fmt.Errorf("no device %q", ch.Name)
+	}
+	d := &dc.Settings.Devices[i]
+	name := d.Name
+	switch ch.Op {
+	case "remove":
+		dc.Settings.Devices = append(dc.Settings.Devices[:i:i], dc.Settings.Devices[i+1:]...)
+		invPlace(dc, name, nil)
+		return name, "removed " + name + " (what was polled stays on disk until it ages out)", nil
+	case "move":
+		var did []string
+		if ch.Gateways != nil {
+			ids, err := invResolve(dc, ch.Gateways)
+			if err != nil {
+				return "", "", err
+			}
+			invPlace(dc, name, ids)
+			did = append(did, fmt.Sprintf("gateways %v", ids))
+		}
+		if ch.PollNode != nil {
+			d.PollNode = strings.TrimSpace(*ch.PollNode)
+			did = append(did, "poll from "+core.FirstNonEmpty(d.PollNode, "any node"))
+		}
+		if len(did) == 0 {
+			return "", "", errors.New("move: give gateways, poll_node or both")
+		}
+		return name, "moved " + name + ": " + strings.Join(did, ", "), nil
+	}
+	// change
+	var s invSet
+	dec := json.NewDecoder(strings.NewReader(string(ch.Set)))
+	dec.DisallowUnknownFields()
+	if len(ch.Set) == 0 || dec.Decode(&s) != nil {
+		var probe map[string]any
+		if err := json.Unmarshal(ch.Set, &probe); err != nil || len(probe) == 0 {
+			return "", "", errors.New("change: set holds the fields to change")
+		}
+		return "", "", errors.New("change: set takes new_name, platform, address, port, credential, tags, add_tags, remove_tags, options, add_services, remove_services, insecure, ca_pem, disabled, poll_node, poll_s")
+	}
+	var did []string
+	str := func(field string, dst *string, v *string) {
+		if v != nil {
+			*dst = strings.TrimSpace(*v)
+			did = append(did, field)
+		}
+	}
+	str("platform", &d.Platform, s.Platform)
+	str("address", &d.Address, s.Address)
+	str("credential", &d.Credential, s.Credential)
+	str("ca_pem", &d.CAPEM, s.CAPEM)
+	str("poll_node", &d.PollNode, s.PollNode)
+	if s.Port != nil {
+		d.Port, did = *s.Port, append(did, "port")
+	}
+	if s.PollSec != nil {
+		d.PollSec, did = *s.PollSec, append(did, "poll_s")
+	}
+	if s.Insecure != nil {
+		d.Insecure, did = *s.Insecure, append(did, "insecure")
+	}
+	if s.Disabled != nil {
+		d.Disabled, did = *s.Disabled, append(did, "disabled")
+	}
+	if s.Tags != nil {
+		d.Tags, did = append([]string(nil), *s.Tags...), append(did, "tags")
+	}
+	for _, t := range s.AddTags {
+		if t = strings.TrimSpace(t); t != "" && !core.ContainsStr(d.Tags, t) {
+			d.Tags = append(d.Tags, t)
+		}
+	}
+	if len(s.RemoveTags) > 0 {
+		var keep []string
+		for _, t := range d.Tags {
+			if !core.ContainsStr(s.RemoveTags, t) {
+				keep = append(keep, t)
+			}
+		}
+		d.Tags = keep
+	}
+	if len(s.AddTags)+len(s.RemoveTags) > 0 && s.Tags == nil {
+		did = append(did, "tags")
+	}
+	if len(s.AddServices)+len(s.RemoveServices) > 0 {
+		cur, _ := device.ParseServices(d.Options["services"])
+		for _, n := range s.AddServices {
+			if !core.ContainsStr(cur, n) {
+				cur = append(cur, n)
+			}
+		}
+		var keep []string
+		for _, n := range cur {
+			if !core.ContainsStr(s.RemoveServices, n) {
+				keep = append(keep, n)
+			}
+		}
+		if s.Options == nil {
+			s.Options = map[string]*string{}
+		}
+		was, _ := device.ParseServices(d.Options["services"])
+		did = append(did, "services "+strings.Join(was, ",")+" → "+strings.Join(keep, ",")) // the history says what the list was and became
+		if len(keep) == 0 {
+			s.Options["services"] = nil
+		} else {
+			v := strings.Join(keep, ",")
+			s.Options["services"] = &v
+		}
+	}
+	if len(s.Options) > 0 {
+		if d.Options == nil {
+			d.Options = map[string]string{}
+		}
+		for k, v := range s.Options {
+			if v == nil {
+				delete(d.Options, k)
+			} else {
+				d.Options[k] = *v
+			}
+		}
+		if len(d.Options) == 0 {
+			d.Options = nil
+		}
+		did = append(did, "options")
+	}
+	if s.NewName != nil && *s.NewName != name {
+		nn := strings.TrimSpace(*s.NewName)
+		if j := invFind(dc, nn); j >= 0 && j != i {
+			return "", "", fmt.Errorf("there is already a device %s", nn)
+		}
+		d.Name = nn
+		for gi := range dc.Groups {
+			for k, n := range dc.Groups[gi].Devices {
+				if n == name {
+					dc.Groups[gi].Devices[k] = nn
+				}
+			}
+		}
+		did = append(did, "name (was "+name+"; its history stays under the old name)")
+		name = nn
+	}
+	if len(did) == 0 {
+		return "", "", errors.New("change: nothing to change")
+	}
+	return name, "changed " + name + ": " + strings.Join(did, ", "), nil
+}
+
+func (w *WebServer) handleNMSInventory(rw http.ResponseWriter, r *http.Request, s *Session) {
+	dc, _, err := w.Mg.LiveConfig()
+	if err != nil {
+		core.JsonError(rw, http.StatusInternalServerError, err.Error())
+		return
+	}
+	var logins []string
+	for _, c := range dc.Settings.DeviceCredentials {
+		logins = append(logins, c.Name)
+	}
+	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"devices": invDevices(dc), "gateways": invGateways(dc),
+		"logins": logins, "platforms": device.Platforms(), "nodes": w.nmsNodeNames()}})
+}
+
+func (w *WebServer) handleNMSInventoryChange(rw http.ResponseWriter, r *http.Request, s *Session) {
+	var ch InvChange
+	if !core.ReadJSON(rw, r, maxBody, &ch) {
+		return
+	}
+	for try := 0; ; try++ {
+		cur, _, err := w.Mg.LiveConfig()
+		if err != nil {
+			core.JsonError(rw, http.StatusInternalServerError, err.Error())
+			return
+		}
+		base := core.ConfigBase(cur)
+		b, _ := json.Marshal(cur)
+		dc := core.NewDaemonConfig()
+		if err := json.Unmarshal(b, dc); err != nil {
+			core.JsonError(rw, http.StatusInternalServerError, err.Error())
+			return
+		}
+		name, msg, err := ApplyInvChange(dc, ch)
+		if err == nil {
+			err = dc.Validate()
+		}
+		if err != nil {
+			core.JsonError(rw, http.StatusUnprocessableEntity, err.Error())
+			return
+		}
+		out := map[string]any{"ok": true, "data": map[string]any{"done": msg, "dry_run": ch.DryRun}}
+		if i := invFind(dc, name); i >= 0 {
+			out["data"].(map[string]any)["device"] = InvDevice{Device: dc.Settings.Devices[i], Gateways: invGatewaysOf(dc, name)}
+		}
+		if ch.DryRun {
+			core.WriteJSON(rw, http.StatusOK, out)
+			return
+		}
+		if err := w.Mg.PutConfigBase(dc, s.User, msg, base); err != nil {
+			if errors.Is(err, core.ErrConfigChanged) && try < 2 {
+				continue // saved in between: make the change again on what is saved now
+			}
+			core.JsonError(rw, http.StatusConflict, err.Error())
+			return
+		}
+		core.Infof("web: %q %s (from %s)", s.User, msg, core.ClientIP(r))
+		core.WriteJSON(rw, http.StatusOK, out)
+		return
+	}
+}

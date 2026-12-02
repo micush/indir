@@ -1,0 +1,451 @@
+package nms
+
+import (
+	"context"
+	"math"
+	"regexp"
+	"sort"
+	"sync"
+	"time"
+
+	"indir/device"
+)
+
+// The Dashboard page (GET /api/nms/dashboard): the whole cluster in one answer.  Each node works out its part from what it keeps
+// (op "dash": the ports, the traffic now and over the last hours, the probes and sensors of every device it holds a snapshot of),
+// and the node that was asked merges the parts with the device list and the events.  A device kept by two nodes (its copy) is
+// counted once, from the node with the newer snapshot.
+
+// DashIf is one interface's traffic between the last two polls.
+type DashIf struct {
+	Device    string   `json:"device"`
+	Name      string   `json:"name"`
+	Desc      string   `json:"desc,omitempty"`
+	InBps     float64  `json:"in_bps"`
+	OutBps    float64  `json:"out_bps"`
+	InUtil    *float64 `json:"in_util,omitempty"`
+	OutUtil   *float64 `json:"out_util,omitempty"`
+	SpeedMbps int64    `json:"speed_mbps,omitempty"`
+}
+
+// dashPart is one device as a node sees it (the op "dash").
+type dashPart struct {
+	Device     string    `json:"device"`
+	At         int64     `json:"at"`
+	PortsUp    int       `json:"pu"`
+	PortsDown  int       `json:"pd"`
+	PortsAdmin int       `json:"pa"`
+	InBps      float64   `json:"in"`
+	OutBps     float64   `json:"out"`
+	Top        []DashIf  `json:"top,omitempty"`
+	HistT      []int64   `json:"ht,omitempty"` // bucket start times
+	HistIn     []float64 `json:"hi,omitempty"` // the device's average bits a second in that bucket
+	HistOut    []float64 `json:"ho,omitempty"`
+	Probes     int       `json:"pr"`
+	ProbesBad  int       `json:"prb"`
+	RTTSum     float64   `json:"rtt"`
+	RTTn       int       `json:"rttn"`
+	Sensors    int       `json:"se"`
+	SensorsBad int       `json:"seb"`
+	TempMax    *float64  `json:"tmax,omitempty"`
+}
+
+// The interfaces that carry what other interfaces already counted (VLAN interfaces, port channels, loopbacks, tunnels) are left
+// out of a device's total, so a frame is not counted twice on its way through.
+var dashVirtual = regexp.MustCompile(`(?i)^(vlan|vl\d|port-channel|po\d|ae\d|bond|team|lo\d*$|loopback|null|tunnel|tu\d|bvi|irb|svi|nve|vxlan|br-|docker|veth|virbr)`)
+
+const (
+	dashTopPer  = 5 // the busiest interfaces each device hands over
+	dashTop     = 10
+	dashHours   = 6
+	dashStep    = 300 // seconds a bucket of the throughput chart covers
+	dashCacheTT = 15 * time.Second
+)
+
+var dashCache struct {
+	sync.Mutex
+	svc *Service
+	at  time.Time
+	val []dashPart
+}
+
+// dashParts is this node's part, worked out at most every dashCacheTT.
+func (s *Service) dashParts() []dashPart {
+	dashCache.Lock()
+	defer dashCache.Unlock()
+	now := s.now()
+	if dashCache.svc == s && dashCache.val != nil && now.Sub(dashCache.at) < dashCacheTT && !now.Before(dashCache.at) {
+		return dashCache.val
+	}
+	out := []dashPart{}
+	from := now.Unix() - dashHours*3600
+	for _, sn := range s.Store.Snapshots() {
+		p := dashPart{Device: sn.Device, At: sn.At}
+		desc := map[string]string{}
+		speed := map[string]int64{}
+		for _, pt := range sn.Ports {
+			desc[pt.Name], speed[pt.Name] = pt.Description, pt.SpeedMbps
+			switch {
+			case dashVirtual.MatchString(pt.Name): // VLANs, loopbacks and the like: not ports
+			case pt.AdminUp != nil && !*pt.AdminUp:
+				p.PortsAdmin++
+			case pt.OperUp != nil && *pt.OperUp:
+				p.PortsUp++
+			case pt.OperUp != nil:
+				p.PortsDown++
+			}
+		}
+		for _, pr := range sn.Probes {
+			p.Probes++
+			if pr.State != "" && pr.State != "ok" {
+				p.ProbesBad++
+			}
+			if pr.RTTms != nil {
+				p.RTTSum += *pr.RTTms
+				p.RTTn++
+			}
+		}
+		if r := sn.Resources; r != nil {
+			for _, x := range r.Sensors {
+				if x.Kind == "temperature" && x.Reading != nil && (p.TempMax == nil || *x.Reading > *p.TempMax) {
+					v := *x.Reading
+					p.TempMax = &v
+				}
+				if x.State == "" {
+					continue
+				}
+				p.Sensors++
+				if !partOK(x.State) {
+					p.SensorsBad++
+				}
+			}
+		}
+		smp := s.Store.Samples(sn.Device, from, now.Unix()+1)
+		sort.SliceStable(smp, func(i, j int) bool { return smp[i].T < smp[j].T })
+		smp = mergeSamples(smp)
+		p.dashTraffic(smp, desc, speed)
+		out = append(out, p)
+	}
+	dashCache.svc, dashCache.at, dashCache.val = s, now, out
+	return out
+}
+
+// dashTraffic fills the traffic: the total of the device's physical interfaces between each two polls, averaged into buckets,
+// and the busiest interfaces between the last two polls.
+func (p *dashPart) dashTraffic(smp []Sample, desc map[string]string, speed map[string]int64) {
+	type acc struct {
+		in, out float64
+		n       int
+	}
+	buckets := map[int64]*acc{}
+	var last map[string][2]float64
+	for i := 1; i < len(smp); i++ {
+		a, b := smp[i-1], smp[i]
+		dt := b.T - a.T
+		if dt <= 0 || dt > 3*dashStep {
+			continue
+		}
+		var tin, tout float64
+		cur := map[string][2]float64{}
+		for name, c := range b.If {
+			o, ok := a.If[name]
+			if !ok {
+				continue
+			}
+			d := func(k int) float64 {
+				if c[k] < 0 || o[k] < 0 || c[k] < o[k] {
+					return 0
+				}
+				return float64(c[k]-o[k]) * 8 / float64(dt)
+			}
+			in, out := d(0), d(1)
+			cur[name] = [2]float64{in, out}
+			if !dashVirtual.MatchString(name) {
+				tin += in
+				tout += out
+			}
+		}
+		k := b.T / dashStep * dashStep
+		x := buckets[k]
+		if x == nil {
+			x = &acc{}
+			buckets[k] = x
+		}
+		x.in += tin
+		x.out += tout
+		x.n++
+		if i == len(smp)-1 {
+			last = cur
+			p.InBps, p.OutBps = tin, tout
+		}
+	}
+	keys := make([]int64, 0, len(buckets))
+	for k := range buckets {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool { return keys[i] < keys[j] })
+	for _, k := range keys {
+		x := buckets[k]
+		p.HistT = append(p.HistT, k)
+		p.HistIn = append(p.HistIn, x.in/float64(x.n))
+		p.HistOut = append(p.HistOut, x.out/float64(x.n))
+	}
+	for name, v := range last {
+		if (v[0] == 0 && v[1] == 0) || dashVirtual.MatchString(name) {
+			continue
+		}
+		f := DashIf{Device: p.Device, Name: name, Desc: desc[name], InBps: v[0], OutBps: v[1], SpeedMbps: speed[name]}
+		if sp := speed[name]; sp > 0 {
+			iu, ou := math.Min(100, v[0]/(float64(sp)*1e6)*100), math.Min(100, v[1]/(float64(sp)*1e6)*100)
+			f.InUtil, f.OutUtil = &iu, &ou
+		}
+		p.Top = append(p.Top, f)
+	}
+	sortIfs(p.Top)
+	if len(p.Top) > dashTopPer {
+		p.Top = p.Top[:dashTopPer]
+	}
+}
+
+func sortIfs(l []DashIf) {
+	sort.SliceStable(l, func(i, j int) bool {
+		a, b := math.Max(l[i].InBps, l[i].OutBps), math.Max(l[j].InBps, l[j].OutBps)
+		if a != b {
+			return a > b
+		}
+		return l[i].Device+" "+l[i].Name < l[j].Device+" "+l[j].Name
+	})
+}
+
+// DashDevice is one device on the Dashboard.
+type DashDevice struct {
+	Name      string   `json:"name"`
+	Platform  string   `json:"platform"`
+	Address   string   `json:"address"`
+	Vendor    string   `json:"vendor,omitempty"`
+	Model     string   `json:"model,omitempty"`
+	State     string   `json:"state"` // ok, warn, bad, none (not polled yet), off (paused), orphan (no node of its site answers)
+	Detail    string   `json:"detail,omitempty"`
+	CPU       *float64 `json:"cpu,omitempty"`
+	Mem       *float64 `json:"mem,omitempty"`
+	InBps     float64  `json:"in_bps"`
+	OutBps    float64  `json:"out_bps"`
+	PortsUp   int      `json:"ports_up"`
+	PortsDown int      `json:"ports_down"`
+	UptimeS   int64    `json:"uptime_s,omitempty"`
+	Poller    string   `json:"poller,omitempty"`
+	Gateways  []int    `json:"gateways,omitempty"`
+	TempMax   *float64 `json:"temp_max,omitempty"`
+}
+
+// DashHour is the events of one hour by severity.
+type DashHour struct {
+	T    int64 `json:"t"`
+	OK   int   `json:"ok"`
+	Info int   `json:"info"`
+	Warn int   `json:"warn"`
+	Bad  int   `json:"bad"`
+}
+
+// DashReply is the Dashboard.
+type DashReply struct {
+	At      int64          `json:"at"`
+	PollS   int            `json:"poll_s"`
+	Total   int            `json:"total"`
+	States  map[string]int `json:"states"`
+	Devices []DashDevice   `json:"devices"`
+	Ports   map[string]int `json:"ports"` // up, down, admin_down
+	InBps   float64        `json:"in_bps"`
+	OutBps  float64        `json:"out_bps"`
+	Series  struct {
+		T   []int64    `json:"t"`
+		In  []*float64 `json:"in"`
+		Out []*float64 `json:"out"`
+	} `json:"series"`
+	Step      int64          `json:"step"`
+	TopIfs    []DashIf       `json:"top_ifs"`
+	PeersUp   int            `json:"peers_up"`
+	PeersDown int            `json:"peers_down"`
+	Probes    int            `json:"probes"`
+	ProbesBad int            `json:"probes_bad"`
+	RTTAvg    *float64       `json:"rtt_avg,omitempty"`
+	Sensors   int            `json:"sensors"`
+	SensorsBd int            `json:"sensors_bad"`
+	Vendors   map[string]int `json:"vendors"`
+	Platforms map[string]int `json:"platforms"`
+	Hours     []DashHour     `json:"hours"`
+	Recent    []Event        `json:"recent"`
+	Errors    []NodeError    `json:"errors,omitempty"`
+}
+
+// Dashboard is the cluster at a glance.
+func (s *Service) Dashboard(ctx context.Context) DashReply {
+	now := s.now().Unix()
+	devs := s.Devices(ctx)
+	reps, errs := s.fan(ctx, queryMsg{Op: "dash"}, queryTimeout)
+	best := map[string]dashPart{}
+	var all []dashPart
+	for _, r := range reps {
+		for _, p := range r.Dash {
+			all = append(all, p)
+			if o, ok := best[p.Device]; !ok || p.At > o.At {
+				best[p.Device] = p
+			}
+		}
+	}
+	for dev, p := range best {
+		best[dev] = withHistory(p, all)
+	}
+	out := DashReply{At: now, PollS: int(s.PollEvery() / time.Second), Step: dashStep, States: map[string]int{}, Ports: map[string]int{},
+		Vendors: map[string]int{}, Platforms: map[string]int{}, Devices: []DashDevice{}, TopIfs: []DashIf{}, Recent: []Event{}, Errors: append(devs.Errors, errs...)}
+	start := (now - dashHours*3600) / dashStep * dashStep
+	nb := int((now-start)/dashStep) + 1
+	sumIn, sumOut, seen := make([]float64, nb), make([]float64, nb), make([]bool, nb)
+	var rttSum float64
+	var rttN int
+	for _, row := range devs.Devices {
+		st := "none"
+		switch {
+		case row.Disabled:
+			st = "off"
+		case row.Poller == "" && !row.Pending:
+			st = "orphan"
+		case row.Snap != nil:
+			st = row.Snap.Status
+		}
+		out.Total++
+		out.States[st]++
+		out.Platforms[row.Platform]++
+		d := DashDevice{Name: row.Name, Platform: row.Platform, Address: row.Address, State: st, Poller: row.Poller, Gateways: row.Gateways}
+		if sn := row.Snap; sn != nil {
+			d.Detail = sn.Detail
+			if sn.Facts != nil {
+				d.Vendor, d.Model, d.UptimeS = sn.Facts.Vendor, sn.Facts.Model, sn.Facts.UptimeS
+			}
+			if r := sn.Resources; r != nil {
+				if r.CPU != nil {
+					v := r.CPU.Now
+					d.CPU = &v
+				}
+				if v, ok := device.MemoryPercent(r.Memory); ok {
+					d.Mem = &v
+				}
+			}
+			out.PeersUp += sn.PeersUp
+			out.PeersDown += sn.PeersDown
+		}
+		vendor := d.Vendor
+		switch {
+		case vendor == "" && d.Platform == "ping": // nothing is read from it but whether it answers
+			vendor = "ping only"
+		case vendor == "":
+			vendor = "unknown"
+		}
+		out.Vendors[vendor]++
+		if p, ok := best[row.Name]; ok {
+			d.InBps, d.OutBps, d.PortsUp, d.PortsDown, d.TempMax = p.InBps, p.OutBps, p.PortsUp, p.PortsDown, p.TempMax
+			out.Ports["up"] += p.PortsUp
+			out.Ports["down"] += p.PortsDown
+			out.Ports["admin_down"] += p.PortsAdmin
+			out.InBps += p.InBps
+			out.OutBps += p.OutBps
+			out.TopIfs = append(out.TopIfs, p.Top...)
+			out.Probes += p.Probes
+			out.ProbesBad += p.ProbesBad
+			rttSum += p.RTTSum
+			rttN += p.RTTn
+			out.Sensors += p.Sensors
+			out.SensorsBd += p.SensorsBad
+			for i, t := range p.HistT {
+				if k := int((t - start) / dashStep); k >= 0 && k < nb {
+					sumIn[k] += p.HistIn[i]
+					sumOut[k] += p.HistOut[i]
+					seen[k] = true
+				}
+			}
+		}
+		out.Devices = append(out.Devices, d)
+	}
+	if rttN > 0 {
+		v := rttSum / float64(rttN)
+		out.RTTAvg = &v
+	}
+	for k := 0; k < nb; k++ {
+		out.Series.T = append(out.Series.T, start+int64(k)*dashStep)
+		if seen[k] {
+			a, b := sumIn[k], sumOut[k]
+			out.Series.In, out.Series.Out = append(out.Series.In, &a), append(out.Series.Out, &b)
+		} else {
+			out.Series.In, out.Series.Out = append(out.Series.In, nil), append(out.Series.Out, nil)
+		}
+	}
+	sortIfs(out.TopIfs)
+	if len(out.TopIfs) > dashTop {
+		out.TopIfs = out.TopIfs[:dashTop]
+	}
+	sort.SliceStable(out.Devices, func(i, j int) bool { return out.Devices[i].Name < out.Devices[j].Name })
+	// the events of the last 24 hours, by hour, and the newest of them
+	h0 := (now - 23*3600) / 3600 * 3600
+	for i := 0; i < 24; i++ {
+		out.Hours = append(out.Hours, DashHour{T: h0 + int64(i)*3600})
+	}
+	evs, eerr := s.Events(ctx, "", h0, now+1, 5000)
+	out.Errors = append(out.Errors, eerr...)
+	for _, e := range evs {
+		k := int((e.T - h0) / 3600)
+		if k < 0 || k >= 24 {
+			continue
+		}
+		switch e.Severity {
+		case "bad":
+			out.Hours[k].Bad++
+		case "warn":
+			out.Hours[k].Warn++
+		case "ok":
+			out.Hours[k].OK++
+		default:
+			out.Hours[k].Info++
+		}
+	}
+	if len(evs) > 12 {
+		evs = evs[:12]
+	}
+	out.Recent = append(out.Recent, evs...)
+	return out
+}
+
+// withHistory adds to the newest part of a device (the node that polls it now) the traffic history the other nodes kept of it:
+// a device that moved from one node to another (a restart, an update, the polls rebalanced) keeps its chart from before the move.
+// Where two nodes have the same stretch (the copy a node keeps of another's polls), the newest part's figure is kept, not added.
+func withHistory(p dashPart, all []dashPart) dashPart {
+	type io struct{ in, out float64 }
+	h := map[int64]io{}
+	for i, t := range p.HistT {
+		h[t] = io{p.HistIn[i], p.HistOut[i]}
+	}
+	added := false
+	for _, o := range all {
+		if o.Device != p.Device || o.At == p.At && len(o.HistT) == len(p.HistT) {
+			continue
+		}
+		for i, t := range o.HistT {
+			if _, ok := h[t]; !ok {
+				h[t] = io{o.HistIn[i], o.HistOut[i]}
+				added = true
+			}
+		}
+	}
+	if !added {
+		return p
+	}
+	ts := make([]int64, 0, len(h))
+	for t := range h {
+		ts = append(ts, t)
+	}
+	sort.Slice(ts, func(i, j int) bool { return ts[i] < ts[j] })
+	p.HistT, p.HistIn, p.HistOut = ts, make([]float64, len(ts)), make([]float64, len(ts))
+	for i, t := range ts {
+		p.HistIn[i], p.HistOut[i] = h[t].in, h[t].out
+	}
+	return p
+}

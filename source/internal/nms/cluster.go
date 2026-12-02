@@ -1,0 +1,276 @@
+package nms
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"sort"
+	"sync"
+	"time"
+
+	"indir/device"
+	"indir/internal/cluster"
+	"indir/internal/core"
+)
+
+// The poller's answers on the cluster port: one route, POST /cluster/nms/query, with an op.  Each node answers from what it
+// polled itself; the node that was asked (fan) merges the answers.
+//
+//	snap      {device}               the snapshot this node kept of the device (handover, and the device page)
+//	snaps     {}                     every snapshot this node kept, without the long parts (the devices list)
+//	samples   {device, from, to}     the samples this node kept of the device in the range
+//	events    {device, from, to, max} the events this node found
+//	costs     {}                     the polling costs of the devices this node polls (replica.go)
+//	dash      {}                     the Dashboard's part of every device this node keeps (dashboard.go)
+//	search    {query}                what the query finds in the devices this node keeps, and its events (search.go)
+type queryMsg struct {
+	Op     string `json:"op"`
+	Device string `json:"device,omitempty"`
+	From   int64  `json:"from,omitempty"`
+	To     int64  `json:"to,omitempty"`
+	Max    int    `json:"max,omitempty"`
+	Query  string `json:"query,omitempty"` // search: what was typed
+}
+
+type queryReply struct {
+	Snap    *Snapshot          `json:"snap,omitempty"`
+	Snaps   []*Snapshot        `json:"snaps,omitempty"`
+	Samples []Sample           `json:"samples,omitempty"`
+	Events  []Event            `json:"events,omitempty"`
+	Costs   map[string]float64 `json:"costs,omitempty"` // costs: the seconds a poll takes, of the devices this node polls
+	Done    bool               `json:"done,omitempty"`  // recheck: this node polls the device and has queued it
+	Owner   string             `json:"owner,omitempty"` // who this node thinks polls the device (snap)
+	Dash    []dashPart         `json:"dash,omitempty"`  // dash: the Dashboard's figures of the devices this node keeps
+	Hits    []Hit              `json:"hits,omitempty"`  // search: what this node found (search.go)
+	Svcs    []device.Service   `json:"svcs,omitempty"`  // services: every service of the host, listed by the node that polls it
+	Err     string             `json:"err,omitempty"`   // services: why it could not be listed
+	node    string
+}
+
+// NodeError is a node that did not answer a query.
+type NodeError struct {
+	Node  string `json:"node"`
+	Error string `json:"error"`
+}
+
+// PeerRoutes are the poller's answers on the cluster port (Cluster.SetRoutes).
+func PeerRoutes() map[string]cluster.PeerHandler {
+	return map[string]cluster.PeerHandler{"POST /cluster/nms/query": handleQuery, "POST /cluster/nms/replica": handleReplica}
+}
+
+func handleQuery(rw http.ResponseWriter, r *http.Request, caller cluster.ClusterPeer, body []byte) {
+	var m queryMsg
+	if json.Unmarshal(body, &m) != nil || m.Op == "" {
+		core.JsonError(rw, http.StatusBadRequest, "bad request")
+		return
+	}
+	if Svc == nil {
+		core.JsonError(rw, http.StatusServiceUnavailable, "this node runs no poller")
+		return
+	}
+	core.WriteJSON(rw, http.StatusOK, Svc.answer(m))
+}
+
+// light is a snapshot without its long parts, for lists.
+func light(sn *Snapshot) *Snapshot {
+	cp := *sn
+	cp.Ports, cp.Routes, cp.Inventory, cp.Routing, cp.Neighbors, cp.Wireless = nil, nil, nil, nil, nil, nil
+	if sn.Peers != nil {
+		for _, p := range sn.Peers.Peers {
+			switch {
+			case p.Up:
+				cp.PeersUp++
+			case !p.AdminDown:
+				cp.PeersDown++
+			}
+		}
+		cp.Peers = nil
+	}
+	if sn.Resources != nil {
+		r := *sn.Resources
+		r.Details = sn.Resources.Details
+		r.Details.Protocols = nil
+		cp.Resources = &r
+	}
+	return &cp
+}
+
+// answer is this node's part of a query.
+func (s *Service) answer(m queryMsg) queryReply {
+	var r queryReply
+	switch m.Op {
+	case "snap":
+		s.mu.Lock()
+		st := s.devs[m.Device]
+		if st != nil && st.last != nil {
+			r.Snap = st.last
+		}
+		r.Owner = s.owner[m.Device]
+		s.mu.Unlock()
+		if r.Snap == nil {
+			r.Snap = s.Store.LoadSnapshot(m.Device)
+		}
+	case "services":
+		s.mu.Lock()
+		mine := s.devs[m.Device] != nil && s.owner[m.Device] == s.selfID
+		s.mu.Unlock()
+		if mine {
+			r.Done = true
+			l, err := s.listServices(m.Device)
+			if err != nil {
+				r.Err = err.Error()
+			}
+			r.Svcs = l
+		}
+	case "recheck":
+		// the node that polls the device polls it again at the next round (2 s), the slow reads too
+		s.mu.Lock()
+		if st := s.devs[m.Device]; st != nil && s.owner[m.Device] == s.selfID {
+			st.nextFast, st.nextMed, st.nextSlow = time.Time{}, time.Time{}, time.Time{}
+			r.Done = true
+		}
+		s.mu.Unlock()
+	case "snaps":
+		for _, sn := range s.Store.Snapshots() {
+			r.Snaps = append(r.Snaps, light(sn))
+		}
+	case "samples":
+		r.Samples = s.Store.Samples(m.Device, m.From, m.To)
+	case "events":
+		r.Events = s.Store.Events(m.Device, m.From, m.To, m.Max)
+	case "dash":
+		r.Dash = s.dashParts()
+	case "search":
+		if q := ParseQuery(m.Query); !q.Empty() {
+			r.Hits = s.searchHere(q)
+		}
+	case "costs":
+		s.mu.Lock()
+		r.Costs = make(map[string]float64, len(s.myCost))
+		for k, v := range s.myCost {
+			r.Costs[k] = v
+		}
+		s.mu.Unlock()
+	}
+	return r
+}
+
+func (s *Service) otherPeers() []cluster.ClusterPeer {
+	if s.cl == nil || !s.cl.Enabled() {
+		return nil
+	}
+	return s.cl.Node.Snapshot().Peers
+}
+
+// fan asks every node (this one too) and returns the answers and the nodes that did not answer.
+func (s *Service) fan(ctx context.Context, m queryMsg, to time.Duration) ([]queryReply, []NodeError) {
+	if s.fanFn != nil {
+		return s.fanFn(ctx, m, to)
+	}
+	peers := s.otherPeers()
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	var reps []queryReply
+	var errs []NodeError
+	for _, p := range peers {
+		wg.Add(1)
+		go func(p cluster.ClusterPeer) {
+			defer wg.Done()
+			cctx, cancel := context.WithTimeout(ctx, to)
+			defer cancel()
+			var r queryReply
+			err := s.cl.CallRetry(cctx, p, "POST", "/cluster/nms/query", m, &r, to)
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				errs = append(errs, NodeError{Node: p.Addr, Error: err.Error()})
+				return
+			}
+			r.node = p.Addr
+			reps = append(reps, r)
+		}(p)
+	}
+	local := s.answer(m)
+	wg.Wait()
+	reps = append(reps, local)
+	sort.Slice(errs, func(i, j int) bool { return errs[i].Node < errs[j].Node })
+	return reps, errs
+}
+
+// fetchFromPeers is the newest snapshot of a device the other nodes kept (nil when none has one).
+func (s *Service) fetchFromPeers(ctx context.Context, dev string) *Snapshot {
+	peers := s.otherPeers()
+	if len(peers) == 0 {
+		return nil
+	}
+	var best *Snapshot
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for _, p := range peers {
+		wg.Add(1)
+		go func(p cluster.ClusterPeer) {
+			defer wg.Done()
+			var r queryReply
+			if s.cl.CallRetry(ctx, p, "POST", "/cluster/nms/query", queryMsg{Op: "snap", Device: dev}, &r, 8*time.Second) != nil || r.Snap == nil || r.Snap.Device != dev {
+				return
+			}
+			mu.Lock()
+			if best == nil || r.Snap.At > best.At {
+				best = r.Snap
+			}
+			mu.Unlock()
+		}(p)
+	}
+	wg.Wait()
+	return best
+}
+
+// Recheck asks for a device to be polled again now, whichever node polls it; false when no node does (paused or unknown).
+func (s *Service) Recheck(ctx context.Context, dev string) bool {
+	reps, _ := s.fan(ctx, queryMsg{Op: "recheck", Device: dev}, 8*time.Second)
+	for _, r := range reps {
+		if r.Done {
+			return true
+		}
+	}
+	return false
+}
+
+// listServices opens the device and lists every service it has (Linux and Windows hosts), to choose the ones to watch from.
+func (s *Service) listServices(dev string) ([]device.Service, error) {
+	devs, creds, _ := s.inventory()
+	for _, d := range devs {
+		if d.Name != dev {
+			continue
+		}
+		drv, err := s.open(d, creds[d.Credential])
+		if err != nil {
+			return nil, err
+		}
+		defer drv.Close(context.Background())
+		sv, ok := drv.(device.Servicer)
+		if !ok {
+			return nil, fmt.Errorf("services of a %s device cannot be watched (Linux and Windows hosts)", d.Platform)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+		defer cancel()
+		return sv.AllServices(ctx)
+	}
+	return nil, fmt.Errorf("no device %q", dev)
+}
+
+// ServicesOf lists the services of a device, asked of the node that polls it.
+func (s *Service) ServicesOf(ctx context.Context, dev string) ([]device.Service, error) {
+	reps, _ := s.fan(ctx, queryMsg{Op: "services", Device: dev}, 30*time.Second)
+	for _, r := range reps {
+		if r.Done {
+			if r.Err != "" {
+				return nil, errors.New(r.Err)
+			}
+			return r.Svcs, nil
+		}
+	}
+	return nil, errors.New("no node polls " + dev + " now (it is paused, or not in the inventory)")
+}
