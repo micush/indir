@@ -1,5 +1,9 @@
 # Changelog
 
+## [v97] - 2026-12-02 — Device cards: the alert pill no longer wraps
+
+On a narrow card the "3 alerts" pill broke onto two lines and squeezed the name to "nphxw…". The pill stays on one line, and the status word (Answering, Not answering) moved from the header to the footer beside the polling node, so the name has the room.
+
 ## [v96] - 2026-12-02 — ArubaOS-CX health and inventory, a device list that fits, honest dashboard alerts
 
 - **ArubaOS-CX:** Health and Inventory read each subsystem (and its fans, temperature sensors and power supplies) with the status and statistics selectors together, falling back to the plain path if the switch refuses a selector. CPU and memory (`resource_utilization`) live under statistics on 10.10, which is why Health was empty. Fan speed uses `rpm`. This is inferred from the API layout, not tested on a live 8360: if Health or Inventory is still empty, expand *Not reported* on the Health tab, which lists the switch's own reasons.

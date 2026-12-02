@@ -1278,6 +1278,7 @@ table.nmsports td.addrs { font-family: var(--mono); font-size: .8rem; line-heigh
 .devcard .dd-dot { position: relative; flex: 0 0 auto; width: .55rem; height: .55rem; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 22%, transparent); }
 .devcard.st-bad .dd-dot::after { content: ""; position: absolute; inset: -4px; border-radius: 50%; border: 2px solid var(--g-bad); animation: dash-ping 1.6s cubic-bezier(0, 0, .2, 1) infinite; }
 .devcard .dc-name { font-weight: 750; font-size: .95rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 auto; min-width: 0; }
+.devcard .dc-head .pill { flex: 0 0 auto; white-space: nowrap; margin-left: 0 !important; }
 .devcard .dc-state { flex: 0 0 auto; font-size: .7rem; font-weight: 650; color: var(--c); text-transform: uppercase; letter-spacing: .04em; }
 .devcard.st-idle .dc-state, .devcard.st-paused .dc-state { color: var(--muted); }
 .devcard .dc-sub { display: flex; justify-content: space-between; gap: .5rem; color: var(--muted); font-size: .78rem; white-space: nowrap; overflow: hidden; }

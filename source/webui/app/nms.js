@@ -177,10 +177,10 @@ VIEWS.devices = (() => {
           return h("button", { type: "button", class: "devcard st-" + DEV_CLS[st], style: listDrawn ? null : "animation-delay:" + Math.min(500, i * 20) + "ms",
             title: [r.name + " — " + platformName(r.platform), DEV_WORD[st] + (sn.detail ? ": " + sn.detail : ""), r.pin ? "pinned to " + r.pin : "", r.copy ? "backup node: " + nodeName(r.copy) : ""].filter(Boolean).join("\n"),
             onclick: () => open(r.name), oncontextmenu: devMenu(r) },
-            h("div", { class: "dc-head" }, h("span", { class: "dd-dot" }), h("span", { class: "dc-name" }, r.name), alertPill(r), h("span", { class: "dc-state" }, DEV_WORD[st])),
+            h("div", { class: "dc-head" }, h("span", { class: "dd-dot" }), h("span", { class: "dc-name" }, r.name), alertPill(r)),
             h("div", { class: "dc-sub" }, platformName(r.platform), r.address ? h("span", { class: "mono" }, r.address) : null),
             bar("CPU", cpu), bar("Mem", mem),
-            h("div", { class: "dc-foot" }, h("span", {}, nodeName(r.poller) + (r.pin ? " · pinned" : "")), h("span", {}, sn.at ? NMS.ago(sn.at) : "not polled yet")),
+            h("div", { class: "dc-foot" }, h("span", {}, h("span", { class: "dc-state" }, DEV_WORD[st]), " · " + nodeName(r.poller) + (r.pin ? " · pinned" : "")), h("span", {}, sn.at ? NMS.ago(sn.at) : "not polled yet")),
             st !== "ok" && sn.detail ? h("div", { class: "dc-detail" }, sn.detail) : null);
         }));
         if (!sorted.length && rows.length) cards.append(h("div", { class: "dash-empty" }, "No device matches the filter."));
