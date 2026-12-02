@@ -1,5 +1,9 @@
 # Changelog
 
+## [v109] - 2026-12-02 — Infoblox NIOS: named in the platform list, and its hardware in the Inventory tab
+
+The Infoblox driver (platform `nios`, read over the WAPI) was already in the daemon but the device dialog listed it only as "nios". It is now **Infoblox NIOS**, and the Inventory tab lists the grid member's model, serial (hardware ID) and NIOS version. Facts, addresses, health (object capacity, each service's state) and the API request were there already. Not tested against a live grid.
+
 ## [v108] - 2026-12-02 — Topology: one Paste menu on a gateway
 
 *Paste* ▸ Device (or the number of devices copied) / Anycast address / All anycast addresses, as in netdir, instead of Paste device and Paste anycast as two items.

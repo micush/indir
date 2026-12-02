@@ -238,3 +238,16 @@ func TestCheckAPIPathMCPAAAARecords(t *testing.T) {
 		}
 	}
 }
+
+func TestNIOSInventory(t *testing.T) {
+	d, _ := niosStub(t, niosAnswers("127.0.0.1"))
+	drv := open(t, d, niosCred)
+	inv, ok := drv.(Inventorier)
+	if !ok {
+		t.Fatal("NIOS reads its inventory")
+	}
+	cs, err := inv.Inventory(context.Background())
+	if err != nil || len(cs) != 1 || cs[0].Name != "ns1.example.com" || cs[0].Model != "IB-1415" || cs[0].Serial != "1234567890" || cs[0].Software != "9.0.4-12345" {
+		t.Fatalf("%v %+v", err, cs)
+	}
+}

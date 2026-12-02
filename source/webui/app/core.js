@@ -216,7 +216,7 @@ const NO_LOGIN = new Set(["tools", "ping"]);   // platforms that work without a 
 const SERVICE_ADDR = { meraki: "api.meraki.com" };   // the API address of a platform that is a cloud service
 const PLATFORM_LABEL = {
   aci: "Cisco ACI", aoscx: "ArubaOS-CX", bigip: "F5 BigIP", eos: "Arista EOS", fortios: "Fortinet FortiOS", ios: "SNMP (any vendor)", iosxe: "Cisco IOS-XE",
-  junos: "Juniper Junos", linux: "Linux (SSH)", meraki: "Cisco Meraki", nxos: "Cisco NX-OS", panos: "Palo Alto PanOS", ping: "Ping (up or down)", windows: "Windows (SSH)", winrm: "Windows (WinRM)",
+  junos: "Juniper Junos", linux: "Linux (SSH)", meraki: "Cisco Meraki", nios: "Infoblox NIOS", nxos: "Cisco NX-OS", panos: "Palo Alto PanOS", ping: "Ping (up or down)", windows: "Windows (SSH)", winrm: "Windows (WinRM)",
   flowdir: "FlowDirector (flows)", logdir: "LogDirector (logs)", cfgdir: "ConfigDirector (configs)",   // the collectors a device's Flows and Logs tabs read (nms/collect.go)
 };
 const platformName = (p) => PLATFORM_LABEL[p] || p;

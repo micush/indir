@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -220,6 +221,33 @@ func (n *nios) Resources(ctx context.Context) (Resources, error) {
 				out.Sensors = append(out.Sensors, Sensor{Name: name, Kind: "other", State: strings.ToLower(str(s["status"])), Raw: s})
 			}
 		}
+	}
+	return out, nil
+}
+
+// Inventory is the hardware of the grid: one entry per member (the member the device is, or every member), with the model of its
+// node and the serial (hardware ID), and each member's version when this release answers the upgrade status.
+func (n *nios) Inventory(ctx context.Context) ([]Component, error) {
+	members, err := n.objects(ctx, "member", niosMemberFields)
+	if err != nil {
+		return nil, err
+	}
+	if m := n.self(members); m != nil {
+		members = []map[string]any{m}
+	}
+	ver := map[string]string{}
+	if ups, err := n.objects(ctx, "upgradestatus", "current_version,member", "type=PNODE"); err == nil {
+		for _, u := range ups {
+			ver[str(u["member"])] = str(u["current_version"])
+		}
+	}
+	var out []Component
+	for _, m := range members {
+		name := str(m["host_name"])
+		idx := strconv.Itoa(len(out) + 1)
+		ni := firstRow(m["node_info"])
+		out = append(out, Component{Index: idx, Class: "chassis", Name: name, Vendor: "Infoblox", Model: firstOf(str(ni["hwmodel"]), str(ni["hwplatform"])),
+			Descr: firstOf(str(ni["hwtype"]), str(m["platform"])), Serial: str(ni["hwid"]), Software: ver[name]})
 	}
 	return out, nil
 }
