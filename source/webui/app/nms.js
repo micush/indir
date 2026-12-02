@@ -161,7 +161,7 @@ VIEWS.devices = (() => {
       h("span", { class: "dc-track" }, (() => { const f = h("span", { class: "dc-fill " + (v == null || v < 0 ? "" : v >= 90 ? "g-bad" : v >= 75 ? "g-warn" : "g-ok") }); f.style.width = (v == null || v < 0 ? 0 : Math.min(100, Math.max(2, v))) + "%"; return f; })()),
       h("span", { class: "dc-bv" }, v == null || v < 0 ? "–" : NMS.pct(v)));
     const tableWrap = h("div", { class: "scroll" }, h("table", { class: "nmslist devtable" },
-      h("thead", {}, h("tr", {}, ["Status", "Name", "Platform", "Address", "Gateways", "Polling Node", "Last poll", "Detail"].map((x) => h("th", {}, x)))), tbody));
+      h("thead", {}, h("tr", {}, ["Status", "Name", "Platform", "Address", "Gateways", "Polling Node", "Last poll", "Alerts"].map((x) => h("th", {}, x)))), tbody));
     function fill() {
       const flt = parseFilter(kept.q), vis = flt.empty ? rows : rows.filter((r) => flt.match((w) => hay(r).includes(w)));
       countEl.textContent = vis.length === rows.length ? rows.length + " devices" : vis.length + " of " + rows.length;
@@ -170,7 +170,7 @@ VIEWS.devices = (() => {
       const nal = (r) => (alerting[r.name] || []).length;
       const byAlert = (a, b) => (nal(b) > 0) - (nal(a) > 0);   // the devices with an alert come first
       const sorted = kept.view === "cards" ? [...vis].sort((a, b) => byAlert(a, b) || order.indexOf(NMS.statusOf(a)) - order.indexOf(NMS.statusOf(b)) || a.name.localeCompare(b.name, undefined, { numeric: true })) : [...vis].sort(byAlert);
-      const alertPill = (r) => { const l = alerting[r.name] || []; return l.length ? h("span", { class: "pill " + (l.some((a) => a.severity === "critical") ? "bad" : "warn"), title: l.map((a) => a.title + ": " + a.message).join("\n"), style: "margin-left:.5rem" }, l.length + (l.length === 1 ? " alert" : " alerts")) : null; };
+      const alertPill = (r) => { const l = alerting[r.name] || []; return l.length ? h("span", { class: "pill " + (l.some((a) => a.severity === "critical") ? "bad" : "warn"), title: l.map((a) => a.title + ": " + a.message).join("\n") }, l.length + (l.length === 1 ? " alert" : " alerts")) : null; };
       if (kept.view === "cards") {
         clear(cards).append(...sorted.map((r, i) => {
           const sn = r.snap || {}, res = sn.resources || {}, cpu = res.cpu ? res.cpu.now_percent : null, mem = NMS.memPct(res.memory), st = NMS.statusOf(r);
@@ -189,15 +189,15 @@ VIEWS.devices = (() => {
           const sn = r.snap || {}, st = NMS.statusOf(r);
           return h("tr", { class: "click" + (r.disabled ? " muted" : ""), tabindex: "0", onclick: () => open(r.name), onkeydown: (e) => { if (e.key === "Enter") open(r.name); },
             oncontextmenu: devMenu(r) },
-          h("td", {}, NMS.statusPill(st, sn.detail || null)),
-          h("td", {}, h("strong", {}, r.name), alertPill(r)),
+          h("td", {}, (() => { const p = NMS.statusPill(st, sn.detail || null); if (st === "ok" && nal(r)) p.className = "pill warn"; return p; })()),   // answering, but with an open alert: amber
+          h("td", {}, h("strong", {}, r.name)),
           h("td", {}, platformName(r.platform)),
           h("td", { class: "mono" }, r.address || "–"),
           h("td", {}, (r.gateways || []).map((g) => gwName(g)).join(", ") || h("span", { class: "muted" }, "none")),
           h("td", { class: "mono", title: [r.pin ? "Pinned to " + r.pin + (r.poller && (r.poller === r.pin || nodeName(r.poller).toLowerCase() === r.pin.toLowerCase()) ? "" : ", which cannot poll it now") : "", r.copy ? "A copy is kept on " + nodeName(r.copy) : ""].filter(Boolean).join(". ") || null },
             nodeName(r.poller) + (r.pin ? " · pinned" : "")),
           h("td", {}, sn.at ? NMS.ago(sn.at) : "–"),
-          h("td", { class: "trunc", title: sn.detail || "" }, sn.detail || ""));
+          h("td", {}, alertPill(r)));
         }));
       }
       const on = { answering: 0, partly: 1, "not answering": 2, "no poller": 3 }[kept.q];

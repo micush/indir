@@ -1,5 +1,9 @@
 # Changelog
 
+## [v103] - 2026-12-02 — Devices ▸ All devices (table): an Alerts column, amber for devices with alerts
+
+The alerts moved from beside the name into an Alerts column, which replaces the Detail column (the detail is still the tooltip of the status). A device that answers but has an open alert shows its *Answering* in amber.
+
 ## [v102] - 2026-12-02 — Routing tab: the routing table under the neighbors, the BGP paths folded away, a filter and pages in the headers
 
 - The routing table now follows the routing neighbors. The BGP paths (and BGP paths IPv6) are folded away and sit below the other protocol tables.
