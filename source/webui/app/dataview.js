@@ -176,6 +176,49 @@ const DATAVIEW = (() => {
     return sv("svg", { viewBox: "0 0 " + W + " " + H, class: "dv-colchart", role: "img", "aria-label": label }, g);
   }
 
+  // ── a filter and pages for a table, in its card's header (the same controls as the policy tables) ──
+  // pager(onchange) is {el, slice(items, textOf)}: slice keeps the items that match the filter, shows one page of them and writes the
+  // count and the page controls; a change of the filter, the page or the page size calls onchange to draw again.
+  const PAGE_SIZES = [25, 50, 100, 250, 500];
+  function pager(onchange, size = 50) {
+    let q = "", page = 0, shownN = 0;
+    const filter = h("input", { type: "text", class: "policy-filter", placeholder: "Filter", "aria-label": "Filter rows", autocomplete: "off", spellcheck: "false" });
+    const count = h("span", { class: "policy-count muted" }, "");
+    const sizeSel = h("select", { "aria-label": "Rows per page" }, PAGE_SIZES.map((n) => h("option", { value: String(n) }, n + " per page")));
+    sizeSel.value = String(size);
+    const mk = (label, title) => h("button", { type: "button", class: "btn small", title, "aria-label": title }, label);
+    const first = mk("«", "First page"), prev = mk("‹", "Previous page"), next = mk("›", "Next page"), last = mk("»", "Last page");
+    const pageIn = h("input", { type: "number", min: "1", class: "policy-page", "aria-label": "Page number" });
+    const pages = h("span", { class: "muted" }, "");
+    const pg = h("span", { class: "policy-pager" }, first, prev, pageIn, pages, next, last);
+    const el = h("span", { class: "policy-bar dv-pager" }, filter, count, pg, sizeSel);
+    let nPages = 1;
+    const go = (n) => { page = Math.min(Math.max(n, 0), nPages - 1); onchange(); };
+    filter.addEventListener("input", () => { q = filter.value; page = 0; onchange(); });
+    sizeSel.addEventListener("change", () => { size = +sizeSel.value; page = 0; onchange(); });
+    first.onclick = () => go(0); prev.onclick = () => go(page - 1); next.onclick = () => go(page + 1); last.onclick = () => go(nPages - 1);
+    pageIn.addEventListener("change", () => go((parseInt(pageIn.value, 10) || 1) - 1));
+    // inside a <summary> a click or a key is the card's own, not a toggle
+    for (const ev of ["click", "keydown", "keyup", "change"]) el.addEventListener(ev, (e) => e.stopPropagation());
+    el.addEventListener("keydown", (e) => { if (e.key === " " || e.key === "Enter") e.stopPropagation(); });
+    return {
+      el,
+      slice(items, textOf) {
+        const flt = parseFilter(q), vis = flt.empty ? items : items.filter((x) => { const t = textOf(x).toLowerCase(); return flt.match((w) => t.includes(w)); });
+        nPages = Math.max(1, Math.ceil(vis.length / size));
+        page = Math.min(Math.max(page, 0), nPages - 1);
+        const from = page * size, out = vis.slice(from, from + size);
+        shownN = vis.length;
+        count.textContent = vis.length ? (from + 1) + "–" + (from + out.length) + " of " + vis.length.toLocaleString() + (vis.length !== items.length ? " (filtered from " + items.length.toLocaleString() + ")" : "") : (items.length ? "0 of " + items.length.toLocaleString() : "0 rows");
+        pg.hidden = nPages < 2;
+        pageIn.value = String(page + 1); pageIn.max = String(nPages); pages.textContent = "of " + nPages;
+        first.disabled = prev.disabled = page === 0; next.disabled = last.disabled = page >= nPages - 1;
+        return out;
+      },
+      get shown() { return shownN; },
+    };
+  }
+
   // ── a table of rows ──
   const MAXCOLS = 9, MAXROWS = 250;
   function table(name, rawRows) {
@@ -188,12 +231,14 @@ const DATAVIEW = (() => {
     const nums = new Set(all.filter((k) => numericCol(rows, k)));
     const max = Object.fromEntries([...nums].map((k) => [k, Math.max(...rows.map((r) => Math.abs(r[k] || 0)))]));
     const box = h("div", { class: "scroll" });
+    const pg = rows.length > PAGE_SIZES[0] ? pager(() => draw()) : null;   // a long table has a filter and pages in its header
     function draw() {
       const cols = showAll ? all : all.slice(0, MAXCOLS);
       let rs = rows.slice();
       if (sortK) rs.sort((a, b) => { const x = a[sortK], y = b[sortK]; return (typeof x === "number" && typeof y === "number" ? x - y : text(x).localeCompare(text(y), undefined, { numeric: true })) * sortD; });
       const head = cols.map((k) => h("th", { class: (nums.has(k) ? "num " : "") + "dv-sort", title: "Sort by " + title(k), onclick: () => { sortD = sortK === k ? -sortD : 1; sortK = k; draw(); } }, title(k), sortK === k ? (sortD > 0 ? " ▲" : " ▼") : ""));
-      const body = rs.slice(0, MAXROWS).map((r) => h("tr", {}, cols.map((k) => {
+      if (pg) rs = pg.slice(rs, (r) => all.map((k) => text(r[k])).join(" "));
+      const body = (pg ? rs : rs.slice(0, MAXROWS)).map((r) => h("tr", {}, cols.map((k) => {
         const v = r[k];
         if (nums.has(k) && typeof v === "number") {
           const fill = h("span", { class: "dv-cellbar" });
@@ -203,7 +248,7 @@ const DATAVIEW = (() => {
         return h("td", { class: typeof v === "number" ? "num" : "", title: isScalar(v) ? null : text(v) }, cell(k, v));
       })));
       clear(box).append(h("table", {}, h("thead", {}, h("tr", {}, head)), h("tbody", {}, body)),
-        ...(rs.length > MAXROWS ? [h("p", { class: "hint dv-pad" }, "First " + MAXROWS + " of " + rs.length.toLocaleString() + " rows; the CSV has them all.")] : []),
+        ...(!pg && rs.length > MAXROWS ? [h("p", { class: "hint dv-pad" }, "First " + MAXROWS + " of " + rs.length.toLocaleString() + " rows; the CSV has them all.")] : []),
         ...(all.length > MAXCOLS + 1 ? [h("button", { type: "button", class: "btn small dv-more", onclick: () => { showAll = !showAll; draw(); } }, showAll ? "Fewer columns" : "All " + all.length + " columns")] : []));
     }
     draw();
@@ -216,7 +261,7 @@ const DATAVIEW = (() => {
       summary = stackBar([...c.entries()].sort((a, b) => b[1] - a[1]), stateSeg);
     }
     const csv = () => [all.map(title), ...rows.map((r) => all.map((k) => text(r[k])))];
-    return { el: h("div", {}, summary, box), csv, count: rows.length };
+    return { el: h("div", {}, summary, box), csv, count: rows.length, ctl: pg && pg.el };
   }
 
   // the facts of an object: its plain values as a grid, then each list or object in it as a section of its own
@@ -255,7 +300,7 @@ const DATAVIEW = (() => {
     if (empty(unwrap(value))) return null;
     const t = title(name), b = body(value);
     const head = [h("h2", {}, t), Array.isArray(unwrap(value)) || isMapOfRows(unwrap(value)) ? h("span", { class: "pill tiny" }, b.count.toLocaleString()) : null, h("span", { class: "grow" }),
-      b.csv ? csvButton((opts.prefix ? opts.prefix + " " : "") + t, b.csv) : null];
+      b.ctl || null, b.csv ? csvButton((opts.prefix ? opts.prefix + " " : "") + t, b.csv) : null];
     if (opts.collapsed) return h("details", { class: "card dv-card" }, h("summary", { class: "bar" }, ...head), h("div", { class: "body flush" }, b.el));
     return h("div", { class: "card dv-card" }, h("header", { class: "bar" }, ...head), h("div", { class: "body flush" }, b.el));
   }
@@ -296,5 +341,5 @@ const DATAVIEW = (() => {
     return out.length ? h("div", { class: "dv-charts" }, out) : null;
   }
 
-  return { title, card, routingCharts, empty, unwrap, reason, notReported };
+  return { title, card, pager, routingCharts, empty, unwrap, reason, notReported };
 })();

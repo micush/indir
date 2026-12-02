@@ -1,5 +1,10 @@
 # Changelog
 
+## [v102] - 2026-12-02 — Routing tab: the routing table under the neighbors, the BGP paths folded away, a filter and pages in the headers
+
+- The routing table now follows the routing neighbors. The BGP paths (and BGP paths IPv6) are folded away and sit below the other protocol tables.
+- The routing table and every long table the device answered in its own shape (the BGP paths among them, over 25 rows) have a filter, a page box and a rows-per-page choice in the card header, like the policy tables.
+
 ## [v101] - 2026-12-02 — Devices with an open alert come first on the Device map
 
 They sort with the other devices that have a problem, ahead of the healthy ones, and are always shown, even past the 16.

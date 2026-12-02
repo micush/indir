@@ -426,9 +426,16 @@ VIEWS.devices = (() => {
     return r.data.series;
   }
   const card = (title, ...kids) => h("div", { class: "card" }, h("header", { class: "bar" }, h("h2", {}, tc(title))), h("div", { class: "body" }, ...kids));
-  const tableCard = (title, cols, rows, csvRows, numCols = [], tableClass = "") => h("div", { class: "card" }, h("header", { class: "bar" }, h("h2", {}, tc(title)), h("span", { class: "grow" }), csvRows ? csvButton(dev + " " + title, csvRows) : null),
-    rows.length ? h("div", { class: "body flush" }, h("div", { class: "scroll" }, h("table", { class: tableClass }, h("thead", {}, h("tr", {}, cols.map((c, i) => h("th", { class: numCols.includes(i) ? "num" : "" }, c)))), h("tbody", {}, rows))))
-      : h("div", { class: "body" }, h("div", { class: "empty" }, "Nothing reported.")));
+  // paged: a long table gets a filter and pages in its header (rows are <tr>s, matched by their text)
+  const tableCard = (title, cols, rows, csvRows, numCols = [], tableClass = "", paged = false) => {
+    const pg = paged && rows.length > 25 ? DATAVIEW.pager(() => paint()) : null;
+    const tbody = h("tbody", {}, pg ? [] : rows);
+    function paint() { clear(tbody).append(...pg.slice(rows, (tr) => tr.textContent)); }
+    if (pg) paint();
+    return h("div", { class: "card" }, h("header", { class: "bar" }, h("h2", {}, tc(title)), h("span", { class: "grow" }), pg ? pg.el : null, csvRows ? csvButton(dev + " " + title, csvRows) : null),
+      rows.length ? h("div", { class: "body flush" }, h("div", { class: "scroll" }, h("table", { class: tableClass }, h("thead", {}, h("tr", {}, cols.map((c, i) => h("th", { class: numCols.includes(i) ? "num" : "" }, c)))), tbody)))
+        : h("div", { class: "body" }, h("div", { class: "empty" }, "Nothing reported.")));
+  };
   const pctAxis = (v) => (Number.isInteger(v) ? v : v.toFixed(1)) + "%";
   // The enlarged chart: drawn again at a large size over the small one, centred on it and kept inside the window, so the
   // pointer is on it as it appears; it goes when the pointer leaves it, on Escape, on scrolling, and when the tab is redrawn.
@@ -829,11 +836,12 @@ VIEWS.devices = (() => {
       const protoOf = (k) => { const m = /^(bgp|ospf6|ospfv3|ospf|bfd)/i.exec(k); return m ? ({ ospf6: "ospfv3" })[m[1].toLowerCase()] || m[1].toLowerCase() : ""; };
       const inPeers = (k) => pr && /neighbo|peer|session/i.test(k) && protoOf(k) && !(pr.unavailable && pr.unavailable[protoOf(k)]);
       const keys = Object.keys(prot).sort().filter((k) => !inPeers(k) && !(k === "kernel_routes" && rs.length));
-      const nothing = [], live = [], conf = [];
+      const nothing = [], live = [], conf = [], paths = [];
       for (const k of keys) {
-        const isConf = /^(config|cfg)[_-]/i.test(k), c = DATAVIEW.card(k, prot[k], { collapsed: isConf, prefix: dev });
+        // the BGP paths (every route a neighbor sent) are long: folded away, below the routing table
+        const isConf = /^(config|cfg)[_-]/i.test(k), isPaths = !isConf && /bgp.*path|path.*bgp/i.test(k), c = DATAVIEW.card(k, prot[k], { collapsed: isConf || isPaths, prefix: dev });
         if (!c) nothing.push(DATAVIEW.title(k));
-        else (isConf ? conf : live).push(c);
+        else (isConf ? conf : isPaths ? paths : live).push(c);
       }
       const peerState = (p) => h("span", { class: "pill " + (p.up ? "ok" : p.admin_down ? "" : "bad") }, p.admin_down && !p.up ? "off: " + p.state : p.state);
       const peerCard = tableCard("Routing neighbors", ["Protocol", "Neighbor", "AS / router ID", "Local address", "State", "For", "Prefixes", "Interface", "VRF"],
@@ -846,10 +854,11 @@ VIEWS.devices = (() => {
       clear(el).append(
         ...[DATAVIEW.routingCharts(peers, rs, sn.route_count || 0)].filter(Boolean),
         ...(pr ? [peerCard, h("p", { class: "hint" }, "Read every 5 minutes" + (sn.peers_at ? ", last " + NMS.ago(sn.peers_at) : "") + "." + (peerWhy ? " Not read: " + peerWhy + "." : ""))] : []),
+        tableCard("Routing table" + (sn.route_count ? " (" + sn.route_count.toLocaleString() + (sn.route_count > rs.length ? ", first " + rs.length.toLocaleString() + " shown" : "") + ")" : ""), ["Prefix", "Protocol", "Next hop", "Interface", "Metric", "VRF"], routeRows,
+          () => [["Prefix", "Protocol", "Next hop", "Interface", "Metric", "VRF"], ...rs.map((r) => [r.prefix, r.protocol, r.next_hop, r.interface, r.metric, r.vrf])], [4], "", true),
         ...live,
         ...(!live.length && !pr && !conf.length ? [card("Routing protocols", h("div", { class: "empty" }, unsupported("routing") ? "This platform's driver does not read the routing protocols." : "None reported."))] : []),
-        tableCard("Routing table" + (sn.route_count ? " (" + sn.route_count.toLocaleString() + (sn.route_count > rs.length ? ", first " + rs.length.toLocaleString() + " shown" : "") + ")" : ""), ["Prefix", "Protocol", "Next hop", "Interface", "Metric", "VRF"], routeRows,
-          () => [["Prefix", "Protocol", "Next hop", "Interface", "Metric", "VRF"], ...rs.map((r) => [r.prefix, r.protocol, r.next_hop, r.interface, r.metric, r.vrf])], [4]),
+        ...paths,
         ...(conf.length ? [h("h3", { class: "dv-head" }, "Configuration"), ...conf] : []),
         ...(nothing.length ? [h("p", { class: "hint" }, "Nothing in: " + nothing.join(", ") + ".")] : []),
         unavailable);

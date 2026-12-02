@@ -1402,3 +1402,8 @@ svg.cv text.t2 { letter-spacing: .02em; }
 .svclist { max-height: 22rem; overflow-y: auto; margin: .6rem 0; border: 1px solid var(--border); border-radius: 6px; }
 .svclist .svcrow { display: flex; align-items: center; gap: .6rem; padding: .3rem .6rem; border-bottom: 1px solid var(--border); }
 .svclist .svcrow:last-child { border-bottom: 0; }
+
+/* the filter and pages in a table card's header */
+.dv-pager { margin: 0; flex-wrap: nowrap; gap: .4rem; }
+.dv-pager input.policy-filter { width: 14rem; }
+.bar .dv-pager select { font-size: .8rem; }
