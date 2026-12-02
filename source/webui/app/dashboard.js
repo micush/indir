@@ -180,7 +180,8 @@ VIEWS.dashboard = (() => {
   }
 
   // ── every device as a tile: its state, its CPU as a bar, a pulse on the ones that are down ──
-  function heatGrid(d) {
+  function heatGrid(d, alerts) {
+    const alerting = new Set((alerts || []).filter((a) => !a.closed && !a.silenced_until && a.subject).map((a) => a.subject.split(" ")[0]));   // devices with an open alert
     const rank = (x) => ORDER.indexOf(x.state);
     const all = [...d.devices].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, undefined, { numeric: true }));
     const picked = mapPick(), mine = picked ? all.filter((x) => picked.includes(x.name)) : [];
@@ -190,8 +191,8 @@ VIEWS.dashboard = (() => {
     const nodes = state.dashNodes || {};
     return card("span-7 dash-pair", "Device map", "click a device to open it",
       list.length ? h("div", {}, h("div", { class: "dash-grid" }, list.map((x, i) => {
-        const cpu = x.cpu, cls = STATE[x.state] ? STATE[x.state][1] : "idle";
-        const tipText = [x.name + " — " + platformName(x.platform) + ", " + x.address, (STATE[x.state] || [x.state])[0] + (x.detail && x.state !== "ok" ? ": " + x.detail : ""),
+        const cpu = x.cpu, al = alerting.has(x.name), cls = x.state === "ok" && al ? "warn" : STATE[x.state] ? STATE[x.state][1] : "idle";
+        const tipText = [x.name + " — " + platformName(x.platform) + ", " + x.address, (STATE[x.state] || [x.state])[0] + (al ? " · open alerts" : "") + (x.detail && x.state !== "ok" ? ": " + x.detail : ""),
           x.vendor ? x.vendor + (x.model ? " " + x.model : "") : "", cpu != null ? "CPU " + NMS.pct(cpu) : "", x.mem != null ? "Memory " + NMS.pct(x.mem) : "",
           x.in_bps || x.out_bps ? "In " + NMS.bits(x.in_bps) + " · Out " + NMS.bits(x.out_bps) : "", x.ports_up || x.ports_down ? x.ports_up + " interfaces up, " + x.ports_down + " down" : "",
           x.uptime_s ? "Up " + NMS.dur(x.uptime_s) : "", x.poller ? "Polling node: " + (nodes[x.poller] || x.poller) : ""].filter(Boolean).join("\n");
@@ -331,7 +332,7 @@ VIEWS.dashboard = (() => {
       healthRing(d, alerts), tiles(d, alerts), throughput(d),
       // two rows of two: the cards of a row are as tall as each other (Busiest interfaces as Events, the gauges as the device
       // map), so there is no hole beside a short card; the narrower card of each row is on the left
-      topIfs(d), events(d), gauges(d), heatGrid(d),
+      topIfs(d), events(d), gauges(d), heatGrid(d, alerts),
       clusterCard(cl, gws, mcp));
     clear(body).append(...(errs ? [errs] : []), grid);
     drawn = true;

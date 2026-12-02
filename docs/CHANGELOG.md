@@ -1,5 +1,9 @@
 # Changelog
 
+## [v100] - 2026-12-02 — A device with an open alert is no longer green
+
+A device that answers but has an open alert (not silenced), such as a BGP session down, now shows amber on the dashboard's Device map and on the cards of Devices ▸ All devices, instead of green. Its state word is unchanged.
+
 ## [v99] - 2026-12-02 — Tables: a column that repeats an earlier one is left out
 
 In the BGP neighbors table (and any other detail table) a column whose value is the same as an earlier column's in every row, like *Peer ifname or group name* next to *Name*, is no longer shown.

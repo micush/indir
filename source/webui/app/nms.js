@@ -174,7 +174,7 @@ VIEWS.devices = (() => {
       if (kept.view === "cards") {
         clear(cards).append(...sorted.map((r, i) => {
           const sn = r.snap || {}, res = sn.resources || {}, cpu = res.cpu ? res.cpu.now_percent : null, mem = NMS.memPct(res.memory), st = NMS.statusOf(r);
-          return h("button", { type: "button", class: "devcard st-" + DEV_CLS[st], style: listDrawn ? null : "animation-delay:" + Math.min(500, i * 20) + "ms",
+          return h("button", { type: "button", class: "devcard st-" + (st === "ok" && nal(r) ? "warn" : DEV_CLS[st]), style: listDrawn ? null : "animation-delay:" + Math.min(500, i * 20) + "ms",
             title: [r.name + " — " + platformName(r.platform), DEV_WORD[st] + (sn.detail ? ": " + sn.detail : ""), r.pin ? "pinned to " + r.pin : "", r.copy ? "backup node: " + nodeName(r.copy) : ""].filter(Boolean).join("\n"),
             onclick: () => open(r.name), oncontextmenu: devMenu(r) },
             h("div", { class: "dc-head" }, h("span", { class: "dd-dot" }), h("span", { class: "dc-name" }, r.name), alertPill(r)),
