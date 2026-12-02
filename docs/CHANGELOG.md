@@ -1,5 +1,9 @@
 # Changelog
 
+## [v104] - 2026-12-02 — The filter and pages in a table header no longer move
+
+The count had a width of its own text and the page buttons came and went, so the filter and the page controls shifted as the content changed. The count now has a fixed width, left of the filter, and the page buttons are always shown (greyed when there is one page).
+
 ## [v103] - 2026-12-02 — Devices ▸ All devices (table): an Alerts column, amber for devices with alerts
 
 The alerts moved from beside the name into an Alerts column, which replaces the Detail column (the detail is still the tooltip of the status). A device that answers but has an open alert shows its *Answering* in amber.

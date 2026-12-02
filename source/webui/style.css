@@ -1405,5 +1405,10 @@ svg.cv text.t2 { letter-spacing: .02em; }
 
 /* the filter and pages in a table card's header */
 .dv-pager { margin: 0; flex-wrap: nowrap; gap: .4rem; }
-.dv-pager input.policy-filter { width: 14rem; }
+.dv-pager input.policy-filter { width: 14rem; flex: 0 0 auto; }
+/* nothing in it changes size with the content, so the controls stay where they are: the count has a fixed width (right aligned), the page buttons are always there */
+.dv-pager .policy-count { flex: 0 0 15rem; width: 15rem; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .8rem; }
+.dv-pager .policy-pager { flex: 0 0 auto; }
+.dv-pager .policy-pager > .muted { display: inline-block; min-width: 3.2rem; white-space: nowrap; }
+.dv-pager select { flex: 0 0 auto; }
 .bar .dv-pager select { font-size: .8rem; }

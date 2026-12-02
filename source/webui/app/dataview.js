@@ -191,7 +191,7 @@ const DATAVIEW = (() => {
     const pageIn = h("input", { type: "number", min: "1", class: "policy-page", "aria-label": "Page number" });
     const pages = h("span", { class: "muted" }, "");
     const pg = h("span", { class: "policy-pager" }, first, prev, pageIn, pages, next, last);
-    const el = h("span", { class: "policy-bar dv-pager" }, filter, count, pg, sizeSel);
+    const el = h("span", { class: "policy-bar dv-pager" }, count, filter, pg, sizeSel);
     let nPages = 1;
     const go = (n) => { page = Math.min(Math.max(n, 0), nPages - 1); onchange(); };
     filter.addEventListener("input", () => { q = filter.value; page = 0; onchange(); });
@@ -210,7 +210,6 @@ const DATAVIEW = (() => {
         const from = page * size, out = vis.slice(from, from + size);
         shownN = vis.length;
         count.textContent = vis.length ? (from + 1) + "–" + (from + out.length) + " of " + vis.length.toLocaleString() + (vis.length !== items.length ? " (filtered from " + items.length.toLocaleString() + ")" : "") : (items.length ? "0 of " + items.length.toLocaleString() : "0 rows");
-        pg.hidden = nPages < 2;
         pageIn.value = String(page + 1); pageIn.max = String(nPages); pages.textContent = "of " + nPages;
         first.disabled = prev.disabled = page === 0; next.disabled = last.disabled = page >= nPages - 1;
         return out;
