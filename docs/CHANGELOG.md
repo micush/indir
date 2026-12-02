@@ -1,5 +1,9 @@
 # Changelog
 
+## [v101] - 2026-12-02 — Devices with an open alert come first on the Device map
+
+They sort with the other devices that have a problem, ahead of the healthy ones, and are always shown, even past the 16.
+
 ## [v100] - 2026-12-02 — A device with an open alert is no longer green
 
 A device that answers but has an open alert (not silenced), such as a BGP session down, now shows amber on the dashboard's Device map and on the cards of Devices ▸ All devices, instead of green. Its state word is unchanged.

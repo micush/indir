@@ -182,10 +182,10 @@ VIEWS.dashboard = (() => {
   // ── every device as a tile: its state, its CPU as a bar, a pulse on the ones that are down ──
   function heatGrid(d, alerts) {
     const alerting = new Set((alerts || []).filter((a) => !a.closed && !a.silenced_until && a.subject).map((a) => a.subject.split(" ")[0]));   // devices with an open alert
-    const rank = (x) => ORDER.indexOf(x.state);
+    const rank = (x) => ORDER.indexOf(x.state === "ok" && alerting.has(x.name) ? "warn" : x.state);
     const all = [...d.devices].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, undefined, { numeric: true }));
     const picked = mapPick(), mine = picked ? all.filter((x) => picked.includes(x.name)) : [];
-    const sick = (x) => ["bad", "orphan", "warn"].includes(x.state);
+    const sick = (x) => ["bad", "orphan", "warn"].includes(x.state) || alerting.has(x.name);
     // a device with a problem is always shown (first); then the ones chosen, else the first ones; 16 at most
     const list = (picked && mine.length ? [...all.filter(sick), ...mine.filter((x) => !sick(x))] : all).slice(0, MAP_MAX);
     const nodes = state.dashNodes || {};
