@@ -497,7 +497,16 @@ func (a *aoscx) Routes(ctx context.Context) ([]Route, error) {
 	}
 	var out []Route
 	for _, vrf := range vrfs {
-		v, err := a.get(ctx, "/system/vrfs/"+cxEsc(vrf)+"/routes?depth=3")
+		// the routes are state, not configuration: they are read with the status selector (without one the switch answers the configuration,
+		// which has no routes), and as they are when it refuses that
+		rp := "/system/vrfs/" + cxEsc(vrf) + "/routes?depth=3"
+		var v any
+		var err error
+		if m, e := a.getSel(ctx, rp, "status"); e == nil && len(m) > 0 {
+			v = m
+		} else if v, err = a.get(ctx, rp); err != nil && !isDeviceRefusal(err) && e != nil && !isDeviceRefusal(e) {
+			err = e
+		}
 		if err != nil {
 			if isDeviceRefusal(err) {
 				continue

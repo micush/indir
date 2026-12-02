@@ -1,5 +1,9 @@
 # Changelog
 
+## [v105] - 2026-12-02 — ArubaOS-CX: the routing table was empty
+
+The routes are read with the status selector now. Without a selector the switch answers a collection's configuration, and the routes are state, so the table came back with nothing in it. If a release refuses the selector the routes are read as before. Inferred from the API, not tested on a live 8360.
+
 ## [v104] - 2026-12-02 — The filter and pages in a table header no longer move
 
 The count had a width of its own text and the page buttons came and went, so the filter and the page controls shifted as the content changed. The count now has a fixed width, left of the filter, and the page buttons are always shown (greyed when there is one page).
