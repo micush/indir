@@ -1,5 +1,9 @@
 # Changelog
 
+## [v153] - 2026-12-03 — The GUI is compressed on its way to the browser
+
+The GUI's answers to a browser are compressed with gzip when the browser says it takes it (every browser does): the page, its scripts and styles (about a megabyte in all) and the JSON of the API. Archives, images, event streams, a range of a file and answers with no body are sent as they are. Nothing to configure.
+
 ## [v152] - 2026-12-03 — Node-to-node answers are compressed
 
 The JSON that a node answers another node with (the overview, snapshots, states, events, samples) is sent gzip-compressed when the asking node says it can read it, which Go's HTTP client does on its own, so nothing changes on the asking side, and an older node that does not ask gets the plain text as before. Archives (releases, troubleshooting bundles) are not compressed again. The text compresses to a fraction of its size, which is what matters across the WAN.
