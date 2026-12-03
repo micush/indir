@@ -58,9 +58,15 @@ VIEWS.dashboard = (() => {
   // ── the health ring ──
   function healthRing(d, alerts) {
     const counted = d.total - (d.states.off || 0);
-    const score = counted ? ((d.states.ok || 0) + 0.5 * (d.states.warn || 0)) / counted : 1;
+    const openA = (alerts || []).filter((a) => !a.closed);
+    // a device that answers but has an open alert is not fully healthy: half a point for a warning, none for a critical one
+    const aSev = {};
+    openA.filter((a) => a.subject && !a.silenced_until).forEach((a) => { const n = a.subject.split(" ")[0]; aSev[n] = a.severity === "critical" && !a.acked ? 2 : Math.max(aSev[n] || 0, 1); });
+    let pen = 0;
+    (d.devices || []).forEach((x) => { if (x.state === "ok" && aSev[x.name]) pen += aSev[x.name] === 2 ? 1 : 0.5; });
+    const score = counted ? Math.max(0, ((d.states.ok || 0) + 0.5 * (d.states.warn || 0) - pen) / counted) : 1;
     const pct = Math.round(score * 100), R = 78, C = 2 * Math.PI * R, g = uid("ring");
-    const openA = (alerts || []).filter((a) => !a.closed), critA = openA.filter((a) => a.severity === "critical" && !a.acked && !a.silenced_until).length;
+    const critA = openA.filter((a) => a.severity === "critical" && !a.acked && !a.silenced_until).length;
     let cls = !d.total ? "idle" : score >= 0.95 ? "ok" : score >= 0.75 ? "warn" : "bad";
     if (cls === "ok" && openA.length) cls = critA ? "bad" : "warn";   // open alerts: the card is not green
     const svg = sv("svg", { class: "dash-ring st-" + cls, viewBox: "0 0 200 200", role: "img", "aria-label": "Health " + pct + "%" },

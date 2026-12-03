@@ -1,5 +1,13 @@
 # Changelog
 
+## [v137] - 2026-12-03 — Devices page hero matches the dashboard
+
+The ring, caption (HEALTH), colour and headline at the top of Devices are now worked out the same way as on the dashboard: a device that answers but has an open alert counts half (nothing for an unacknowledged critical one), and with open alerts the headline reads "N alerts need attention" with "All N devices answering" beneath it.
+
+## [v136] - 2026-12-03 — Dashboard health ring counts open alerts
+
+The ring read 100% HEALTH beside "8 alerts need attention", because the percentage only counted whether devices answer. A device that answers but has an open alert (not silenced) now counts half, or nothing if the alert is critical and not acknowledged, so the percentage, the colour and the headline agree. The Devices page ring stays a plain "answering" count, as its caption says.
+
 ## [v135] - 2026-12-03 — ArubaOS-CX routing table: next hop and interface
 
 The Routing table of an ArubaOS-CX switch now shows the next hop and the interface of each route. The switch lists a route's next hops only as a link to a collection of their own, and asking for them inline makes it busy for minutes and answer 429 to everything else, so they are read one route at a time: connected, local and static routes first, then OSPF, then the rest, shortest prefixes first, a few hundred per read and gently, with a pause of the whole round at the first 429. What was read is kept while the route stays the same (its age, source, distance and metric), so a large table fills in over a few medium polls and afterwards costs next to nothing. The poller reads the routes again at each medium poll until every route has its next hops.

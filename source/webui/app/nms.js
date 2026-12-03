@@ -131,19 +131,25 @@ VIEWS.devices = (() => {
     const filter = h("input", { type: "text", class: "policy-filter", placeholder: "Filter devices", "aria-label": "Filter devices", autocomplete: "off", spellcheck: "false", value: kept.q });
     const setFilter = (q) => { kept.q = filter.value = q; fill(); };
     // the ring: answering counts whole, partly answering half; devices that are off are not counted
-    const counted = rows.length - counts.off, score = counted ? (counts.ok + 0.5 * counts.warn) / counted : 1;
+    // same as the dashboard: a device that answers but has an open alert counts half, or nothing when the alert is critical and not acknowledged
+    const counted = rows.length - counts.off;
+    let pen = 0, alertDevs = 0, critDevs = 0;
+    for (const r of rows) { const l = alerting[r.name] || []; if (!l.length) continue; alertDevs++; const crit = l.some((a) => a.severity === "critical" && !a.acked); if (crit) critDevs++; if (NMS.statusOf(r) === "ok") pen += crit ? 1 : 0.5; }
+    const nAlerts = Object.values(alerting).reduce((n, l) => n + l.length, 0);
+    const score = counted ? Math.max(0, (counts.ok + 0.5 * counts.warn - pen) / counted) : 1;
     const R = 78, C = 2 * Math.PI * R, gid = "devring" + ++ringN, rc = !rows.length ? "idle" : score >= 0.95 ? "ok" : score >= 0.75 ? "warn" : "bad";
+    const rcc = rc === "ok" && nAlerts ? (critDevs ? "bad" : "warn") : rc;
     const val = svl("circle", { cx: 100, cy: 100, r: R, class: "ring-val", stroke: "url(#" + gid + ")", "stroke-dasharray": C, "stroke-dashoffset": listDrawn ? C * (1 - score) : C, transform: "rotate(-90 100 100)" });
     if (!listDrawn) requestAnimationFrame(() => requestAnimationFrame(() => val.setAttribute("stroke-dashoffset", C * (1 - score))));
-    const ring = svl("svg", { class: "dash-ring st-" + rc, viewBox: "0 0 200 200", role: "img", "aria-label": "Answering " + Math.round(score * 100) + "%" },
+    const ring = svl("svg", { class: "dash-ring st-" + rcc, viewBox: "0 0 200 200", role: "img", "aria-label": "Health " + Math.round(score * 100) + "%" },
       svl("defs", {}, svl("linearGradient", { id: gid, x1: "0", y1: "0", x2: "1", y2: "1" }, svl("stop", { offset: "0", class: "ring-a" }), svl("stop", { offset: "1", class: "ring-b" }))),
       svl("circle", { cx: 100, cy: 100, r: R, class: "ring-track" }),
       ...Array.from({ length: 60 }, (_, i) => { const a = (i / 60) * 2 * Math.PI; return svl("line", { x1: 100 + 92 * Math.sin(a), y1: 100 - 92 * Math.cos(a), x2: 100 + (i % 5 ? 95 : 98) * Math.sin(a), y2: 100 - (i % 5 ? 95 : 98) * Math.cos(a), class: "ring-tick" }); }),
-      val, svl("text", { x: 100, y: 104, class: "ring-pct" }, rows.length ? Math.round(score * 100) + "%" : "–"), svl("text", { x: 100, y: 130, class: "ring-cap" }, "ANSWERING"));
+      val, svl("text", { x: 100, y: 104, class: "ring-pct" }, rows.length ? Math.round(score * 100) + "%" : "–"), svl("text", { x: 100, y: 130, class: "ring-cap" }, "HEALTH"));
     const need = counts.bad + counts.orphan + counts.warn;
-    const hero = h("section", { class: "dash-card dash-hero span-4" }, h("div", { class: "dash-hero-in" }, h("div", { class: "dash-glow st-" + rc }), ring,
-      h("div", { class: "dash-hero-text" }, h("div", { class: "dash-hero-h" }, !rows.length ? "No devices yet" : need ? need + " of " + rows.length + " need attention" : "All " + rows.length + " devices answering"),
-        h("div", { class: "dash-hero-s" }, "Polled every " + pollS + " s across the cluster" + (counts.off ? " · " + counts.off + " off" : "")))));
+    const hero = h("section", { class: "dash-card dash-hero span-4" }, h("div", { class: "dash-hero-in" }, h("div", { class: "dash-glow st-" + rcc }), ring,
+      h("div", { class: "dash-hero-text" }, h("div", { class: "dash-hero-h" }, !rows.length ? "No devices yet" : need ? need + " of " + rows.length + " need attention" : nAlerts ? nAlerts + (nAlerts === 1 ? " alert needs" : " alerts need") + " attention" : "All " + rows.length + " devices answering"),
+        h("div", { class: "dash-hero-s" }, (need || !nAlerts ? "" : "All " + rows.length + " devices answering · ") + "Polled every " + pollS + " s across the cluster" + (counts.off ? " · " + counts.off + " off" : "")))));
     const tile = (cls, ic, label, n, line, q) => h("button", { type: "button", class: "dash-tile " + cls + (q && kept.q === q ? " on" : ""), title: q ? "Show only these devices (click again for all)" : "Show all devices",
       onclick: () => setFilter(q && kept.q !== q ? q : "") },
       h("div", { class: "dash-tile-top" }, svl("svg", { viewBox: "0 0 24 24", class: "dash-ico", "aria-hidden": "true" }, svl("path", { d: ic })), h("span", { class: "dash-tile-l" }, label)),
