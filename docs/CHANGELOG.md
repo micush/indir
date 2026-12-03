@@ -1,5 +1,12 @@
 # Changelog
 
+## [v114] - 2026-12-02 — Found it: the Settings page cut every device's watched services down to the first one
+
+The Settings ▸ Devices table has an Options column. It shows a device's options as `services=apache2,chrony,ssh`, and on every save it read the column back by splitting on commas as well as spaces, so `chrony` and `ssh` were taken for options of their own and dropped, and only `services=apache2` was kept. Any save from the Settings page, for any setting (privacy, a login, the Web GUI), wrote that back to every device, which is why the lists shrank "by themselves" and why the history showed *Devices: changed* on unrelated saves. The tshoot bundle shows it: 8 services at 20:36:22, a Settings save at 20:38:27, and the list was `apache2` (the first of them) afterwards.
+
+- The column is now read by white space only, and a value may be up to 500 characters (it was 100, which also dropped long lists). The device form on the Topology page had the same split and the same limit.
+- v113's refusal of a list that shrinks and its history detail stay, so that nothing else can do this unnoticed.
+
 ## [v113] - 2026-12-02 — Watched services can no longer be dropped by an old page; Infoblox no longer alerts on healthy services
 
 From the tshoot bundle: the history recorded the service changes as "Devices: changed" with no detail, so what took the list from nine services to one could not be read back. It could not be proven from the bundle, but the likely cause is a page (or a node) that still ran the code from before *add_services*/*remove_services*, which sends the whole list it knew and replaces what the device had. So:

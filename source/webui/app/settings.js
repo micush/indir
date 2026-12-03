@@ -540,7 +540,9 @@ const ROW_TABLES = {
       if (tags.length) x.tags = tags; else delete x.tags;
       if (c[8] === "skip check") { x.insecure = true; delete x.ca_pem; } else delete x.insecure;
       const opts = {};
-      for (const p of (c[9] || "").split(/[\s,]+/).filter(Boolean)) { const m = /^([a-z_]{1,32})=(\S{1,100})$/.exec(p); if (m) opts[m[1]] = m[2]; }
+      // the pairs are separated by white space only: a value may hold commas (services=apache2,chrony,ssh), and splitting on them kept
+      // the first service and dropped the rest on every save. 
+      for (const p of (c[9] || "").split(/\s+/).filter(Boolean)) { const m = /^([a-z_]{1,32})=(\S{1,500})$/.exec(p); if (m) opts[m[1]] = m[2]; }
       if (Object.keys(opts).length) x.options = opts; else delete x.options;
       // its own poll interval, 30 to 3600 s; empty (or anything else) is the cluster's
       const ps = Number(String(c[10] || "").trim().replace(/\s*s$/i, ""));

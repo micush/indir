@@ -760,8 +760,8 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
       if (!cred) delete x.credential;
       if (v.port && v.port !== portDef(v.platform)) x.port = Number(v.port); else delete x.port;   // the platform's default port is not written
       const opts = {};
-      for (const p of v.opts.split(/[\s,]+/).filter(Boolean)) {
-        const m = /^([a-z_]{1,32})=(\S{1,100})$/.exec(p);
+      for (const p of v.opts.split(/\s+/).filter(Boolean)) {
+        const m = /^([a-z_]{1,32})=(\S{1,500})$/.exec(p);
         if (!m) return "Options are key=value pairs, e.g. snmp_version=3.";
         opts[m[1]] = m[2];
       }
