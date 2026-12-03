@@ -1,5 +1,9 @@
 # Changelog
 
+## [v124] - 2026-12-02 — Ports tab: just the numbers
+
+- The Ports tab takes and shows plain port numbers (`22 80 443`); only TCP is tested, so `tcp/` is no longer asked for (it is still accepted).
+
 ## [v123] - 2026-12-02 — Ports tab
 
 - New **Ports** tab on a device: choose the TCP ports to test (`tcp/80 tcp/443 tcp/22`, or just the numbers). The node that polls the device tries a connection to each one on every poll and shows open, closed (refused) or timeout, with the connect time. Works for every platform, ping devices included, and whether or not the login works.

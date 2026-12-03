@@ -382,22 +382,22 @@ VIEWS.devices = (() => {
   }
 
   // Ports tab: the TCP ports the polling node tries to connect to on the device's address, every poll
-  const portText = (l) => (l || []).map((p) => (p.proto || "tcp") + "/" + p.port).join("  ");
+  const portText = (l) => (l || []).map((p) => p.port).join(" ");
   function portsDialog(name, cur) {
-    const err = h("div"), ta = h("textarea", { rows: "4", spellcheck: "false", placeholder: "tcp/80  tcp/443  tcp/22" }, portText(cur));
+    const err = h("div"), ta = h("textarea", { rows: "4", spellcheck: "false", placeholder: "22 80 443" }, portText(cur));
     dialog("Ports to test on " + name, (close) => [h("form", { onsubmit: async (e) => {
       e.preventDefault();
       const list = [], seen = new Set();
       for (const t of ta.value.split(/[\s,;]+/).filter(Boolean)) {
         const m = /^(?:tcp\/)?(\d{1,5})$/i.exec(t);
-        if (!m || Number(m[1]) < 1 || Number(m[1]) > 65535) { errorBox(err, "“" + t + "” is not a port: write tcp/80 (or just 80), separated by spaces, commas or lines. Only tcp can be tested."); return; }
+        if (!m || Number(m[1]) < 1 || Number(m[1]) > 65535) { errorBox(err, "“" + t + "” is not a port: write port numbers, 1 to 65535, separated by spaces, commas or lines."); return; }
         if (!seen.has(m[1])) { seen.add(m[1]); list.push({ proto: "tcp", port: Number(m[1]) }); }
       }
       if (list.length > 64) { errorBox(err, "Up to 64 ports."); return; }
       try { await invChange(name, { port_checks: list }); close(); api("POST", "/api/nms/recheck?name=" + encodeURIComponent(name)).catch(() => {}); load(); [3000, 8000].forEach((t) => setTimeout(load, t)); } catch (ex) { errorBox(err, ex.message); }
     } },
-    h("p", {}, "Each port is tried with a TCP connection to the device's address on every poll, from the node that polls it. A port that does not accept the connection raises the alert Port not answering."),
-    ta, h("p", { class: "hint" }, "tcp/80 tcp/443 tcp/22, separated by spaces, commas or lines. UDP can't be tested: a closed UDP port says nothing."), err,
+    h("p", {}, "Each port is tried with a TCP connection to the device's address on every poll, from the node that polls it. A port that does not accept the connection raises the alert Port not answering. Only TCP is tested."),
+    ta, h("p", { class: "hint" }, "Port numbers, e.g. 22 80 443, separated by spaces, commas or lines. UDP can't be tested: a closed UDP port says nothing."), err,
     h("div", { class: "toolbar" }, h("button", { class: "btn primary", type: "submit" }, "Save"), h("button", { class: "btn", type: "button", onclick: close }, "Cancel")))]);
     ta.focus();
   }
@@ -745,14 +745,14 @@ VIEWS.devices = (() => {
       const cfg = devData.port_checks || [], got = new Map((sn.port_checks || []).map((r) => [r.proto + "/" + r.port, r]));
       const rows = cfg.map((c) => {
         const k = (c.proto || "tcp") + "/" + c.port, r = got.get(k);
-        return h("tr", {}, h("td", { class: "mono" }, k), h("td", {}, r ? h("span", { class: "pill " + (r.state === "open" ? "ok" : "bad") }, r.state) : h("span", { class: "pill idle" }, "not tested yet")),
+        return h("tr", {}, h("td", { class: "mono" }, c.port), h("td", {}, r ? h("span", { class: "pill " + (r.state === "open" ? "ok" : "bad") }, r.state) : h("span", { class: "pill idle" }, "not tested yet")),
           h("td", { class: "num" }, r && r.rtt_ms != null ? r.rtt_ms.toFixed(1) + " ms" : "–"), h("td", { class: "muted" }, r && r.error ? r.error : ""));
       });
       clear(el).append(
         h("div", { class: "toolbar" }, canEdit() ? h("button", { class: "btn primary", type: "button", onclick: () => portsDialog(dev, cfg) }, cfg.length ? "Choose ports…" : "Add ports…") : null,
           h("span", { class: "muted small" }, cfg.length ? cfg.length + " tested" : "none tested")),
-        cfg.length ? tableCard("Ports", ["Port", "State", "Connect time", "Detail"], rows, () => [["Port", "State", "Connect time (ms)", "Detail"], ...cfg.map((c) => { const r = got.get((c.proto || "tcp") + "/" + c.port) || {}; return [(c.proto || "tcp") + "/" + c.port, r.state || "", r.rtt_ms ?? "", r.error || ""]; })], [2])
-          : h("p", { class: "hint" }, "Choose the TCP ports to test on this device, e.g. tcp/80 tcp/443 tcp/22. Each is tried on every poll; one that does not answer raises an alert and an event."));
+        cfg.length ? tableCard("Ports", ["Port", "State", "Connect time", "Detail"], rows, () => [["Port", "State", "Connect time (ms)", "Detail"], ...cfg.map((c) => { const r = got.get((c.proto || "tcp") + "/" + c.port) || {}; return [c.port, r.state || "", r.rtt_ms ?? "", r.error || ""]; })], [2])
+          : h("p", { class: "hint" }, "Choose the TCP ports to test on this device, e.g. 22 80 443. Each is tried on every poll; one that does not answer raises an alert and an event."));
       return;
     }
     case "Services": {
