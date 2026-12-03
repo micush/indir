@@ -1,5 +1,9 @@
 # Changelog
 
+## [v149] - 2026-12-03 — Device Alerts tab: no "N open" line
+
+The line "4 open" above the Alerts card is gone; the card's own header (title, Show closed, download) is all there is.
+
 ## [v148] - 2026-12-03 — Fix: updates failing with "go build failed: signal: terminated"
 
 From the tshoot bundle of lptxindir02: its updates failed again and again with "go build failed: signal: terminated" and went through after the node was restarted. The queued update was built under the context of the cluster sync round, which is cut off 40 s after the round starts; a round that had already spent most of that (slow peers, the waits before an update) left the build a few seconds, and the build was killed when the round's time ran out (each failure came 40 s after its round began). The build now has its own time (10 minutes) and no longer ends with the round.
