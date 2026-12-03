@@ -1,5 +1,14 @@
 # Changelog
 
+## [v133] - 2026-12-03 — Routes read on their own time, and again after a failure
+
+From a tshoot bundle: the AOS-CX routes had not been read since before the updates (the table stayed empty), although the switch answers them. The routes were the last read of the slow poll (every 6 hours) and got what the facts and the inventory left of its 90 s; a failure was also not tried again for six hours, and its error was gone by the next poll.
+
+- The routes are read with their own time limit (3 minutes), not the rest of the poll's.
+- When the routes have never been read, or the last read failed, they are tried again with each medium poll (every 5 minutes) instead of at the next slow poll.
+- The reason of the last failed read is kept with the device (Routing tab: "The routing table could not be read: …") until a read works.
+- The tshoot bundle's `nms-snapshots.json` also has each device's last poll time, facts time and routes error.
+
 ## [v132] - 2026-12-02 — Code scanning alerts
 
 - The store of the poller only builds a file name from a device name that is one (letters, digits, `.`, `_`, `-`, up to 64, starting with a letter or digit): the series, the snapshots, reads and writes alike.

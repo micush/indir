@@ -69,6 +69,7 @@ type Service struct {
 	fanFn     func(ctx context.Context, m queryMsg, to time.Duration) ([]queryReply, []NodeError) // tests: the cluster's answers
 
 	cancel context.CancelFunc
+	base   context.Context // ends with Stop: what a read that has its own time limit hangs from
 	wg     sync.WaitGroup
 }
 
@@ -119,7 +120,7 @@ func (s *Service) clusterMembers() []Member {
 // Start runs the poller until Stop.
 func (s *Service) Start() {
 	ctx, cancel := context.WithCancel(context.Background())
-	s.cancel = cancel
+	s.cancel, s.base = cancel, ctx
 	s.started = s.now()
 	s.wg.Add(1)
 	go func() {
@@ -140,6 +141,14 @@ func (s *Service) Start() {
 			}
 		}
 	}()
+}
+
+// baseCtx is the context that ends with Stop (Background when the poller was not started, as in tests).
+func (s *Service) baseCtx() context.Context {
+	if s.base != nil {
+		return s.base
+	}
+	return context.Background()
 }
 
 // Stop ends the poller and waits for the polls in flight.
@@ -748,41 +757,51 @@ func (s *Service) read(ctx context.Context, d device.Device, c device.Credential
 			nu.Peers, nu.PeersAt = &rep, now
 		}
 	}
-	if !slow || ctx.Err() != nil {
+	// The routes are read with the slow polls, and again with each medium poll (every few minutes) while they have never been read or
+	// the last read failed: a failure must not leave the table empty for the six hours to the next slow poll.
+	retryRoutes := med && (nu.RoutesAt == 0 || nu.RoutesErr != "")
+	if (!slow && !retryRoutes) || ctx.Err() != nil {
 		return
 	}
-	asked++
-	if f, err := drv.Facts(ctx); err != nil {
-		fail("facts", err)
-	} else {
-		nu.Facts, nu.FactsAt = &f, now
-	}
-	if inv, ok := drv.(device.Inventorier); ok && !nu.Unsupported["inventory"] {
+	if slow {
 		asked++
-		if cs, err := inv.Inventory(ctx); err != nil {
-			if unsupported("inventory", err) {
-				asked--
-			} else {
-				fail("inventory", err)
-			}
+		if f, err := drv.Facts(ctx); err != nil {
+			fail("facts", err)
 		} else {
-			nu.Inventory, nu.InventoryAt = cs, now
+			nu.Facts, nu.FactsAt = &f, now
+		}
+		if inv, ok := drv.(device.Inventorier); ok && !nu.Unsupported["inventory"] {
+			asked++
+			if cs, err := inv.Inventory(ctx); err != nil {
+				if unsupported("inventory", err) {
+					asked--
+				} else {
+					fail("inventory", err)
+				}
+			} else {
+				nu.Inventory, nu.InventoryAt = cs, now
+			}
 		}
 	}
 	if r, ok := drv.(device.Router); ok && !nu.Unsupported["routes"] {
 		asked++
-		if rs, err := r.Routes(ctx); err != nil {
+		// the table has its own time (a large one takes a minute or more to read), not what the facts and the inventory left of the poll's
+		rctx, rcancel := context.WithTimeout(s.baseCtx(), 3*time.Minute)
+		rs, err := r.Routes(rctx)
+		rcancel()
+		if err != nil {
 			if unsupported("routes", err) {
 				asked--
 			} else {
 				fail("routes", err)
+				nu.RoutesErr = strings.TrimPrefix(err.Error(), "routes: ")
 			}
 		} else {
 			nu.RouteCount = len(rs)
 			if len(rs) > maxRoutesKept {
 				rs = rs[:maxRoutesKept]
 			}
-			nu.Routes, nu.RoutesAt = rs, now
+			nu.Routes, nu.RoutesAt, nu.RoutesErr = rs, now, ""
 		}
 	}
 	return

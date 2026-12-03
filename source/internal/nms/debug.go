@@ -23,12 +23,15 @@ func (s *Service) Debug(ctx context.Context) map[string]any {
 		Routes      int               `json:"routes_kept"`
 		RouteCount  int               `json:"route_count"`
 		RoutesAt    int64             `json:"routes_at"`
+		RoutesErr   string            `json:"routes_err,omitempty"`
+		DurationMS  int64             `json:"duration_ms"`
+		FactsAt     int64             `json:"facts_at"`
 		Peers       int               `json:"peers"`
 		PeersAt     int64             `json:"peers_at"`
 	}
 	var sums []sum
 	for _, sn := range s.Store.Snapshots() {
-		x := sum{Device: sn.Device, Status: sn.Status, Detail: sn.Detail, At: sn.At, Errors: sn.Errors, Unsupported: sn.Unsupported, Ports: len(sn.Ports), Routes: len(sn.Routes), RouteCount: sn.RouteCount, RoutesAt: sn.RoutesAt, PeersAt: sn.PeersAt}
+		x := sum{Device: sn.Device, Status: sn.Status, Detail: sn.Detail, At: sn.At, Errors: sn.Errors, Unsupported: sn.Unsupported, Ports: len(sn.Ports), Routes: len(sn.Routes), RouteCount: sn.RouteCount, RoutesAt: sn.RoutesAt, RoutesErr: sn.RoutesErr, DurationMS: sn.DurationMS, FactsAt: sn.FactsAt, PeersAt: sn.PeersAt}
 		if sn.Peers != nil {
 			x.Peers = len(sn.Peers.Peers)
 		}
