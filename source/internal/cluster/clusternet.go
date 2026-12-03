@@ -521,7 +521,9 @@ func (c *Cluster) peerAuth(h func(http.ResponseWriter, *http.Request, ClusterPee
 				}
 			}
 		}
-		h(rw, r, caller, body)
+		zw, done := gzipJSON(rw, r)
+		defer done()
+		h(zw, r, caller, body)
 	}
 }
 

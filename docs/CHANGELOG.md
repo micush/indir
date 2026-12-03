@@ -1,5 +1,9 @@
 # Changelog
 
+## [v152] - 2026-12-03 — Node-to-node answers are compressed
+
+The JSON that a node answers another node with (the overview, snapshots, states, events, samples) is sent gzip-compressed when the asking node says it can read it, which Go's HTTP client does on its own, so nothing changes on the asking side, and an older node that does not ask gets the plain text as before. Archives (releases, troubleshooting bundles) are not compressed again. The text compresses to a fraction of its size, which is what matters across the WAN.
+
 ## [v151] - 2026-12-03 — Devices and Dashboard from memory
 
 Devices, the Dashboard and the device list no longer wait on the other nodes across the WAN:
