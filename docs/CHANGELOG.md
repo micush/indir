@@ -1,5 +1,15 @@
 # Changelog
 
+## [v113] - 2026-12-02 — Watched services can no longer be dropped by an old page; Infoblox no longer alerts on healthy services
+
+From the tshoot bundle: the history recorded the service changes as "Devices: changed" with no detail, so what took the list from nine services to one could not be read back. It could not be proven from the bundle, but the likely cause is a page (or a node) that still ran the code from before *add_services*/*remove_services*, which sends the whole list it knew and replaces what the device had. So:
+
+- **A list that drops watched services is refused** unless the request says it means to (the *Edit device* dialog does when the Options box is changed). A page from before the change gets "reload the page" and nothing is changed.
+- **The config history says what changed in a device:** "observium: services a,b,c → apache2", the fields changed otherwise (address, tags, option names). When services go missing again, the entry shows which save did it and who sent it.
+- **Infoblox:** the alert *Power supply, fan or sensor failed* was raised for every service that was *working* (and *inactive* ones: OSPF, OSPF6 switched off). Both are fine now; a service that is failed or in warning still alerts.
+
+If the services vanish again after every node runs v113, the history entry now names the save, and the tshoot will show it.
+
 ## [v112] - 2026-12-02 — Infoblox NIOS: the device is the grid
 
 A NIOS device is the grid it is reached through, not only the member whose address it is. Inventory, Health and Interfaces now list every member (Interfaces and Health name each one: *ns1/lan1*, *ns1 DNS*); v111 had narrowed Health to one member. The facts (host name, model, serial) stay the member that answered.

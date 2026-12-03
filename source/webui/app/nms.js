@@ -300,6 +300,7 @@ VIEWS.devices = (() => {
         for (const k of Object.keys(d.options || {})) if (!(k in opts)) od[k] = null;
         for (const [k, val] of Object.entries(opts)) if ((d.options || {})[k] !== val) od[k] = val;
         if (Object.keys(od).length) set.options = od;
+        if ("services" in od) set.replace_services = true;   // typed in this dialog: the list is meant to be replaced
         if (tags.join(" ") !== (d.tags || []).join(" ")) set.tags = tags;
         if ((v("cert") === "skip check") !== !!d.insecure) set.insecure = v("cert") === "skip check";
         if (Number(ev || 0) !== (d.poll_s || 0)) set.poll_s = Number(ev || 0);

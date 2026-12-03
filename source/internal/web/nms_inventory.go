@@ -56,13 +56,16 @@ type invSet struct {
 	RemoveTags []string           `json:"remove_tags"`
 	Options    map[string]*string `json:"options"`
 	// the watched services are added to and removed from the list the device has now (not replaced by a list the caller read earlier)
-	AddServices    []string `json:"add_services"`
-	RemoveServices []string `json:"remove_services"`
-	Insecure       *bool    `json:"insecure"`
-	CAPEM          *string  `json:"ca_pem"`
-	Disabled       *bool    `json:"disabled"`
-	PollNode       *string  `json:"poll_node"`
-	PollSec        *int     `json:"poll_s"` // 0: the cluster's poll interval
+	// ReplaceServices says that options.services is meant to replace the list (the Edit dialog, a script).  Without it a list that
+	// drops names is refused: a page from before the add_services/remove_services calls replaced the whole list with what it knew.
+	ReplaceServices bool     `json:"replace_services"`
+	AddServices     []string `json:"add_services"`
+	RemoveServices  []string `json:"remove_services"`
+	Insecure        *bool    `json:"insecure"`
+	CAPEM           *string  `json:"ca_pem"`
+	Disabled        *bool    `json:"disabled"`
+	PollNode        *string  `json:"poll_node"`
+	PollSec         *int     `json:"poll_s"` // 0: the cluster's poll interval
 }
 
 func invGateways(dc *core.DaemonConfig) []InvGateway {
@@ -272,6 +275,22 @@ func ApplyInvChange(dc *core.DaemonConfig, ch InvChange) (string, string, error)
 	}
 	if len(s.AddTags)+len(s.RemoveTags) > 0 && s.Tags == nil {
 		did = append(did, "tags")
+	}
+	if v, ok := s.Options["services"]; ok && !s.ReplaceServices && len(s.AddServices)+len(s.RemoveServices) == 0 {
+		have, _ := device.ParseServices(d.Options["services"])
+		var want []string
+		if v != nil {
+			want, _ = device.ParseServices(*v)
+		}
+		var lost []string
+		for _, n := range have {
+			if !core.ContainsStr(want, n) {
+				lost = append(lost, n)
+			}
+		}
+		if len(lost) > 0 {
+			return "", "", fmt.Errorf("change: this would drop %d watched service(s) of %s (%s). The page is older than the daemon: reload it (Ctrl+F5) and choose the services again. To replace the list on purpose send replace_services: true. Nothing was changed", len(lost), name, strings.Join(lost, ", "))
+		}
 	}
 	if len(s.AddServices)+len(s.RemoveServices) > 0 {
 		cur, _ := device.ParseServices(d.Options["services"])

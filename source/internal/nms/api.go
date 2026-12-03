@@ -484,9 +484,9 @@ type AlertState struct {
 
 // partGood are the states that mean a power supply, fan or sensor is fine, or that its slot is empty, written as partOK
 // compares them: lower case, without spaces, hyphens or underscores.  IOS-XE says "Norm" for fine and "NotExist" for an
-// empty slot; ENVMON "ok" and "not present"; other systems "normal", "good", "absent", "not installed".
+// empty slot; NIOS "working" and, for a service that is switched off, "inactive"; ENVMON "ok" and "not present"; other systems "normal", "good", "absent", "not installed".
 var partGood = map[string]bool{"": true, "ok": true, "normal": true, "norm": true, "good": true, "green": true, "running": true,
-	"up": true, "on": true, "online": true, "poweron": true, "completed": true,
+	"up": true, "on": true, "online": true, "poweron": true, "completed": true, "working": true, "inactive": true,
 	"notpresent": true, "notexist": true, "notexists": true, "absent": true, "notinstalled": true, "empty": true}
 
 // partOK says whether a part's state is fine (or its slot empty), however the device spells it.

@@ -30,3 +30,25 @@ func TestInvChangeServicesMerge(t *testing.T) {
 		t.Errorf("last one removed: %q %v", got, dc.Settings.Devices[0].Options)
 	}
 }
+
+// A page from before add_services/remove_services sent the whole list; a list that drops names is refused unless it is meant.
+func TestInvChangeRefusesShrinkingList(t *testing.T) {
+	dc := &core.DaemonConfig{}
+	dc.Settings.Devices = []device.Device{{Name: "h", Platform: "linux", Address: "h", Options: map[string]string{"services": "a,b,c"}}}
+	set := func(s string) error {
+		_, _, err := ApplyInvChange(dc, InvChange{Op: "change", Name: "h", Set: json.RawMessage(s)})
+		return err
+	}
+	if err := set(`{"options":{"services":"apache2"}}`); err == nil || dc.Settings.Devices[0].Options["services"] != "a,b,c" {
+		t.Fatalf("a shrinking list was taken: %v %q", err, dc.Settings.Devices[0].Options["services"])
+	}
+	if err := set(`{"options":{"services":null}}`); err == nil {
+		t.Fatal("removing the option dropped the list")
+	}
+	if err := set(`{"options":{"services":"a,b,c,d"}}`); err != nil {
+		t.Fatalf("a list that only grows is fine: %v", err)
+	}
+	if err := set(`{"options":{"services":"x"},"replace_services":true}`); err != nil || dc.Settings.Devices[0].Options["services"] != "x" {
+		t.Fatalf("a replacement that says so: %v", err)
+	}
+}

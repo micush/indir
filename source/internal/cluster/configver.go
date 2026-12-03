@@ -542,7 +542,7 @@ func configSections(a, b *core.DaemonConfig) []Section {
 		}
 		out = append(out, Section{"Devices", strings.Join(parts, ", ")})
 	} else if !reflect.DeepEqual(a.Settings.Devices, b.Settings.Devices) {
-		out = append(out, Section{"Devices", "changed"})
+		out = append(out, Section{"Devices", deviceChanges(a.Settings.Devices, b.Settings.Devices)})
 	}
 	if !reflect.DeepEqual(a.Settings.DeviceCredentials, b.Settings.DeviceCredentials) { // secrets: only their number
 		out = append(out, Section{"Device credentials", fmt.Sprintf("changed (%d now)", len(b.Settings.DeviceCredentials))})
@@ -646,4 +646,63 @@ func deviceNames(l []device.Device) []string {
 		out = append(out, d.Name)
 	}
 	return out
+}
+
+// deviceChanges says which devices differ between two lists and in what: the fields, and for a watched-services list what it was and
+// what it became (a list that shrinks is what to look for when services go missing).
+func deviceChanges(a, b []device.Device) string {
+	was := map[string]device.Device{}
+	for _, d := range a {
+		was[d.Name] = d
+	}
+	var parts []string
+	for _, d := range b {
+		o, ok := was[d.Name]
+		if !ok || reflect.DeepEqual(o, d) {
+			continue
+		}
+		var f []string
+		add := func(name string, x, y any) {
+			if !reflect.DeepEqual(x, y) {
+				f = append(f, name)
+			}
+		}
+		add("platform", o.Platform, d.Platform)
+		add("address", o.Address, d.Address)
+		add("port", o.Port, d.Port)
+		add("credential", o.Credential, d.Credential)
+		add("tags", o.Tags, d.Tags)
+		add("certificate", [2]any{o.Insecure, o.CAPEM}, [2]any{d.Insecure, d.CAPEM})
+		add("disabled", o.Disabled, d.Disabled)
+		add("poll", [3]any{o.PollNode, o.PollSec, o.PollTimeoutSec}, [3]any{d.PollNode, d.PollSec, d.PollTimeoutSec})
+		keys := map[string]bool{}
+		for k := range o.Options {
+			keys[k] = true
+		}
+		for k := range d.Options {
+			keys[k] = true
+		}
+		var ks []string
+		for k := range keys {
+			if o.Options[k] != d.Options[k] {
+				ks = append(ks, k)
+			}
+		}
+		sort.Strings(ks)
+		for _, k := range ks {
+			if k == "services" {
+				f = append(f, "services "+o.Options[k]+" → "+d.Options[k])
+			} else {
+				f = append(f, "option "+k)
+			}
+		}
+		if len(f) == 0 {
+			f = []string{"changed"}
+		}
+		parts = append(parts, d.Name+": "+strings.Join(f, ", "))
+	}
+	if len(parts) == 0 {
+		return "changed"
+	}
+	return strings.Join(parts, "; ")
 }
