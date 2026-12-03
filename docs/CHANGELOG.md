@@ -1,8 +1,12 @@
 # Changelog
 
+## [v144] - 2026-12-03 — Device Alerts tab: "Show closed" in the card header
+
+"Show closed" sits in the header of the Alerts card (beside the title), not above it; the card stays on screen with "No open alerts for this device." when nothing is open, so the box can still be ticked.
+
 ## [v143] - 2026-12-03 — Device Alerts tab: open alerts only
 
-The Alerts tab of a device lists only the open alerts; a "Show closed" box (off by default, as on the Alerts page) adds the closed ones.
+The Alerts tab of a device lists only the open alerts; a "Show closed" box in the card header (off by default) adds the closed ones.
 
 ## [v142] - 2026-12-03 — A device opens on the right tab
 
