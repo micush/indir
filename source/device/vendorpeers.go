@@ -176,7 +176,8 @@ func (a *aoscx) PeersFrom(r Routing) PeerReport {
 						st = strings.ToLower(s1(stm, "bgp_peer_state", "state"))
 					}
 					p := Peer{Protocol: "bgp", Address: addr, RemoteAS: num(n["remote_as"]), State: st, Up: st == "established", VRF: vrf}
-					if b, ok := n["shutdown"].(bool); ok && b {
+					// switched off on the switch ("shutdown" under the neighbor): the attribute is a boolean, a string on some releases
+					if b, ok := n["shutdown"].(bool); ok && b || strings.EqualFold(s1(n, "shutdown"), "true") || strings.EqualFold(s1(n, "status.admin_state"), "down") || strings.EqualFold(s1(n, "admin_state"), "down") {
 						p.AdminDown = true
 					}
 					if p.Up {

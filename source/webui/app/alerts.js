@@ -107,10 +107,6 @@ VIEWS.alerts = (() => {
         h("div", { class: "toolbar" }, chip("all", "All", liveAll.length), chip("critical", "Critical", liveAll.filter((a) => a.severity === "critical").length), chip("warning", "Warning", liveAll.filter((a) => a.severity === "warning").length),
           chip("silenced", "Silenced", liveAll.filter((a) => a.silenced_until).length), h("span", { class: "grow" }), h("label", { class: "nt-opt" }, closedBox, " Show closed"), NMS.localBox(() => { last = ""; draw(v); })),
         names.length ? h("div", { class: "alist" }, ...names.map(grp)) : h("div", { class: "empty" }, showClosed || flt !== "all" ? "Nothing matches." : "No open alerts.")));
-      if (v.silences.length) box.append(section("Silences",
-        h("div", { class: "scroll" }, h("table", { class: "tight" },
-          h("thead", {}, h("tr", {}, ["Alert", "Subject", ...(v.clustered ? ["Node"] : []), "Until", "By"].map((x) => h("th", {}, x)))),
-          h("tbody", {}, v.silences.map((s) => h("tr", {}, h("td", {}, (rules[s.rule] || { title: s.rule || "any" }).title), h("td", { class: "mono" }, s.subject || "any"), ...(v.clustered ? [h("td", {}, s._node)] : []), h("td", {}, at(s.until)), h("td", {}, s.by || ""))))))));
     } finally { morph(real, box); box = real; }
   }
   return {

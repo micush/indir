@@ -610,7 +610,7 @@ func (e *AlertEngine) Silence(id string, minutes int, by string) error {
 	e.silences = keep
 	if minutes > 0 {
 		e.silences = append(e.silences, Silence{ID: newAlertID(), Rule: a.Rule, Subject: a.Subject, Until: now + int64(minutes)*60, By: by, Created: now})
-		core.Infof("alerts: %q silenced %q (%s) for %d minutes", by, a.Title, a.Subject, minutes)
+		core.Infof("alerts: %q silenced %q (%s) for %d minutes, until %s", by, a.Title, a.Subject, minutes, time.Unix(now+int64(minutes)*60, 0).Format("2006-01-02 15:04:05"))
 	} else {
 		core.Infof("alerts: %q ended the silence of %q (%s)", by, a.Title, a.Subject)
 	}

@@ -1,5 +1,9 @@
 # Changelog
 
+## [v140] - 2026-12-03 — No Silences card
+
+The Silences card is gone from the Alerts page. A silence is written to the log when it is made, with who made it, the alert, how long and until when (and when it is ended); a shut-down BGP neighbor on ArubaOS-CX is read more broadly as "switched off" (shutdown as a boolean or a string, or an admin state of down), and the tshoot bundle now carries the raw bgp_routers answer, so a neighbor that was shut down on purpose and still raises an alert can be checked against what the switch says. A silenced alert still shows in its group, marked silenced, and can be unsilenced from its right-click menu.
+
 ## [v139] - 2026-12-03 — Alerts page: one group per device
 
 The alerts list is no longer a seven-column table. Alerts are grouped by device: one line per device (name, how many alerts, a critical and a warning count), opened to one slim line per alert (severity dot, title, what is wrong without the device name repeated, how long). The first line is open while five devices or fewer have alerts, and closed above that; a click on the line changes it. Filter chips (All, Critical, Warning, Silenced) replace the wide table; "Show closed" and "Local time" stay on the right. Right-click an alert for the same menu as before; right-click a device for Acknowledge all, Silence all and Mark all resolved. The node, the count (×N), the start time and the state are in the hover text.
