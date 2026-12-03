@@ -211,18 +211,39 @@ func (n *nios) Resources(ctx context.Context) (Resources, error) {
 		out.Storage = append(out.Storage, Storage{Name: "object capacity " + str(r["name"]), UsedPercent: flt(r["percent_used"])})
 	}
 	ms := rows(d.Protocols["members"])
+	if m := n.self(rows(d.Protocols["members"])); m != nil && len(ms) > 1 {
+		ms = []map[string]any{m} // the device is one member of the grid: its own services
+	}
 	for _, m := range ms {
-		for _, ni := range rows(m["node_info"]) {
+		nodes := rows(m["node_info"])
+		for i, ni := range nodes {
 			for _, s := range rows(ni["service_status"]) {
 				name := str(s["service"])
+				if len(nodes) > 1 { // a pair: each node has its own
+					name = "node " + strconv.Itoa(i+1) + " " + name
+				}
 				if len(ms) > 1 {
 					name = str(m["host_name"]) + " " + name
 				}
-				out.Sensors = append(out.Sensors, Sensor{Name: name, Kind: "other", State: strings.ToLower(str(s["status"])), Raw: s})
+				out.Sensors = append(out.Sensors, Sensor{Name: name, Kind: niosKind(str(s["service"])), State: strings.ToLower(str(s["status"])), Raw: s})
 			}
 		}
 	}
 	return out, nil
+}
+
+// niosKind sorts a service of the appliance (FAN1, CPU1_TEMP, POWER2, DNS) into the kind the Health tab groups by.
+func niosKind(svc string) string {
+	u := strings.ToUpper(svc)
+	switch {
+	case strings.HasPrefix(u, "FAN"):
+		return "fan"
+	case strings.Contains(u, "TEMP"):
+		return "temperature"
+	case strings.HasPrefix(u, "POWER") || strings.HasPrefix(u, "PSU"):
+		return "psu"
+	}
+	return "service"
 }
 
 // Inventory is the hardware of the grid: one entry per member (the member the device is, or every member), with the model of its

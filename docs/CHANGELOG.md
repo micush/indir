@@ -1,5 +1,12 @@
 # Changelog
 
+## [v111] - 2026-12-02 — Infoblox NIOS: health that reads right
+
+- A service that is *working* was drawn red; it is green now, and an *inactive* one is grey. FAILED and WARNING keep their colours.
+- The Health tab listed the services of every member of the grid. It now lists only the member the device is (when the address is one of the members'); a grid address still lists all, each with its member's name.
+- A member that is an HA pair gave every service twice under one name; each is now named for its node ("node 1 CPU_USAGE").
+- FAN, TEMP and POWER services are sorted as fans, temperatures and power supplies instead of "other"; the rest are services.
+
 ## [v110] - 2026-12-02 — Fix: the word "null" at the bottom of the Routing tab
 
 When the device had nothing it could not read, an empty value was handed to the page as text and drawn as "null". It is left out now.

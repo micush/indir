@@ -22,8 +22,8 @@ const NMS = (() => {
   // A state, however the device spells it ("Norm", "NotExist", "not-present"): fine is green, an empty slot grey, a warning amber,
   // anything else red.  The alert rules read states the same way (internal/nms partOK).
   const stateKey = (s) => String(s || "").toLowerCase().replace(/[\s_-]+/g, "");
-  const STATE_FINE = new Set(["ok", "normal", "norm", "good", "green", "running", "up", "on", "online", "connected", "poweron", "completed"]);
-  const STATE_EMPTY = new Set(["notpresent", "notexist", "notexists", "absent", "notinstalled", "empty"]);
+  const STATE_FINE = new Set(["ok", "normal", "norm", "good", "green", "running", "up", "on", "online", "connected", "poweron", "completed", "working"]);
+  const STATE_EMPTY = new Set(["notpresent", "notexist", "notexists", "absent", "notinstalled", "empty", "inactive"]);
   const STATE_WARN = new Set(["warning", "warn", "minor", "degraded"]);
   const stateClass = (s) => { const k = stateKey(s); return STATE_FINE.has(k) ? "ok" : STATE_EMPTY.has(k) ? "" : STATE_WARN.has(k) ? "warn" : "bad"; };
   const statePill = (s) => { if (!s) return h("span", { class: "muted" }, "–"); return h("span", { class: "pill " + stateClass(s) }, s); };
