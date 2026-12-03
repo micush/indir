@@ -124,6 +124,11 @@ func cxAnswers() map[string]any {
 		"/system/interfaces/1%2F1%2F1/lldp_neighbors?depth=2": J{"aa:bb,1/1/1": J{"chassis_id": "aa:bb:cc:00:00:99", "port_id": "Gi0/1",
 			"neighbor_info": J{"chassis_name": "core", "chassis_description": "Aruba", "mgmt_ip_list": "10.0.0.9,fe80::1", "port_description": "to sw1"}}},
 		"/system/vrfs?depth=1": J{"default": "/rest/v10.09/system/vrfs/default", "mgmt": "/rest/v10.09/system/vrfs/mgmt"},
+		// depth 2: the routes with their next hops only as a link, as the switch answers it
+		"/system/vrfs/default/routes?depth=2": J{
+			"10.9.0.0%2F24": J{"prefix": "10.9.0.0/24", "from": "ospf", "distance": 110, "metric": 20, "nexthops": "/rest/v10.09/system/vrfs/default/routes/10.9.0.0%2F24/nexthops"},
+			"0.0.0.0%2F0":   J{"prefix": "0.0.0.0/0", "from": "static", "distance": 1, "nexthops": "/rest/v10.09/system/vrfs/default/routes/0.0.0.0%2F0/nexthops"},
+		},
 		"/system/vrfs/default/routes?depth=3": J{
 			"10.9.0.0%2F24": J{"prefix": "10.9.0.0/24", "from": "ospf", "distance": 110, "metric": 20, "address_family": "ipv4", "nexthops": J{
 				"a": J{"ip_address": "10.0.0.2", "port": J{"1%2F1%2F1": "/rest/v10.09/system/interfaces/1%2F1%2F1"}},

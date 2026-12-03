@@ -78,11 +78,24 @@ func (a *aoscx) get(ctx context.Context, p string) (any, error) {
 	if err := a.login(ctx); err != nil {
 		return nil, err
 	}
-	var v any
-	if err := a.api.getJSON(ctx, a.path(p), &v); err != nil {
-		return nil, err
+	// The switch allows few bulk requests of a kind at a time (429: "Route resource bulk request(s) limit reached"): another reader
+	// (a person, another poller) has one in progress.  Ask again after a pause rather than give up.
+	for try := 1; ; try++ {
+		var v any
+		err := a.api.getJSON(ctx, a.path(p), &v)
+		var se *statusError
+		if err == nil {
+			return v, nil
+		}
+		if !errors.As(err, &se) || se.Code != http.StatusTooManyRequests || try >= 6 {
+			return nil, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, err
+		case <-time.After(time.Duration(try) * 3 * time.Second):
+		}
 	}
-	return v, nil
 }
 
 // getSel reads a resource once for each selector and merges what the answers say about it (status over configuration);
@@ -496,43 +509,44 @@ func (a *aoscx) Routes(ctx context.Context) ([]Route, error) {
 		return nil, err
 	}
 	var out []Route
-	var tried []string // what each way of asking said, for the report when nothing came back
 	for _, vrf := range vrfs {
-		// The routes are state, not configuration: the status selector is tried first (without one a switch may answer the configuration,
-		// which has no routes).  Each way of asking is tried in turn until one gives routes; a switch that refuses one (an older release
-		// without depth 3 or without that selector) is asked the next way.
+		// Depth 2 answers every route with its attributes (the next hops are only a link there) in one request, which a switch with a large
+		// table gives in a few seconds; depth 3 has the next hops in it but is far larger (it can run past a minute, or past the 32 MB
+		// the reader takes).  So: depth 2 first, then depth 3 for the next hops with the time that is left, and the depth-2 routes stand if
+		// depth 3 does not come.
 		base := "/system/vrfs/" + cxEsc(vrf) + "/routes"
-		var got []Route
-		for _, w := range []struct{ q, sel string }{{"?depth=3", "status"}, {"?depth=3", ""}, {"?depth=2", "status"}, {"?depth=2", ""}} {
-			var v any
-			var err error
-			if w.sel != "" {
-				var m map[string]any
-				if m, err = a.getSel(ctx, base+w.q, w.sel); err == nil {
-					v = m
+		v, err := a.get(ctx, base+"?depth=2")
+		if err != nil {
+			if isDeviceRefusal(err) && !isTooMany(err) {
+				continue // a VRF without the resource
+			}
+			return nil, err
+		}
+		got := cxRoutes(v, vrf)
+		if len(got) == 0 {
+			continue
+		}
+		budget := 75 * time.Second
+		if dl, ok := ctx.Deadline(); ok {
+			budget = min(budget, time.Until(dl)-10*time.Second)
+		}
+		if budget >= 15*time.Second {
+			cctx, cancel := context.WithTimeout(ctx, budget)
+			if v3, err := a.get(cctx, base+"?depth=3"); err == nil {
+				if full := cxRoutes(v3, vrf); len(full) >= len(got) {
+					got = full
 				}
-			} else {
-				v, err = a.get(ctx, base+w.q)
 			}
-			if err != nil {
-				if !isDeviceRefusal(err) {
-					return nil, err
-				}
-				tried = append(tried, vrf+" "+w.q+" "+w.sel+": "+err.Error())
-				continue
-			}
-			if got = cxRoutes(v, vrf); len(got) > 0 {
-				break
-			}
-			tried = append(tried, vrf+" "+w.q+" "+w.sel+": no routes in the answer")
+			cancel()
 		}
 		out = append(out, got...)
 	}
-	if len(out) == 0 && len(tried) > 0 {
-		// no route at all from any VRF (the default VRF always has its connected routes): say what the switch answered
-		return nil, fmt.Errorf("no routes read from the switch (%s)", strings.Join(tried, "; "))
-	}
 	return out, nil
+}
+
+func isTooMany(err error) bool {
+	var se *statusError
+	return errors.As(err, &se) && se.Code == http.StatusTooManyRequests
 }
 
 // cxRoutes turns the answer for a VRF's routes (a collection keyed by prefix and source) into routes, one per next hop.

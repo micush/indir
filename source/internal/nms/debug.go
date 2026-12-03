@@ -51,8 +51,7 @@ func (s *Service) Debug(ctx context.Context) map[string]any {
 			answers["raw"] = "this driver cannot show raw answers"
 			drv.Close(context.Background())
 		} else {
-			for _, p := range []string{"/system/vrfs?depth=1", "/system/vrfs/default/routes?depth=1", "/system/vrfs/default/routes?depth=2&selector=status", "/system/vrfs/default/routes?depth=2",
-				"/system/vrfs/default/routes?depth=3&selector=status", "/system/vrfs/default/ribs?depth=2", "/system/vrfs/default/bfd_sessions?depth=2&selector=status", "/system/vrfs/default/bfd_sessions?depth=2"} {
+			for _, p := range []string{"/system/vrfs?depth=1", "/system/vrfs/default/routes?depth=1", "/system/vrfs/default/bfd_sessions?depth=2"} {
 				if v, err := rg.RawGet(cctx, p); err != nil {
 					answers[p] = "error: " + err.Error()
 				} else {

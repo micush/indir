@@ -1,5 +1,13 @@
 # Changelog
 
+## [v131] - 2026-12-02 — ArubaOS-CX routing table
+
+From a tshoot bundle: the switch answered every routes request with HTTP 429 ("Route resource bulk request(s) limit reached" — it allows few bulk reads of the routes at a time), and the answer for depth 3 (with the next hops) is too large to come in time. The driver read both as "nothing there".
+
+- A 429 is now asked again after a pause (3 s, 6 s, … up to 6 times) instead of being taken as no answer, and if it keeps coming the error is shown on the Routing tab.
+- The routes are read at depth 2 (every route and its attributes, in one request), then at depth 3 for the next hops and interfaces with the time that is left in the poll; if depth 3 does not come, the routes are shown without next hops.
+- The tshoot bundle's AOS-CX answers are fewer, so the bundle does not itself keep the switch busy.
+
 ## [v130] - 2026-12-02 — ArubaOS-CX BFD state; the tshoot bundle shows what the devices answer
 
 - **ArubaOS-CX BFD**: the session state is read from `state.session` (the REST schema's state is an object: session, async, echo, remote); sessions were listed as "unknown". The port comes from `src_port` too.
