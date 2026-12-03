@@ -68,7 +68,9 @@ func (m *Mgmt) UpdateTick(ctx context.Context) {
 		return
 	}
 	m.upd.SetWaiting("")
-	if _, err := m.upd.Apply(ctx, self, "queued update"); err != nil {
+	// the build is not bound to this round's deadline: the sync loop gives a round 40 s, and a round that spent most of it (slow peers, the
+	// waits above) left the build only what remained, then killed it ("go build failed: signal: terminated")
+	if _, err := m.upd.Apply(context.WithoutCancel(ctx), self, "queued update"); err != nil {
 		core.Debugf("update: %v", err)
 		return
 	}

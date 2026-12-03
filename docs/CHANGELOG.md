@@ -1,5 +1,9 @@
 # Changelog
 
+## [v148] - 2026-12-03 — Fix: updates failing with "go build failed: signal: terminated"
+
+From the tshoot bundle of lptxindir02: its updates failed again and again with "go build failed: signal: terminated" and went through after the node was restarted. The queued update was built under the context of the cluster sync round, which is cut off 40 s after the round starts; a round that had already spent most of that (slow peers, the waits before an update) left the build a few seconds, and the build was killed when the round's time ran out (each failure came 40 s after its round began). The build now has its own time (10 minutes) and no longer ends with the round.
+
 ## [v147] - 2026-12-03 — A node that is down is an alert; the device Alerts tab is back
 
 - The "Not every node answered" line is gone from the Dashboard. A cluster node that does not answer the others is now an alert of its own, "Cluster node not answering" (critical, after 1 minute, like the other rules; it can be changed or switched off under Configure ▸ Alerts). One node reports it for the cluster: the first node, by address, that answers, so that three live nodes do not raise the same alert three times.
