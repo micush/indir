@@ -11,6 +11,7 @@ var AlertDefs = []alertDef{
 	{ID: "memory_high", Title: "Memory nearly full", Subject: "", Kind: "value", Sev: "warning", On: true, Unit: "% memory", Thresh: 90, ForMin: 15, Go: "host"},
 	{ID: "device_down", Title: "Device not answering", Subject: "device", Kind: "updown", Sev: "critical", On: true, DefMode: "minutes", DefAfter: 2, Go: "devices"},
 	{ID: "device_session_down", Title: "Routing session down", Subject: "session", Kind: "updown", Sev: "critical", On: true, DefMode: "minutes", DefAfter: 1, Go: "devices"},
+	{ID: "device_bfd_down", Title: "BFD session down", Subject: "session", Kind: "updown", Sev: "warning", On: true, DefMode: "minutes", DefAfter: 1, Go: "devices"},
 	{ID: "device_part_failed", Title: "Power supply, fan or sensor failed", Subject: "part", Kind: "updown", Sev: "critical", On: true, DefMode: "minutes", DefAfter: 2, Go: "devices"},
 	{ID: "device_probe_failing", Title: "SLA probe failing", Subject: "probe", Kind: "updown", Sev: "warning", On: true, DefMode: "minutes", DefAfter: 3, Go: "devices"},
 	{ID: "device_service_down", Title: "Service not running", Subject: "service", Kind: "updown", Sev: "warning", On: true, DefMode: "minutes", DefAfter: 2, Go: "devices"},

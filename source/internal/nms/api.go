@@ -547,7 +547,11 @@ func (s *Service) AlertStates() []AlertState {
 				if p.AdminDown {
 					continue
 				}
-				out = append(out, AlertState{Rule: "device_session_down", Subject: d + " " + p.Protocol + " " + p.VRF + " " + p.Address, Bad: !p.Up,
+				rule := "device_session_down"
+				if strings.EqualFold(p.Protocol, "bfd") {
+					rule = "device_bfd_down" // a warning of its own: BFD down is not a lost route
+				}
+				out = append(out, AlertState{Rule: rule, Subject: d + " " + p.Protocol + " " + p.VRF + " " + p.Address, Bad: !p.Up,
 					Message: d + ": " + peerText(p) + " is " + p.State})
 			}
 		}
