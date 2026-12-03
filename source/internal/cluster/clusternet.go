@@ -240,6 +240,37 @@ func (c *Cluster) PeerDown(addr string) bool {
 	return pi != nil && !pi.Reachable
 }
 
+// PeerHealth is the state of every other node as the last status round saw it: the name it gave (its address while it has given none)
+// and whether it answered.  The nodes are in address order, and Self says whether this node is the first of those that answer, the one
+// that speaks for the cluster when it reports a node that is gone (so that every live node does not report the same one).
+func (c *Cluster) PeerHealth() (peers []PeerState, self bool) {
+	snap := c.Node.Snapshot()
+	c.Mu.Lock()
+	defer c.Mu.Unlock()
+	self = true
+	for _, p := range snap.Peers {
+		ps := PeerState{Addr: p.Addr, Name: p.Addr, Up: true}
+		if pi := c.Info[p.Addr]; pi != nil {
+			ps.Up = pi.Reachable
+			if pi.Msg.Hostname != "" {
+				ps.Name = pi.Msg.Hostname
+			}
+		}
+		if ps.Up && p.Addr < snap.SelfAddr {
+			self = false
+		}
+		peers = append(peers, ps)
+	}
+	sort.Slice(peers, func(i, j int) bool { return peers[i].Addr < peers[j].Addr })
+	return peers, self
+}
+
+// PeerState is one other node, for the alert about a node that does not answer.
+type PeerState struct {
+	Addr, Name string
+	Up         bool
+}
+
 func (c *Cluster) Enabled() bool {
 	c.Mu.Lock()
 	defer c.Mu.Unlock()

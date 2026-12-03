@@ -333,14 +333,13 @@ VIEWS.dashboard = (() => {
   function draw() {
     if (!data) return;
     const { d, cl, alerts, mcp, gws } = data;
-    const errs = (d.errors || []).length ? h("div", { class: "warnline small" }, "Not every node answered: " + d.errors.map((e) => e.node + " (" + e.error + ")").join(", ")) : null;
     const grid = h("div", { class: "dash" + (drawn ? "" : " dash-in") },
       healthRing(d, alerts), tiles(d, alerts), throughput(d),
       // two rows of two: the cards of a row are as tall as each other (Busiest interfaces as Events, the gauges as the device
       // map), so there is no hole beside a short card; the narrower card of each row is on the left
       topIfs(d), events(d), gauges(d), heatGrid(d, alerts),
       clusterCard(cl, gws, mcp));
-    clear(body).append(...(errs ? [errs] : []), grid);
+    clear(body).append(grid);
     drawn = true;
   }
   return {

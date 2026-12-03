@@ -1012,8 +1012,8 @@ VIEWS.devices = (() => {
             h("td", {}, a.title), h("td", { class: "wrap" }, a.message), h("td", {}, when(a.opened), h("div", { class: "small muted" }, a.closed ? "lasted " + NMS.dur(a.closed - a.opened) : "for " + NMS.dur(v.now - a.opened))),
             h("td", {}, h("span", { class: "pill " + st[1] }, st[0])), h("td", { class: "num" }, a.count > 1 ? "×" + a.count : "")); });
         clear(el).append(
-          h("div", { class: "toolbar" }, h("span", { class: "muted small" }, mine.filter((a) => !a.closed).length + " open" + (kept.alertsClosed ? " · " + mine.filter((a) => a.closed).length + " closed" : ""))), ),
-          tableCard("Alerts", ["Severity", "Alert", "Message", "Opened", "State", "Seen"], rows, () => [["Severity", "Alert", "Message", "Opened", "State", "Seen"], ...mine.map((a) => [a.severity, a.title, a.message, when(a.opened), stateOf(a)[0], a.count || 1])], [5], "nmsalerts", false, h("label", { class: "nt-opt" }, closedBox, " Show closed"), kept.alertsClosed ? "No alerts for this device." : "No open alerts for this device.");
+          h("div", { class: "toolbar" }, h("span", { class: "muted small" }, mine.filter((a) => !a.closed).length + " open" + (kept.alertsClosed ? " · " + mine.filter((a) => a.closed).length + " closed" : ""))),
+          tableCard("Alerts", ["Severity", "Alert", "Message", "Opened", "State", "Seen"], rows, () => [["Severity", "Alert", "Message", "Opened", "State", "Seen"], ...mine.map((a) => [a.severity, a.title, a.message, when(a.opened), stateOf(a)[0], a.count || 1])], [5], "nmsalerts", false, h("label", { class: "nt-opt" }, closedBox, " Show closed"), kept.alertsClosed ? "No alerts for this device." : "No open alerts for this device."));
       } catch (e) { if (fresh()) fail(clear(el))(e); }
       return;
     }

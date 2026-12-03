@@ -9,6 +9,7 @@ var AlertDefs = []alertDef{
 	{ID: "backup_failed", Title: "Backup failed", Subject: "", Kind: "updown", Sev: "warning", On: true, DefMode: "minutes", DefAfter: 30, Go: "cfg_backup"},
 	{ID: "cpu_high", Title: "CPU busy", Subject: "", Kind: "value", Sev: "warning", On: true, Unit: "% CPU", Thresh: 90, ForMin: 15, Go: "host"},
 	{ID: "memory_high", Title: "Memory nearly full", Subject: "", Kind: "value", Sev: "warning", On: true, Unit: "% memory", Thresh: 90, ForMin: 15, Go: "host"},
+	{ID: "node_down", Title: "Cluster node not answering", Subject: "node", Kind: "updown", Sev: "critical", On: true, DefMode: "minutes", DefAfter: 1, Go: "cluster"},
 	{ID: "device_down", Title: "Device not answering", Subject: "device", Kind: "updown", Sev: "critical", On: true, DefMode: "minutes", DefAfter: 2, Go: "devices"},
 	{ID: "device_session_down", Title: "Routing session down", Subject: "session", Kind: "updown", Sev: "critical", On: true, DefMode: "minutes", DefAfter: 1, Go: "devices"},
 	{ID: "device_bfd_down", Title: "BFD session down", Subject: "session", Kind: "updown", Sev: "warning", On: true, DefMode: "minutes", DefAfter: 1, Go: "devices"},

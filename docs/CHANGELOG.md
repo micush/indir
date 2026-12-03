@@ -1,5 +1,10 @@
 # Changelog
 
+## [v147] - 2026-12-03 — A node that is down is an alert; the device Alerts tab is back
+
+- The "Not every node answered" line is gone from the Dashboard. A cluster node that does not answer the others is now an alert of its own, "Cluster node not answering" (critical, after 1 minute, like the other rules; it can be changed or switched off under Configure ▸ Alerts). One node reports it for the cluster: the first node, by address, that answers, so that three live nodes do not raise the same alert three times.
+- Fix: the Alerts tab of a device showed only "4 open" and no table. A closing bracket in the v143/v144 change ended the page's call early, so the card was never added.
+
 ## [v146] - 2026-12-03 — A node that is down is not waited for at all
 
 v145 still waited up to ~10 s on the first load after a node went down. Now the pages ask the cluster's own status round first: a node that round could not reach is skipped at once (shown as "not reachable"), the proxy refuses it at once, and the wait for any other node is 4 s (2 s for one that failed lately).

@@ -569,6 +569,14 @@ func (s *Service) AlertStates() []AlertState {
 	s.mu.Unlock()
 	sort.Slice(snaps, func(i, j int) bool { return snaps[i].Device < snaps[j].Device })
 	var out []AlertState
+	if s.cl != nil && s.cl.Enabled() {
+		// a node of the cluster that does not answer: reported by one node (the first that answers), not by every one
+		if peers, speaks := s.cl.PeerHealth(); speaks {
+			for _, p := range peers {
+				out = append(out, AlertState{Rule: "node_down", Subject: p.Name, Bad: !p.Up, Message: p.Name + " (" + p.Addr + ") is not answering the other nodes"})
+			}
+		}
+	}
 	for _, sn := range snaps {
 		d := sn.Device
 		out = append(out, AlertState{Rule: "device_down", Subject: d, Bad: sn.Status == "bad", Message: d + " is not answering: " + sn.Detail})
