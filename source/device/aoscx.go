@@ -583,7 +583,12 @@ func (a *aoscx) Routing(ctx context.Context) (Routing, error) {
 			part{"bfd_sessions_" + vrf, "/system/vrfs/" + e + "/bfd_sessions?depth=3&selector=status"})
 	}
 	parts = append(parts, part{"route_maps", "/system/route_maps?depth=3"}, part{"prefix_lists", "/system/prefix_lists?depth=3"})
-	return gather(parts, func(p string) (any, error) { return a.get(ctx, p) })
+	return gather(parts, func(p string) (any, error) {
+		if strings.Contains(p, "/bfd_sessions") { // the session state is a status attribute, the key and the timers configuration: both are read
+			return a.getSel(ctx, strings.TrimSuffix(p, "&selector=status"), "status", "configuration")
+		}
+		return a.get(ctx, p)
+	})
 }
 
 // Firewall: the ACLs with their entries and hit counters, the object groups and the policies.
@@ -813,4 +818,22 @@ func (a *aoscx) Inventory(ctx context.Context) ([]Component, error) {
 		}
 	}
 	return out, nil
+}
+
+// RawGetter is a driver that can show one of its device's answers as it came, for the troubleshooting bundle.
+type RawGetter interface {
+	RawGet(ctx context.Context, path string) (string, error)
+}
+
+// RawGet reads a REST path of the switch (a GET, as every read here) and returns the answer as text, cut at 12 KB.
+func (a *aoscx) RawGet(ctx context.Context, p string) (string, error) {
+	v, err := a.get(ctx, p)
+	if err != nil {
+		return "", err
+	}
+	b, _ := json.Marshal(Redact(v))
+	if len(b) > 12000 {
+		b = append(b[:12000], []byte("… (cut)")...)
+	}
+	return string(b), nil
 }

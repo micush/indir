@@ -350,8 +350,8 @@ func TestAOSCXStatisticsMerge(t *testing.T) {
 func TestAOSCXBFDPeers(t *testing.T) {
 	a := &aoscx{}
 	r := Routing{Protocols: map[string]any{"bfd_sessions_default": map[string]any{
-		"bgp,0,asynchronous,10.1.1.2,49152":    map[string]any{"status": map[string]any{"state": "up"}},
-		"static,0,asynchronous,10.1.2.2,49153": map[string]any{"status": map[string]any{"state": "down"}},
+		"bgp,0,asynchronous,10.1.1.2,49152": map[string]any{"status": map[string]any{"state": "up"}},
+		"static,0,async,10.1.2.2,vlan22":    map[string]any{"state": map[string]any{"session": "down"}},
 	}}}
 	rep := a.PeersFrom(r)
 	if len(rep.Peers) != 2 {

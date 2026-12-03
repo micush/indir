@@ -226,12 +226,13 @@ func (s *peerSet) cxBFD(v any, vrf string) {
 		if dst == "" && len(parts) >= 4 {
 			dst = parts[3]
 		}
-		state := strings.ToLower(strings.ReplaceAll(firstOf(s1(st, "state", "bfd_state", "session_state", "oper_state"), s1(n, "state")), "_", ""))
+		// "state" is an object: session (the whole local session), async, echo and remote, each admin_down, down, init or up
+		state := strings.ToLower(strings.ReplaceAll(firstOf(str(dig(n, "state", "session")), str(dig(st, "state", "session")), s1(n, "state"), s1(st, "state", "bfd_state", "session_state", "oper_state")), "_", ""))
 		if state == "" {
 			state = "unknown"
 		}
 		p := Peer{Protocol: "bfd", Address: dst, Local: firstOf(s1(n, "src_ip"), s1(st, "src_ip")), State: state, Up: state == "up", AdminDown: state == "admindown", VRF: vrf,
-			Interface: firstOf(s1(n, "interface"), s1(st, "interface"))}
+			Interface: firstOf(s1(n, "interface"), s1(st, "interface"), firstOf(append(cxRefs(n["src_port"]), "")[0], append(cxRefs(n["egress_phy_port"]), "")[0]))}
 		s.add(p)
 	}
 }

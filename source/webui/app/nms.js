@@ -950,6 +950,8 @@ VIEWS.devices = (() => {
         ...(pr ? [peerCard, h("p", { class: "hint" }, "Read every 5 minutes" + (sn.peers_at ? ", last " + NMS.ago(sn.peers_at) : "") + "." + (peerWhy ? " Not read: " + peerWhy + "." : ""))] : []),
         tableCard("Routing table" + (sn.route_count ? " (" + sn.route_count.toLocaleString() + (sn.route_count > rs.length ? ", first " + rs.length.toLocaleString() + " shown" : "") + ")" : ""), ["Prefix", "Protocol", "Next hop", "Interface", "Metric", "VRF"], routeRows,
           () => [["Prefix", "Protocol", "Next hop", "Interface", "Metric", "VRF"], ...rs.map((r) => [r.prefix, r.protocol, r.next_hop, r.interface, r.metric, r.vrf])], [4], "", true),
+        ...(!rs.length ? [h("p", { class: "hint" + (sn.errors && sn.errors.routes ? " bad" : "") }, sn.errors && sn.errors.routes ? "The routing table could not be read: " + sn.errors.routes
+          : !sn.routes_at ? "The routing table has not been read yet; it is read with the slower polls (every few minutes)." : "The device answered, and listed no routes (read " + NMS.ago(sn.routes_at) + ").")] : []),
         ...live,
         ...(!live.length && !pr && !conf.length ? [card("Routing protocols", h("div", { class: "empty" }, unsupported("routing") ? "This platform's driver does not read the routing protocols." : "None reported."))] : []),
         ...paths,

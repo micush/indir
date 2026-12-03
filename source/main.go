@@ -463,7 +463,15 @@ func run(dc *core.DaemonConfig, confFile, sockPath, stateDir string) error {
 	mg.pausedFn = func() bool { return sup.Config().NodePaused }
 	mg.anycastFn = sup.AllAnycastStates
 	mg.tshootFn = func() map[string]any {
-		return map[string]any{"canvas": st.CanvasGroups(), "gateway-snapshot": st.Snapshot()}
+		m := map[string]any{"canvas": st.CanvasGroups(), "gateway-snapshot": st.Snapshot()}
+		if nms.Svc != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+			defer cancel()
+			for k, v := range nms.Svc.Debug(ctx) {
+				m[k] = v
+			}
+		}
+		return m
 	}
 	host, _ := os.Hostname()
 	ae := NewAlertEngine(stateDir, host, func() *core.AlertsConfig { return sup.Config().Settings.Alerts })

@@ -1,5 +1,14 @@
 # Changelog
 
+## [v130] - 2026-12-02 — ArubaOS-CX BFD state; the tshoot bundle shows what the devices answer
+
+- **ArubaOS-CX BFD**: the session state is read from `state.session` (the REST schema's state is an object: session, async, echo, remote); sessions were listed as "unknown". The port comes from `src_port` too.
+- **Troubleshooting bundle**: `indir/nms-snapshots.json` lists, per device this node polls, the status, the reads that failed, what the platform has no driver for and how many routes and neighbors were kept. `indir/aoscx-raw.json` holds, for each ArubaOS-CX switch, its own answers (routes, RIB, VRFs, BFD) to a few requests, as they came and with secrets hidden, so an empty table can be fixed from the bundle.
+
+## [v129] - 2026-12-02 — Routing tab says why the routing table is empty
+
+- An empty routing table now has a line under it: the error the last read got (in red), or that the table has not been read yet (it is read with the slower polls), or that the device answered and listed no routes. Before, the card only said "Nothing reported" and the error was not shown anywhere on the tab.
+
 ## [v128] - 2026-12-02 — ArubaOS-CX routing table: more ways to ask, and say what the switch answered
 
 - The routes of an ArubaOS-CX VRF are asked four ways in turn (depth 3 then 2, each with the status selector and without) until one gives routes, and a route's prefix and source are taken from its key (`10.0.0.0/8,connected`) when the entry does not carry them.
