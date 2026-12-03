@@ -1002,7 +1002,9 @@ VIEWS.devices = (() => {
       try {
         const v = await alertsAll();
         if (!fresh()) return;
-        const mine = (v.alerts || []).filter((a) => a.subject && a.subject.split(" ")[0] === dev).sort((x, y) => (!!x.closed - !!y.closed) || y.opened - x.opened).slice(0, 200);
+        const mine = (v.alerts || []).filter((a) => a.subject && a.subject.split(" ")[0] === dev && (kept.alertsClosed || !a.closed)).sort((x, y) => (!!x.closed - !!y.closed) || y.opened - x.opened).slice(0, 200);
+        const closedBox = h("input", { type: "checkbox", checked: !!kept.alertsClosed });
+        closedBox.addEventListener("change", () => { kept.alertsClosed = closedBox.checked; drawTab(); });
         const when = (t) => new Date(t * 1000).toLocaleString();
         const stateOf = (a) => a.closed ? ["closed", "ok"] : a.silenced_until ? ["silenced", ""] : a.acked ? ["acknowledged", "info"] : a.recovering ? ["recovering", "warn"] : ["open", a.severity === "critical" ? "bad" : "warn"];
         const rows = mine.map((a) => { const st = stateOf(a);
@@ -1010,9 +1012,9 @@ VIEWS.devices = (() => {
             h("td", {}, a.title), h("td", { class: "wrap" }, a.message), h("td", {}, when(a.opened), h("div", { class: "small muted" }, a.closed ? "lasted " + NMS.dur(a.closed - a.opened) : "for " + NMS.dur(v.now - a.opened))),
             h("td", {}, h("span", { class: "pill " + st[1] }, st[0])), h("td", { class: "num" }, a.count > 1 ? "×" + a.count : "")); });
         clear(el).append(
-          h("div", { class: "toolbar" }, h("span", { class: "muted small" }, mine.filter((a) => !a.closed).length + " open · " + mine.filter((a) => a.closed).length + " closed"), ),
+          h("div", { class: "toolbar" }, h("label", { class: "nt-opt" }, closedBox, " Show closed"), h("span", { class: "muted small" }, mine.filter((a) => !a.closed).length + " open" + (kept.alertsClosed ? " · " + mine.filter((a) => a.closed).length + " closed" : "")), ),
           mine.length ? tableCard("Alerts", ["Severity", "Alert", "Message", "Opened", "State", "Seen"], rows, () => [["Severity", "Alert", "Message", "Opened", "State", "Seen"], ...mine.map((a) => [a.severity, a.title, a.message, when(a.opened), stateOf(a)[0], a.count || 1])], [5], "nmsalerts")
-            : h("div", { class: "card" }, h("div", { class: "empty" }, "No alerts for this device.")));
+            : h("div", { class: "card" }, h("div", { class: "empty" }, kept.alertsClosed ? "No alerts for this device." : "No open alerts for this device.")));
       } catch (e) { if (fresh()) fail(clear(el))(e); }
       return;
     }
