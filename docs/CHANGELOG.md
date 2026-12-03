@@ -1,5 +1,11 @@
 # Changelog
 
+## [v134] - 2026-12-03 — ArubaOS-CX routes: no depth 3
+
+From a tshoot bundle: even with v133 the routes read got HTTP 429 ("Route resource bulk request(s) limit reached") for as long as it retried. The switch goes on with a depth-3 read of the routes for minutes after the reader gave up on it, and while it does it answers every other bulk read of the routes with 429; the depth-3 read that v131 to v133 made after the depth-2 one kept the switch in that state.
+
+- The routes are read at depth 2 only (every route with prefix, protocol, distance, metric, VRF, selected). Their next hops and interfaces are not shown for an ArubaOS-CX switch: the switch gives them only at depth 3, or one route at a time.
+
 ## [v133] - 2026-12-03 — Routes read on their own time, and again after a failure
 
 From a tshoot bundle: the AOS-CX routes had not been read since before the updates (the table stayed empty), although the switch answers them. The routes were the last read of the slow poll (every 6 hours) and got what the facts and the inventory left of its 90 s; a failure was also not tried again for six hours, and its error was gone by the next poll.

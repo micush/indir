@@ -510,10 +510,9 @@ func (a *aoscx) Routes(ctx context.Context) ([]Route, error) {
 	}
 	var out []Route
 	for _, vrf := range vrfs {
-		// Depth 2 answers every route with its attributes (the next hops are only a link there) in one request, which a switch with a large
-		// table gives in a few seconds; depth 3 has the next hops in it but is far larger (it can run past a minute, or past the 32 MB
-		// the reader takes).  So: depth 2 first, then depth 3 for the next hops with the time that is left, and the depth-2 routes stand if
-		// depth 3 does not come.
+		// Depth 2 answers every route with its attributes in one request (the next hops are only a link there).  Depth 3, which has the
+		// next hops in it, is not asked: on a switch with a large table it runs for minutes, the switch goes on with it after the reader
+		// has given up, and while it does every other bulk read of the routes is answered 429 (a bundle showed exactly that).
 		base := "/system/vrfs/" + cxEsc(vrf) + "/routes"
 		v, err := a.get(ctx, base+"?depth=2")
 		if err != nil {
@@ -525,19 +524,6 @@ func (a *aoscx) Routes(ctx context.Context) ([]Route, error) {
 		got := cxRoutes(v, vrf)
 		if len(got) == 0 {
 			continue
-		}
-		budget := 75 * time.Second
-		if dl, ok := ctx.Deadline(); ok {
-			budget = min(budget, time.Until(dl)-10*time.Second)
-		}
-		if budget >= 15*time.Second {
-			cctx, cancel := context.WithTimeout(ctx, budget)
-			if v3, err := a.get(cctx, base+"?depth=3"); err == nil {
-				if full := cxRoutes(v3, vrf); len(full) >= len(got) {
-					got = full
-				}
-			}
-			cancel()
 		}
 		out = append(out, got...)
 	}

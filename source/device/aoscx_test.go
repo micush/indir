@@ -214,25 +214,20 @@ func TestAOSCX(t *testing.T) {
 		cn.InErrors != 1 || cn.OutErrors != 2 || cn.InDiscards != 3 || cn.OutDiscards != 4 || p.Properties["status"] == nil || p.Properties["configuration"] == nil {
 		t.Errorf("port: %+v", p)
 	}
-	// routes
+	// routes: depth 2 only (the next hops are a link there, and depth 3 is never asked)
 	rs, err := drv.(Router).Routes(ctx)
-	if err != nil || len(rs) != 3 {
+	if err != nil || len(rs) != 2 {
 		t.Fatalf("routes (a VRF with no routes resource is skipped): %v %+v", err, rs)
 	}
-	var ospf, static []Route
+	rby := map[string]Route{}
 	for _, r := range rs {
-		if r.Protocol == "ospf" {
-			ospf = append(ospf, r)
-		} else {
-			static = append(static, r)
-		}
+		rby[r.Prefix] = r
 	}
-	if len(ospf) != 2 || ospf[0].Prefix != "10.9.0.0/24" || ospf[0].Distance != 110 || ospf[0].Metric != 20 || ospf[0].VRF != "default" ||
-		ospf[0].NextHop+ospf[1].NextHop != "10.0.0.210.0.0.3" || ospf[0].Interface+ospf[1].Interface != "1/1/11/1/2" {
-		t.Errorf("ospf: %+v", ospf)
+	if o := rby["10.9.0.0/24"]; o.Protocol != "ospf" || o.Distance != 110 || o.Metric != 20 || o.VRF != "default" || o.NextHop != "" {
+		t.Errorf("ospf: %+v", o)
 	}
-	if len(static) != 1 || static[0].Prefix != "0.0.0.0/0" || static[0].NextHop != "10.0.0.1" || static[0].Interface != "1/1/1" || static[0].Distance != 1 {
-		t.Errorf("static: %+v", static)
+	if sr := rby["0.0.0.0/0"]; sr.Protocol != "static" || sr.Distance != 1 {
+		t.Errorf("static: %+v", sr)
 	}
 	rt, err := drv.(Router).Routing(ctx)
 	if err != nil || rt.Protocols["bgp_routers_default"] == nil || rt.Unavailable["ospf_routers_default"] == "" || rt.Unavailable["bgp_routers_mgmt"] == "" {
