@@ -676,6 +676,7 @@ func deviceChanges(a, b []device.Device) string {
 		add("disabled", o.Disabled, d.Disabled)
 		add("poll", [3]any{o.PollNode, o.PollSec, o.PollTimeoutSec}, [3]any{d.PollNode, d.PollSec, d.PollTimeoutSec})
 		add("link rates", o.LinkRates, d.LinkRates)
+		add("port checks", o.PortChecks, d.PortChecks)
 		keys := map[string]bool{}
 		for k := range o.Options {
 			keys[k] = true

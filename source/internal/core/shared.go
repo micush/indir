@@ -221,6 +221,10 @@ func cloneSettings(d Settings) Settings {
 			} else {
 				x.Options = nil
 			}
+			x.PortChecks = append([]device.PortCheck(nil), x.PortChecks...)
+			if len(x.PortChecks) == 0 {
+				x.PortChecks = nil
+			}
 			if len(x.LinkRates) > 0 {
 				lr := make(map[string]device.LinkRate, len(x.LinkRates))
 				for k, v := range x.LinkRates {

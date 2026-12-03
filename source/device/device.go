@@ -60,9 +60,29 @@ type Device struct {
 	// LinkRates are the rates the provider sells on an interface, by interface name: a 1 Gb/s port on a 300 Mb/s down, 100 Mb/s up
 	// line.  The use of the link is worked out against these, not against the port's speed (InMbps is down, OutMbps is up).
 	LinkRates map[string]LinkRate `json:"link_rates,omitempty"`
+	// PortChecks are the TCP ports the polling node tries to connect to on the device's address every poll (Ports tab).
+	PortChecks []PortCheck `json:"port_checks,omitempty"`
 	// Unattached is set only on the copies the daemon works with (DaemonConfig.effectiveDevices), never saved: the device is on no
 	// gateway, so it reads as Disabled too (never contacted).
 	Unattached bool `json:"unattached,omitempty"`
+}
+
+// PortCheck is a port to test: a connection to Proto/Port on the device's address.  Only tcp can be tested (a closed udp port is
+// silent, as an open one often is).
+type PortCheck struct {
+	Proto string `json:"proto"`
+	Port  int    `json:"port"`
+}
+
+func (p PortCheck) String() string { return fmt.Sprintf("%s/%d", p.Proto, p.Port) }
+
+// PortResult is what the test of one port found: open (it accepted the connection), closed (refused) or timeout (no answer).
+type PortResult struct {
+	Proto string   `json:"proto"`
+	Port  int      `json:"port"`
+	State string   `json:"state"`
+	RTTms *float64 `json:"rtt_ms,omitempty"`
+	Error string   `json:"error,omitempty"`
 }
 
 // LinkRate is the rate a link is sold at, in megabits a second each way; 0 leaves that direction at the port's speed.
@@ -271,6 +291,25 @@ func Validate(devs []Device, creds []Credential) error {
 		if len(d.PollNode) > 128 || strings.ContainsAny(d.PollNode, " \t,") {
 			return fmt.Errorf("device %s: poll_node: one node's ID or host name", d.Name)
 		}
+		if len(d.PortChecks) > 64 {
+			return fmt.Errorf("device %s: up to 64 port checks", d.Name)
+		}
+		seenPC := map[PortCheck]bool{}
+		var pcs []PortCheck
+		for _, p := range d.PortChecks {
+			p.Proto = strings.ToLower(strings.TrimSpace(p.Proto))
+			if p.Proto == "" {
+				p.Proto = "tcp"
+			}
+			if p.Proto != "tcp" || p.Port < 1 || p.Port > 65535 {
+				return fmt.Errorf("device %s: port check %s/%d: tcp/1 to tcp/65535", d.Name, p.Proto, p.Port)
+			}
+			if !seenPC[p] {
+				seenPC[p] = true
+				pcs = append(pcs, p)
+			}
+		}
+		d.PortChecks = pcs
 		for n, r := range d.LinkRates {
 			if n == "" || len(n) > 128 || r.InMbps < 0 || r.OutMbps < 0 || r.InMbps > 10_000_000 || r.OutMbps > 10_000_000 {
 				return fmt.Errorf("device %s: link rate of %q: a name, and 0 to 10000000 Mb/s each way", d.Name, n)

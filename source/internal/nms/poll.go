@@ -7,6 +7,7 @@ import (
 	"net"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -518,6 +519,59 @@ func firstError(m map[string]string) string {
 	return ""
 }
 
+// checkPorts tries a connection to each port the device is to be tested on (all at once, a few seconds each) and keeps what
+// happened.  Not a read: a closed port says something about the device, it does not make the poll fail.
+func (s *Service) checkPorts(ctx context.Context, d device.Device, nu *Snapshot) {
+	if len(d.PortChecks) == 0 || d.Address == "" {
+		nu.PortChecks, nu.PortChecksAt = nil, 0
+		return
+	}
+	res := make([]device.PortResult, len(d.PortChecks))
+	var wg sync.WaitGroup
+	for i, pc := range d.PortChecks {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			res[i] = tryPort(ctx, d.Address, pc)
+		}()
+	}
+	wg.Wait()
+	if ctx.Err() != nil {
+		return // cut off by the poller stopping: keep what was known
+	}
+	nu.PortChecks, nu.PortChecksAt = res, nu.At
+}
+
+func tryPort(ctx context.Context, addr string, pc device.PortCheck) device.PortResult {
+	r := device.PortResult{Proto: pc.Proto, Port: pc.Port}
+	cctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	t0 := time.Now()
+	conn, err := (&net.Dialer{}).DialContext(cctx, "tcp", net.JoinHostPort(addr, strconv.Itoa(pc.Port)))
+	if err != nil {
+		r.State = "timeout"
+		if strings.Contains(err.Error(), "refused") {
+			r.State = "closed"
+		}
+		msg := err.Error()
+		if i := strings.LastIndex(msg, ": "); i >= 0 && r.State != "timeout" {
+			msg = msg[i+2:]
+		}
+		if r.State == "timeout" {
+			msg = "no answer"
+			if !errors.Is(cctx.Err(), context.DeadlineExceeded) {
+				msg = err.Error()
+			}
+		}
+		r.Error = msg
+		return r
+	}
+	conn.Close()
+	ms := float64(time.Since(t0).Microseconds()) / 1000
+	r.State, r.RTTms = "open", &ms
+	return r
+}
+
 // read runs the reads that are due on one device and puts the answers into nu.  It returns how many reads it asked and how many
 // failed (a read the platform has no driver for is neither).
 func (s *Service) read(ctx context.Context, d device.Device, c device.Credential, nu *Snapshot, med, slow bool) (asked, failed int) {
@@ -548,6 +602,7 @@ func (s *Service) read(ctx context.Context, d device.Device, c device.Credential
 		}
 		return false
 	}
+	s.checkPorts(ctx, d, nu) // before the login: a port is tested whether or not the device lets the poller in
 	drv, err := s.open(d, c)
 	if err != nil {
 		asked++

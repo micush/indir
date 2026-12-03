@@ -101,7 +101,7 @@ func (w *WebServer) handleNMSDevice(rw http.ResponseWriter, r *http.Request, s *
 			}
 		}
 	}
-	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"platform": platform, "watch": watch, "snap": sn, "poller": owner, "copy": nms.Svc.CopyOn(name), "rates": nms.Svc.LastRates(ctx, name), "link_rates": nms.Svc.LinkRatesOf(name), "node_errors": errs,
+	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"platform": platform, "watch": watch, "snap": sn, "poller": owner, "copy": nms.Svc.CopyOn(name), "rates": nms.Svc.LastRates(ctx, name), "link_rates": nms.Svc.LinkRatesOf(name), "port_checks": nms.Svc.PortChecksOf(name), "node_errors": errs,
 		"nodes": w.nmsNodeNames(), "poll_s": int(nms.Svc.PollEveryOf(name) / time.Second), "cluster_poll_s": int(nms.Svc.PollEvery() / time.Second), "collectors": nms.Svc.CollectorKinds()}})
 }
 

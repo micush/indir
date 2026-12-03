@@ -58,6 +58,8 @@ type invSet struct {
 	// the watched services are added to and removed from the list the device has now (not replaced by a list the caller read earlier)
 	// LinkRates sets or clears (null) the rate the provider sells on an interface: {"wan1": {"in_mbps": 300, "out_mbps": 100}}
 	LinkRates map[string]*device.LinkRate `json:"link_rates"`
+	// PortChecks replaces the list of ports tested (an empty list clears it)
+	PortChecks *[]device.PortCheck `json:"port_checks"`
 	// ReplaceServices says that options.services is meant to replace the list (the Edit dialog, a script).  Without it a list that
 	// drops names is refused: a page from before the add_services/remove_services calls replaced the whole list with what it knew.
 	ReplaceServices bool     `json:"replace_services"`
@@ -318,6 +320,10 @@ func ApplyInvChange(dc *core.DaemonConfig, ch InvChange) (string, string, error)
 			v := strings.Join(keep, ",")
 			s.Options["services"] = &v
 		}
+	}
+	if s.PortChecks != nil {
+		d.PortChecks = append([]device.PortCheck(nil), (*s.PortChecks)...)
+		did = append(did, "port checks")
 	}
 	if len(s.LinkRates) > 0 {
 		if d.LinkRates == nil {

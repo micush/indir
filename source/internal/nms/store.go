@@ -55,40 +55,42 @@ type ProbeSample struct {
 // Snapshot is the latest state of a device as the node that polls it knows it.  Each part has the time it was read (unix
 // seconds); a part that has not been read yet is empty.  Errors are the reads that failed in the latest round, by read.
 type Snapshot struct {
-	Device      string             `json:"device"`
-	Node        string             `json:"node"`
-	At          int64              `json:"at"`
-	Status      string             `json:"status"` // ok, warn (some reads failed), bad (none answered)
-	Detail      string             `json:"detail,omitempty"`
-	DurationMS  int64              `json:"duration_ms,omitempty"`
-	LateS       int64              `json:"late_s,omitempty"` // how long after it was due the poll started (0: on time)
-	Facts       *device.Facts      `json:"facts,omitempty"`
-	FactsAt     int64              `json:"facts_at,omitempty"`
-	Ports       []device.Port      `json:"ports,omitempty"`
-	PortsAt     int64              `json:"ports_at,omitempty"`
-	Resources   *device.Resources  `json:"resources,omitempty"`
-	ResAt       int64              `json:"resources_at,omitempty"`
-	Services    []device.Service   `json:"services,omitempty"`
-	ServicesAt  int64              `json:"services_at,omitempty"`
-	Probes      []device.Probe     `json:"probes,omitempty"`
-	ProbesAt    int64              `json:"probes_at,omitempty"`
-	Neighbors   []device.Neighbor  `json:"neighbors,omitempty"`
-	NeighAt     int64              `json:"neighbors_at,omitempty"`
-	Routing     *device.Routing    `json:"routing,omitempty"`
-	Peers       *device.PeerReport `json:"peers,omitempty"` // BGP, OSPF, OSPFv3 and BFD neighbors in one shape
-	PeersAt     int64              `json:"peers_at,omitempty"`
-	PeersUp     int                `json:"peers_up,omitempty"`   // the list carries these counts instead of the peers
-	PeersDown   int                `json:"peers_down,omitempty"` // down and not switched off on the device
-	RoutingAt   int64              `json:"routing_at,omitempty"`
-	Wireless    *device.Wireless   `json:"wireless,omitempty"` // the managed access points, wireless clients and switches of a controller
-	WirelessAt  int64              `json:"wireless_at,omitempty"`
-	Routes      []device.Route     `json:"routes,omitempty"`
-	RouteCount  int                `json:"route_count,omitempty"`
-	RoutesAt    int64              `json:"routes_at,omitempty"`
-	Inventory   []device.Component `json:"inventory,omitempty"`
-	InventoryAt int64              `json:"inventory_at,omitempty"`
-	Errors      map[string]string  `json:"errors,omitempty"`
-	Unsupported map[string]bool    `json:"unsupported,omitempty"` // reads the platform has no driver for: not asked again
+	Device       string              `json:"device"`
+	Node         string              `json:"node"`
+	At           int64               `json:"at"`
+	Status       string              `json:"status"` // ok, warn (some reads failed), bad (none answered)
+	Detail       string              `json:"detail,omitempty"`
+	DurationMS   int64               `json:"duration_ms,omitempty"`
+	LateS        int64               `json:"late_s,omitempty"` // how long after it was due the poll started (0: on time)
+	Facts        *device.Facts       `json:"facts,omitempty"`
+	FactsAt      int64               `json:"facts_at,omitempty"`
+	Ports        []device.Port       `json:"ports,omitempty"`
+	PortsAt      int64               `json:"ports_at,omitempty"`
+	Resources    *device.Resources   `json:"resources,omitempty"`
+	ResAt        int64               `json:"resources_at,omitempty"`
+	Services     []device.Service    `json:"services,omitempty"`
+	ServicesAt   int64               `json:"services_at,omitempty"`
+	PortChecks   []device.PortResult `json:"port_checks,omitempty"` // the ports the device is tested on (Ports tab), tried on every poll
+	PortChecksAt int64               `json:"port_checks_at,omitempty"`
+	Probes       []device.Probe      `json:"probes,omitempty"`
+	ProbesAt     int64               `json:"probes_at,omitempty"`
+	Neighbors    []device.Neighbor   `json:"neighbors,omitempty"`
+	NeighAt      int64               `json:"neighbors_at,omitempty"`
+	Routing      *device.Routing     `json:"routing,omitempty"`
+	Peers        *device.PeerReport  `json:"peers,omitempty"` // BGP, OSPF, OSPFv3 and BFD neighbors in one shape
+	PeersAt      int64               `json:"peers_at,omitempty"`
+	PeersUp      int                 `json:"peers_up,omitempty"`   // the list carries these counts instead of the peers
+	PeersDown    int                 `json:"peers_down,omitempty"` // down and not switched off on the device
+	RoutingAt    int64               `json:"routing_at,omitempty"`
+	Wireless     *device.Wireless    `json:"wireless,omitempty"` // the managed access points, wireless clients and switches of a controller
+	WirelessAt   int64               `json:"wireless_at,omitempty"`
+	Routes       []device.Route      `json:"routes,omitempty"`
+	RouteCount   int                 `json:"route_count,omitempty"`
+	RoutesAt     int64               `json:"routes_at,omitempty"`
+	Inventory    []device.Component  `json:"inventory,omitempty"`
+	InventoryAt  int64               `json:"inventory_at,omitempty"`
+	Errors       map[string]string   `json:"errors,omitempty"`
+	Unsupported  map[string]bool     `json:"unsupported,omitempty"` // reads the platform has no driver for: not asked again
 }
 
 // Event is one change a poll found.  Kind: device, interface, neighbor, sensor, probe, inventory, resource, wireless.  Severity: ok

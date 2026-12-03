@@ -429,6 +429,17 @@ func (s *Service) LinkRatesOf(name string) map[string]device.LinkRate {
 	return nil
 }
 
+// PortChecksOf are the ports a device is tested on (Ports tab).
+func (s *Service) PortChecksOf(name string) []device.PortCheck {
+	devs, _, _ := s.inventory()
+	for _, d := range devs {
+		if d.Name == name {
+			return d.PortChecks
+		}
+	}
+	return nil
+}
+
 // PollEvery is the polling interval in force.
 func (s *Service) PollEvery() time.Duration {
 	p, _, _ := s.settings()
@@ -569,6 +580,10 @@ func (s *Service) AlertStates() []AlertState {
 			if hi, ok := device.MemoryPercent(r.Memory); ok {
 				out = append(out, AlertState{Rule: "device_memory_high", Subject: d, Value: hi, Message: fmt.Sprintf("%s: memory %.0f%% in use", d, hi)})
 			}
+		}
+		for _, p := range sn.PortChecks {
+			k := fmt.Sprintf("%s/%d", p.Proto, p.Port)
+			out = append(out, AlertState{Rule: "device_port_closed", Subject: d + " " + k, Bad: p.State != "open", Message: d + ": port " + k + " is " + p.State})
 		}
 		for _, v := range sn.Services {
 			out = append(out, AlertState{Rule: "device_service_down", Subject: d + " " + v.Name, Bad: !v.Up, Message: d + ": service " + v.Name + " is " + v.State})

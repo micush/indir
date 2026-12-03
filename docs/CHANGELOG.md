@@ -1,5 +1,11 @@
 # Changelog
 
+## [v123] - 2026-12-02 — Ports tab
+
+- New **Ports** tab on a device: choose the TCP ports to test (`tcp/80 tcp/443 tcp/22`, or just the numbers). The node that polls the device tries a connection to each one on every poll and shows open, closed (refused) or timeout, with the connect time. Works for every platform, ping devices included, and whether or not the login works.
+- A port that stops answering raises the alert **Port not answering** (warning, on by default, 2 minutes) and an event on the device; it clears and logs again when the port opens. UDP is not offered: a closed UDP port gives no answer to test.
+- Stored per device (`port_checks`), replicated with the shared settings, copied by Duplicate on the device list, and shown in the config history.
+
 ## [v122] - 2026-12-02 — Session rings in a fixed order
 
 - The Sessions rings are in the order BGP, BFD, OSPF, OSPFv3 (they were alphabetical, which put BFD first).

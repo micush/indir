@@ -55,6 +55,9 @@ func Changes(old, nu *Snapshot) []Event {
 	if old.ServicesAt > 0 && nu.ServicesAt > old.ServicesAt {
 		out = append(out, serviceChanges(old, nu)...)
 	}
+	if old.PortChecksAt > 0 && nu.PortChecksAt > old.PortChecksAt {
+		out = append(out, portCheckChanges(old, nu)...)
+	}
 	if old.InventoryAt > 0 && nu.InventoryAt > old.InventoryAt {
 		out = append(out, inventoryChanges(old, nu)...)
 	}
@@ -198,6 +201,28 @@ func sensorChanges(old, nu *Snapshot) []Event {
 		}
 		out = append(out, Event{T: nu.At, Device: nu.Device, Node: nu.Node, Kind: "sensor", Subject: s.Name, From: o.State, To: s.State, Severity: sev,
 			Text: what + " " + s.Name + ": " + nonEmpty(o.State, "?") + " → " + nonEmpty(s.State, "?")})
+	}
+	return out
+}
+
+// portCheckChanges: a port that was open and is not (or the other way round).
+func portCheckChanges(old, nu *Snapshot) []Event {
+	was := map[string]string{}
+	for _, p := range old.PortChecks {
+		was[fmt.Sprintf("%s/%d", p.Proto, p.Port)] = p.State
+	}
+	var out []Event
+	for _, p := range nu.PortChecks {
+		k := fmt.Sprintf("%s/%d", p.Proto, p.Port)
+		o, ok := was[k]
+		if !ok || o == p.State {
+			continue
+		}
+		sev, text := "ok", "Port "+k+" is open again"
+		if p.State != "open" {
+			sev, text = "warn", "Port "+k+" is "+p.State
+		}
+		out = append(out, Event{T: nu.At, Device: nu.Device, Node: nu.Node, Kind: "port", Subject: k, From: o, To: p.State, Severity: sev, Text: text})
 	}
 	return out
 }
