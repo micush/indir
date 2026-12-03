@@ -119,18 +119,43 @@ func (n *nios) Facts(ctx context.Context) (Facts, error) {
 	}
 	out.Hostname = str(m["host_name"])
 	ni := firstRow(m["node_info"])
-	out.Model = firstOf(str(ni["hwmodel"]), str(ni["hwplatform"]), str(m["platform"]))
+	out.Model = hwModel(ni, m)
 	out.Serial = str(ni["hwid"])
-	// the NIOS version is the physical node's upgrade status; left out when this release does not answer it
-	if ups, err := n.objects(ctx, "upgradestatus", "current_version,member,ipv4_address", "type=PNODE"); err == nil {
-		for _, u := range ups {
-			if str(u["member"]) == out.Hostname || str(u["ipv4_address"]) == str(sub(m, "vip_setting")["address"]) || len(ups) == 1 {
-				out.OSVersion = str(u["current_version"])
-				break
-			}
+	// the NIOS version is the upgrade status's; left out when this release does not answer it
+	vs := n.versions(ctx)
+	out.OSVersion = firstOf(vs[out.Hostname], vs[""])
+	if out.OSVersion == "" && len(vs) == 1 {
+		for _, v := range vs {
+			out.OSVersion = v
 		}
 	}
 	return out, nil
+}
+
+// versions are the NIOS versions by member name; "" is the grid's own when the release answers only that.  The upgrade status is asked
+// for the physical nodes, then the virtual nodes, then the grid, until one of them gives a version.
+func (n *nios) versions(ctx context.Context) map[string]string {
+	out := map[string]string{}
+	for _, typ := range []string{"PNODE", "VNODE", "GRID"} {
+		ups, err := n.objects(ctx, "upgradestatus", "current_version,member", "type="+typ)
+		if err != nil {
+			continue
+		}
+		for _, u := range ups {
+			if v := str(u["current_version"]); v != "" {
+				out[str(u["member"])] = v
+			}
+		}
+		if len(out) > 0 {
+			break
+		}
+	}
+	return out
+}
+
+// hwModel is the appliance's model: its hardware type ("IB-1526"), else what the node says its model or platform is.
+func hwModel(ni map[string]any, m map[string]any) string {
+	return firstOf(str(ni["hwtype"]), str(ni["hwmodel"]), str(ni["hwplatform"]), str(m["platform"]))
 }
 
 // cidr is an address with its dotted mask as "a.b.c.d/n".
@@ -181,12 +206,13 @@ func (n *nios) Interfaces(ctx context.Context) ([]Interface, error) {
 	if err != nil {
 		return nil, err
 	}
-	if m := n.self(members); m != nil {
-		return memberInterfaces(m, ""), nil
-	}
 	var out []Interface
 	for _, m := range members {
-		out = append(out, memberInterfaces(m, str(m["host_name"])+"/")...)
+		pre := ""
+		if len(members) > 1 { // a grid: each member's addresses under its name
+			pre = str(m["host_name"]) + "/"
+		}
+		out = append(out, memberInterfaces(m, pre)...)
 	}
 	sort.Slice(out, func(a, b int) bool { return out[a].Name < out[b].Name })
 	return out, nil
@@ -211,9 +237,6 @@ func (n *nios) Resources(ctx context.Context) (Resources, error) {
 		out.Storage = append(out.Storage, Storage{Name: "object capacity " + str(r["name"]), UsedPercent: flt(r["percent_used"])})
 	}
 	ms := rows(d.Protocols["members"])
-	if m := n.self(rows(d.Protocols["members"])); m != nil && len(ms) > 1 {
-		ms = []map[string]any{m} // the device is one member of the grid: its own services
-	}
 	for _, m := range ms {
 		nodes := rows(m["node_info"])
 		for i, ni := range nodes {
@@ -246,29 +269,21 @@ func niosKind(svc string) string {
 	return "service"
 }
 
-// Inventory is the hardware of the grid: one entry per member (the member the device is, or every member), with the model of its
-// node and the serial (hardware ID), and each member's version when this release answers the upgrade status.
+// Inventory is the hardware of the grid: one entry per member (the device is the grid, however many members it has), with the
+// model of its appliance and the serial (hardware ID), and each member's version when this release answers the upgrade status.
 func (n *nios) Inventory(ctx context.Context) ([]Component, error) {
 	members, err := n.objects(ctx, "member", niosMemberFields)
 	if err != nil {
 		return nil, err
 	}
-	if m := n.self(members); m != nil {
-		members = []map[string]any{m}
-	}
-	ver := map[string]string{}
-	if ups, err := n.objects(ctx, "upgradestatus", "current_version,member", "type=PNODE"); err == nil {
-		for _, u := range ups {
-			ver[str(u["member"])] = str(u["current_version"])
-		}
-	}
+	vs := n.versions(ctx)
+	sort.SliceStable(members, func(a, b int) bool { return str(members[a]["host_name"]) < str(members[b]["host_name"]) })
 	var out []Component
 	for _, m := range members {
 		name := str(m["host_name"])
-		idx := strconv.Itoa(len(out) + 1)
 		ni := firstRow(m["node_info"])
-		out = append(out, Component{Index: idx, Class: "chassis", Name: name, Vendor: "Infoblox", Model: firstOf(str(ni["hwmodel"]), str(ni["hwplatform"])),
-			Descr: firstOf(str(ni["hwtype"]), str(m["platform"])), Serial: str(ni["hwid"]), Software: ver[name]})
+		out = append(out, Component{Index: strconv.Itoa(len(out) + 1), Class: "chassis", Name: name, Vendor: "Infoblox", Model: hwModel(ni, m),
+			Descr: firstOf(str(ni["hwplatform"]), str(m["platform"])), Serial: str(ni["hwid"]), Software: firstOf(vs[name], vs[""])})
 	}
 	return out, nil
 }

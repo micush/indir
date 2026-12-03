@@ -1,5 +1,12 @@
 # Changelog
 
+## [v112] - 2026-12-02 — Infoblox NIOS: the device is the grid
+
+A NIOS device is the grid it is reached through, not only the member whose address it is. Inventory, Health and Interfaces now list every member (Interfaces and Health name each one: *ns1/lan1*, *ns1 DNS*); v111 had narrowed Health to one member. The facts (host name, model, serial) stay the member that answered.
+
+- The **model** is the appliance's hardware type (IB-1526); it showed "PHYSICAL", which is only the kind of platform (that is the description now).
+- The **NIOS version** (empty before) is asked of the upgrade status for the physical nodes, then the virtual nodes, then the grid, whichever answers. If it is still empty on your grid, the release does not give it through the API.
+
 ## [v111] - 2026-12-02 — Infoblox NIOS: health that reads right
 
 - A service that is *working* was drawn red; it is green now, and an *inactive* one is grey. FAILED and WARNING keep their colours.

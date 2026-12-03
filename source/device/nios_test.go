@@ -102,7 +102,7 @@ func TestNIOS(t *testing.T) {
 		t.Fatalf("facts (the member whose VIP is the address): %v %+v", err, f)
 	}
 	ifs, err := drv.Interfaces(ctx)
-	want := map[string]string{"lan1": "127.0.0.1/24 2001:db8::7/64", "lan2": "192.168.5.7/24", "mgmt": "172.16.0.7/16", "ha": "10.0.0.8"}
+	want := map[string]string{"ns1.example.com/lan1": "127.0.0.1/24 2001:db8::7/64", "ns1.example.com/lan2": "192.168.5.7/24", "ns1.example.com/mgmt": "172.16.0.7/16", "ns1.example.com/ha": "10.0.0.8", "ns2.example.com/lan1": "10.0.0.9/24"}
 	if err != nil || len(ifs) != len(want) {
 		t.Fatalf("interfaces: %v %+v", err, ifs)
 	}
@@ -130,10 +130,10 @@ func TestNIOS(t *testing.T) {
 		t.Error("NIOS has no port counters")
 	}
 	r, err := drv.(Resourcer).Resources(ctx)
-	if err != nil || r.CPU != nil || len(r.Storage) != 2 || r.Storage[0].Name != "object capacity ns1.example.com" || r.Storage[0].UsedPercent != 12 || len(r.Sensors) != 2 {
+	if err != nil || r.CPU != nil || len(r.Storage) != 2 || r.Storage[0].Name != "object capacity ns1.example.com" || r.Storage[0].UsedPercent != 12 || len(r.Sensors) != 3 {
 		t.Fatalf("resources: %v %+v %+v", err, r.Storage, r.Sensors)
 	}
-	if s := r.Sensors[0]; s.Name != "DNS" || s.Kind != "service" || s.State != "working" || r.Sensors[1].State != "inactive" { // the device is ns1: its own services, not the grid's
+	if s := r.Sensors[0]; s.Name != "ns1.example.com DNS" || s.Kind != "service" || s.State != "working" || r.Sensors[2].State != "failed" || r.Sensors[1].State != "inactive" { // the grid: every member's services
 		t.Errorf("sensors: %+v", r.Sensors)
 	}
 	if m := r.Details.Protocols["members"].([]any)[0].(map[string]any); m["snmp_setting"].(map[string]any)["queries_community_string"] != "(hidden)" {
@@ -247,7 +247,7 @@ func TestNIOSInventory(t *testing.T) {
 		t.Fatal("NIOS reads its inventory")
 	}
 	cs, err := inv.Inventory(context.Background())
-	if err != nil || len(cs) != 1 || cs[0].Name != "ns1.example.com" || cs[0].Model != "IB-1415" || cs[0].Serial != "1234567890" || cs[0].Software != "9.0.4-12345" {
+	if err != nil || len(cs) != 2 || cs[1].Name != "ns2.example.com" || cs[0].Name != "ns1.example.com" || cs[0].Model != "IB-1415" || cs[0].Serial != "1234567890" || cs[0].Software != "9.0.4-12345" {
 		t.Fatalf("%v %+v", err, cs)
 	}
 }
