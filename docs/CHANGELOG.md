@@ -1,5 +1,9 @@
 # Changelog
 
+## [v141] - 2026-12-03 — Fix: device Alerts tab
+
+The Alerts tab of a device failed with "dur is not defined"; it uses the shared duration helper now.
+
 ## [v140] - 2026-12-03 — No Silences card
 
 The Silences card is gone from the Alerts page. A silence is written to the log when it is made, with who made it, the alert, how long and until when (and when it is ended); a shut-down BGP neighbor on ArubaOS-CX is read more broadly as "switched off" (shutdown as a boolean or a string, or an admin state of down), and the tshoot bundle now carries the raw bgp_routers answer, so a neighbor that was shut down on purpose and still raises an alert can be checked against what the switch says. A silenced alert still shows in its group, marked silenced, and can be unsilenced from its right-click menu.

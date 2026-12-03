@@ -1003,7 +1003,7 @@ VIEWS.devices = (() => {
         const stateOf = (a) => a.closed ? ["closed", "ok"] : a.silenced_until ? ["silenced", ""] : a.acked ? ["acknowledged", "info"] : a.recovering ? ["recovering", "warn"] : ["open", a.severity === "critical" ? "bad" : "warn"];
         const rows = mine.map((a) => { const st = stateOf(a);
           return h("tr", { class: a.closed ? "paused" : "" }, h("td", {}, h("span", { class: "pill " + (a.severity === "critical" ? "bad" : a.severity === "warning" ? "warn" : "info") }, a.severity)),
-            h("td", {}, a.title), h("td", { class: "wrap" }, a.message), h("td", {}, when(a.opened), h("div", { class: "small muted" }, a.closed ? "lasted " + dur(a.closed - a.opened) : "for " + dur(v.now - a.opened))),
+            h("td", {}, a.title), h("td", { class: "wrap" }, a.message), h("td", {}, when(a.opened), h("div", { class: "small muted" }, a.closed ? "lasted " + NMS.dur(a.closed - a.opened) : "for " + NMS.dur(v.now - a.opened))),
             h("td", {}, h("span", { class: "pill " + st[1] }, st[0])), h("td", { class: "num" }, a.count > 1 ? "×" + a.count : "")); });
         clear(el).append(
           h("div", { class: "toolbar" }, h("span", { class: "muted small" }, mine.filter((a) => !a.closed).length + " open · " + mine.filter((a) => a.closed).length + " closed"), ),
