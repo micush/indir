@@ -1,5 +1,13 @@
 # Changelog
 
+## [v121] - 2026-12-02 — Session rings side by side
+
+- On the Sessions card the rings (BGP, BFD, …) now have their label under them, so they sit next to each other instead of one under the other in a narrow card.
+
+## [v120] - 2026-12-02 — Sessions card: rings only
+
+- The Sessions card on the Routing tab drops the bar and legend under the rings ("4 established, 2 up, 2 down"): it mixed the states of different protocols (BGP established, BFD up) into one scale. The rings already show each protocol's up/total and how many are down.
+
 ## [v119] - 2026-12-02 — Duplicate a device on the topology map
 
 - Right-click a device on the topology map ▸ **Duplicate**: the Add form opens filled with that device's platform, login, port, options, tags, certificate setting and polling, with the name and address empty. The copy is added to the same gateway.

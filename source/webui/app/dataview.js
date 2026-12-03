@@ -312,12 +312,7 @@ const DATAVIEW = (() => {
       const by = new Map();
       peers.forEach((p) => { const e = by.get(p.protocol) || { up: 0, n: 0, off: 0 }; e.n++; if (p.up) e.up++; else if (p.admin_down) e.off++; by.set(p.protocol, e); });
       const rings = [...by.entries()].sort().map(([k, e]) => ring(PROTO[k] || k.toUpperCase(), e.up, e.n, e.up === e.n ? "all up" : (e.n - e.up - e.off) + " down" + (e.off ? ", " + e.off + " switched off" : "")));
-      const states = new Map();
-      // the colours say what the neighbors table says: up is green, anything else that is not switched off is red
-      const upStates = new Set();
-      peers.forEach((p) => { const s = p.admin_down && !p.up ? "switched off" : p.state || "?"; if (p.up) upStates.add(s); states.set(s, (states.get(s) || 0) + 1); });
-      out.push(h("div", { class: "card dv-chartcard" }, h("header", { class: "bar" }, h("h2", {}, "Sessions")), h("div", { class: "body" }, h("div", { class: "dv-rings" }, rings),
-        stackBar([...states.entries()].sort((a, b) => b[1] - a[1]), (k) => (k === "switched off" ? "t-other" : upStates.has(k) ? "g-ok" : "g-bad")))));
+      out.push(h("div", { class: "card dv-chartcard" }, h("header", { class: "bar" }, h("h2", {}, "Sessions")), h("div", { class: "body" }, h("div", { class: "dv-rings" }, rings))));
     }
     if (routes.length) {
       const part = routeCount > routes.length ? " (of the " + routes.length.toLocaleString() + " read)" : "";
