@@ -1,5 +1,9 @@
 # Changelog
 
+## [v142] - 2026-12-03 — A device opens on the right tab
+
+Opening a device from the list (or from anywhere that does not name a tab) goes to its Alerts tab when it has open alerts that are not silenced, and to Interfaces when it has none. Opening it on a named tab (the global search) still goes to that tab.
+
 ## [v141] - 2026-12-03 — Fix: device Alerts tab
 
 The Alerts tab of a device failed with "dur is not defined"; it uses the shared duration helper now.

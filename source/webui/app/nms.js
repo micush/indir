@@ -414,7 +414,11 @@ VIEWS.devices = (() => {
   // ── one device ──
   let dev = null, devData = null, tabEls = null;
   let shownDev = null;   // the device whose page is on screen: the next refresh of it is drawn aside and swapped in, in place
-  function open(name) { dev = name; devData = null; shownDev = null; kept.ifSel = null; kept.probeSel = null; kept.portSel = null; draw(); load(); }
+  function open(name, tab) {
+    // a device with alerts opens on its Alerts tab, one without on Interfaces; a caller that names a tab gets that tab
+    const want = tab || ((alerting[name] || []).length ? "Alerts" : "Interfaces"), i = TABS.indexOf(want);
+    if (i >= 0) kept.tab = i;
+    dev = name; devData = null; shownDev = null; kept.ifSel = null; kept.probeSel = null; kept.portSel = null; draw(); load(); }
   function back() { dev = null; devData = null; shownDev = null; draw(); load(); }
   // Configs hold what the network keeps secret: only a read/write account is offered the tab (the server refuses a read-only one too)
   const TABS = ["Interfaces", "Health", "Services", "Ports", "Neighbors", "SLA", "Inventory", "Routing", "Wireless", "Flows", "Logs", "Events", "Alerts"].concat(state.session && state.session.read_only ? [] : ["Configs"]);
@@ -1134,7 +1138,7 @@ VIEWS.devices = (() => {
     async poll() { if (Date.now() - lastAt >= (dev ? 30000 : REFRESH_MS)) await load(); },
     open(name) { selectTab("devices"); open(name); },
     // openAt: a device on one of its tabs (the global search: "Routing", "Interfaces", …; "" keeps the tab it was on)
-    openAt(name, tab) { const i = TABS.indexOf(tab); if (i >= 0) kept.tab = i; selectTab("devices"); open(name); },
+    openAt(name, tab) { selectTab("devices"); open(name, TABS.includes(tab) ? tab : TABS[kept.tab]); },
     // all: Devices on the list of all devices (not the device last opened)
     // (the device is dropped first, so the list is drawn straight away and never the device for a moment)
     all() { dev = null; devData = null; selectTab("devices"); },
