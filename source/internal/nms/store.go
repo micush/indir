@@ -39,8 +39,9 @@ type Sample struct {
 	MemP  map[string]float64     `json:"memp,omitempty"` // each memory's use (%), by name (v32)
 	Disk  map[string]float64     `json:"disk,omitempty"` // each file system's use (%), by name (v32)
 	Probe map[string]ProbeSample `json:"probe,omitempty"`
-	Up    *float64               `json:"up,omitempty"`  // the device's uptime in seconds as of this round (v79)
-	Svc   map[string]float64     `json:"svc,omitempty"` // each watched service: 1 running, 0 not (v78)
+	Up    *float64               `json:"up,omitempty"`   // the device's uptime in seconds as of this round (v79)
+	Svc   map[string]float64     `json:"svc,omitempty"`  // each watched service: 1 running, 0 not (v78)
+	Port  map[string]float64     `json:"port,omitempty"` // each port tested (by number): the connect time in ms, -1 when it did not accept
 }
 
 // ProbeSample is a probe's result in one round.

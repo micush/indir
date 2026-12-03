@@ -154,8 +154,14 @@ func (w *WebServer) handleNMSSeries(rw http.ResponseWriter, r *http.Request, s *
 			return
 		}
 		ser = nms.TrimLead(nms.GaugeSeries(smp, nms.ServicePick(key), gap))
+	case "port":
+		if _, err := strconv.Atoi(key); err != nil {
+			core.JsonError(rw, http.StatusBadRequest, "key= is the port number")
+			return
+		}
+		ser = nms.TrimLead(nms.GaugeSeries(smp, nms.PortPick(key), gap))
 	default:
-		core.JsonError(rw, http.StatusBadRequest, "kind= is if, health, sensors, memory, storage, uptime, probe or service")
+		core.JsonError(rw, http.StatusBadRequest, "kind= is if, health, sensors, memory, storage, uptime, probe, service or port")
 		return
 	}
 	ser = nms.Thin(ser, max)

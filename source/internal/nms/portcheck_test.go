@@ -44,3 +44,17 @@ func TestPortChecksValidate(t *testing.T) {
 		t.Fatal("udp accepted")
 	}
 }
+
+func TestPortSampleSeries(t *testing.T) {
+	sn := &Snapshot{Device: "x", At: 100, PortChecksAt: 100, PortChecks: []device.PortResult{{Proto: "tcp", Port: 22, State: "open", RTTms: func() *float64 { v := 1.5; return &v }()}, {Proto: "tcp", Port: 80, State: "closed"}}}
+	smp := SampleOf(sn)
+	if smp.Port["22"] != 1.5 || smp.Port["80"] != -1 {
+		t.Fatalf("%+v", smp.Port)
+	}
+	if v := PortPick("22")(smp); *v["up"] != 1 || *v["rtt"] != 1.5 {
+		t.Fatalf("open: %+v", v)
+	}
+	if v := PortPick("80")(smp); *v["up"] != 0 || v["rtt"] != nil {
+		t.Fatalf("closed: %+v", v)
+	}
+}

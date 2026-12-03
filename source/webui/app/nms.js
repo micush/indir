@@ -405,7 +405,7 @@ VIEWS.devices = (() => {
   // ── one device ──
   let dev = null, devData = null, tabEls = null;
   let shownDev = null;   // the device whose page is on screen: the next refresh of it is drawn aside and swapped in, in place
-  function open(name) { dev = name; devData = null; shownDev = null; kept.ifSel = null; kept.probeSel = null; draw(); load(); }
+  function open(name) { dev = name; devData = null; shownDev = null; kept.ifSel = null; kept.probeSel = null; kept.portSel = null; draw(); load(); }
   function back() { dev = null; devData = null; shownDev = null; draw(); load(); }
   // Configs hold what the network keeps secret: only a read/write account is offered the tab (the server refuses a read-only one too)
   const TABS = ["Interfaces", "Health", "Services", "Ports", "Neighbors", "SLA", "Inventory", "Routing", "Wireless", "Flows", "Logs", "Events"].concat(state.session && state.session.read_only ? [] : ["Configs"]);
@@ -743,16 +743,39 @@ VIEWS.devices = (() => {
     }
     case "Ports": {
       const cfg = devData.port_checks || [], got = new Map((sn.port_checks || []).map((r) => [r.proto + "/" + r.port, r]));
-      const rows = cfg.map((c) => {
-        const k = (c.proto || "tcp") + "/" + c.port, r = got.get(k);
-        return h("tr", {}, h("td", { class: "mono" }, c.port), h("td", {}, r ? h("span", { class: "pill " + (r.state === "open" ? "ok" : "bad") }, r.state) : h("span", { class: "pill idle" }, "not tested yet")),
+      const charts = h("div", { class: "ifstrip" });
+      if (kept.portSel && !cfg.some((c) => String(c.port) === kept.portSel)) kept.portSel = null;
+      const rows = cfg.flatMap((c) => {
+        const k = (c.proto || "tcp") + "/" + c.port, r = got.get(k), on = kept.portSel === String(c.port);
+        const tr = h("tr", { class: "click" + (on ? " sel" : ""), "aria-expanded": on ? "true" : "false", onclick: () => { kept.portSel = on ? null : String(c.port); drawTab(); } }, h("td", { class: "mono" }, c.port), h("td", {}, r ? h("span", { class: "pill " + (r.state === "open" ? "ok" : "bad") }, r.state) : h("span", { class: "pill idle" }, "not tested yet")),
           h("td", { class: "num" }, r && r.rtt_ms != null ? r.rtt_ms.toFixed(1) + " ms" : "–"), h("td", { class: "muted" }, r && r.error ? r.error : ""));
+        return on ? [tr, h("tr", { class: "ifchartsrow" }, h("td", { colspan: 4 }, charts))] : [tr];
       });
       clear(el).append(
         h("div", { class: "toolbar" }, canEdit() ? h("button", { class: "btn primary", type: "button", onclick: () => portsDialog(dev, cfg) }, cfg.length ? "Choose ports…" : "Add ports…") : null,
           h("span", { class: "muted small" }, cfg.length ? cfg.length + " tested" : "none tested")),
-        cfg.length ? tableCard("Ports", ["Port", "State", "Connect time", "Detail"], rows, () => [["Port", "State", "Connect time (ms)", "Detail"], ...cfg.map((c) => { const r = got.get((c.proto || "tcp") + "/" + c.port) || {}; return [c.port, r.state || "", r.rtt_ms ?? "", r.error || ""]; })], [2])
-          : h("p", { class: "hint" }, "Choose the TCP ports to test on this device, e.g. 22 80 443. Each is tried on every poll; one that does not answer raises an alert and an event."));
+        cfg.length ? tableCard("Ports", ["Port", "State", "Connect time", "Detail"], rows, () => [["Port", "State", "Connect time (ms)", "Detail"], ...cfg.map((c) => { const r = got.get((c.proto || "tcp") + "/" + c.port) || {}; return [c.port, r.state || "", r.rtt_ms ?? "", r.error || ""]; })], [2], "nmsports")
+          : h("p", { class: "hint" }, "Choose the TCP ports to test on this device, e.g. 22 80 443. Each is tried on every poll; one that does not answer raises an alert and an event."),
+        ...(cfg.length && !kept.portSel ? [h("p", { class: "hint" }, "Click a port to see its history under it.")] : []));
+      if (!kept.portSel) return;
+      charts.append(h("div", { class: "empty" }, "Loading…"));
+      try {
+        const sr = await series("port", kept.portSel);
+        if (!fresh()) return;
+        const g = NMS.grid(sr, pollS);
+        if (!g) { clear(charts).append(h("div", { class: "empty" }, "Not enough samples of port " + kept.portSel + " in this range yet.")); return; }
+        const up = g.col("up"), rtt = g.col("rtt");
+        const makers = [
+          () => QCHARTS.lineChart("Open or not", g.d, [{ label: "tcp/" + kept.portSel, cls: "t1", values: up, text: (i) => (up[i] == null || up[i] < 0 ? "–" : up[i] >= 1 ? "open" : "not answering") }], { unit: "", fixedMax: 1, axis: (v) => (Math.abs(v - 1) < 0.01 ? "open" : Math.abs(v) < 0.01 ? "closed" : "") }),
+          ...(rtt.some((v) => v != null && v >= 0) ? [() => QCHARTS.lineChart("Connect time", g.d, [{ label: "tcp/" + kept.portSel, cls: "t5", values: rtt, text: (i) => (rtt[i] == null || rtt[i] < 0 ? "–" : rtt[i].toFixed(1) + " ms") }], { unit: "ms", floor: 1, axis: (v) => v.toFixed(v < 10 ? 1 : 0) })] : []),
+        ];
+        clear(charts).append(...makers.map((make) => {
+          const c = make();   // pointing at one shows it large, as an interface's charts do
+          c.addEventListener("mouseenter", () => { clearTimeout(zoomWait); zoomWait = setTimeout(() => { if (c.isConnected && c.matches(":hover")) zoomChart(c, make); }, ZOOM_DELAY_MS); });
+          c.addEventListener("mouseleave", () => clearTimeout(zoomWait));
+          return c;
+        }));
+      } catch (e) { if (fresh()) fail(charts)(e); }
       return;
     }
     case "Services": {

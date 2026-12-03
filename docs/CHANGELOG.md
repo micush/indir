@@ -1,5 +1,9 @@
 # Changelog
 
+## [v125] - 2026-12-02 — Ports tab: click a port for its history
+
+- Click a port on the Ports tab to open its charts under it (as a service's or an interface's): open or not over time, and the connect time. Point at a chart to enlarge it. The history is kept with the device's samples from this version on.
+
 ## [v124] - 2026-12-02 — Ports tab: just the numbers
 
 - The Ports tab takes and shows plain port numbers (`22 80 443`); only TCP is tested, so `tcp/` is no longer asked for (it is still accepted).

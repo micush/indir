@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strconv"
 	"strings"
 
 	"indir/device"
@@ -420,6 +421,16 @@ func SampleOf(sn *Snapshot) Sample {
 				up = 1
 			}
 			smp.Svc[v.Name] = up
+		}
+	}
+	if sn.PortChecksAt == sn.At && len(sn.PortChecks) > 0 {
+		smp.Port = make(map[string]float64, len(sn.PortChecks))
+		for _, p := range sn.PortChecks {
+			v := -1.0
+			if p.State == "open" && p.RTTms != nil {
+				v = *p.RTTms
+			}
+			smp.Port[strconv.Itoa(p.Port)] = v
 		}
 	}
 	return smp

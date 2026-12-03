@@ -397,6 +397,24 @@ func pickMap(m map[string]float64) map[string]*float64 {
 // UptimePick is the device's uptime in seconds.
 func UptimePick(x Sample) map[string]*float64 { return map[string]*float64{"uptime": x.Up} }
 
+// PortPick is a tested port (its number): the connect time, and 1 while it accepts the connection, 0 when it does not.
+func PortPick(key string) func(Sample) map[string]*float64 {
+	return func(x Sample) map[string]*float64 {
+		v, ok := x.Port[key]
+		if !ok {
+			return map[string]*float64{}
+		}
+		up := 1.0
+		out := map[string]*float64{"up": &up}
+		if v < 0 {
+			up = 0
+		} else {
+			out["rtt"] = &v
+		}
+		return out
+	}
+}
+
 // ServicePick is a watched service: 1 while it runs, 0 when it does not.
 func ServicePick(name string) func(Sample) map[string]*float64 {
 	return func(x Sample) map[string]*float64 {

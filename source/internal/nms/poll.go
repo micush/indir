@@ -433,7 +433,7 @@ func (s *Service) pollOne(ctx context.Context, d device.Device, c device.Credent
 		}
 	}
 	smp := SampleOf(nu)
-	if nu.Status != "bad" && (smp.If != nil || smp.CPU != nil || smp.Mem != nil || smp.Sens != nil || smp.MemP != nil || smp.Disk != nil || smp.Probe != nil || smp.Svc != nil) {
+	if nu.Status != "bad" && (smp.If != nil || smp.CPU != nil || smp.Mem != nil || smp.Sens != nil || smp.MemP != nil || smp.Disk != nil || smp.Probe != nil || smp.Svc != nil || smp.Port != nil) {
 		if err := s.Store.Append(d.Name, smp); err != nil {
 			core.Warnf("nms: %s: keeping a sample: %v", d.Name, err)
 		}
@@ -458,7 +458,7 @@ func (s *Service) pollOne(ctx context.Context, d device.Device, c device.Credent
 	}
 	if r := s.replica[d.Name]; r != "" {
 		var keep *Sample
-		if nu.Status != "bad" && (smp.If != nil || smp.CPU != nil || smp.Mem != nil || smp.Sens != nil || smp.MemP != nil || smp.Disk != nil || smp.Probe != nil || smp.Svc != nil) {
+		if nu.Status != "bad" && (smp.If != nil || smp.CPU != nil || smp.Mem != nil || smp.Sens != nil || smp.MemP != nil || smp.Disk != nil || smp.Probe != nil || smp.Svc != nil || smp.Port != nil) {
 			keep = &smp
 		}
 		s.queueReplica(r, d.Name, keep, evs, nu)
