@@ -123,7 +123,7 @@ VIEWS.devices = (() => {
   try { kept.view = localStorage.getItem("indir.devices.view") || "cards"; } catch (_) { kept.view = "cards"; }
   // right-click on a device of the list: Edit, Recheck and the network tools
   // the network tools, then Add, Edit, Delete, Recheck (a read-only session has no Add, Edit or Delete)
-  const devMenu = (r) => rowMenu([...(r.address ? [...netToolMenu(r.address), "-"] : []), ...(canEdit() ? [["Add", () => deviceDialog(null)], ["Edit", () => editDevice(r.name)], ["Delete", () => deleteDevice(r.name), "danger"]] : []), ["Recheck", () => NMS.recheck(r.name)]]);
+  const devMenu = (r) => rowMenu([...(r.address ? [...netToolMenu(r.address), "-"] : []), ...(canEdit() ? [["Add", () => deviceDialog(null)], ["Duplicate", () => deviceDialog(null, r.name)], ["Edit", () => editDevice(r.name)], ["Delete", () => deleteDevice(r.name), "danger"]] : []), ["Recheck", () => NMS.recheck(r.name)]]);
   function drawList() {
     const rows = list.devices || [];
     const counts = { ok: 0, warn: 0, bad: 0, none: 0, orphan: 0, off: 0 };
@@ -235,11 +235,14 @@ VIEWS.devices = (() => {
   const canEdit = () => !(state.session && state.session.read_only);
   const invChange = (name, set) => api("POST", "/api/nms/inventory", { op: "change", name, set });
   // Add and Edit: the fields of Configure ▸ Devices that matter (not a new login: that is Configure ▸ Devices).  name null: a new device
-  async function deviceDialog(name) {
+  async function deviceDialog(name, copyOf) {
     let inv;
     try { inv = (await api("GET", "/api/nms/inventory")).data; } catch (e) { flash(e.message, true); return; }
     const adding = !name, firstPlat = PLATFORMS.includes("ios") ? "ios" : PLATFORMS[0];
-    const d = adding ? { name: "", platform: firstPlat, address: "" } : (inv.devices || []).find((x) => x.name === name);
+    const src = copyOf ? (inv.devices || []).find((x) => x.name === copyOf) : null;
+    if (copyOf && !src) { flash("No device " + copyOf + " in the inventory.", true); return; }
+    // Duplicate: everything of the original but its name and address
+    const d = copyOf ? { ...src, name: "", address: "" } : adding ? { name: "", platform: firstPlat, address: "" } : (inv.devices || []).find((x) => x.name === name);
     if (!d) { flash("No device " + name + " in the inventory.", true); return; }
     const nodeNames = [...new Set(Object.values(inv.nodes || {}).filter(Boolean))].sort();
     if (d.poll_node && !nodeNames.includes(d.poll_node)) nodeNames.push(d.poll_node);
@@ -253,7 +256,7 @@ VIEWS.devices = (() => {
       cert: sel(["skip check", "check"], d.insecure ? "skip check" : "check"), every: inp(d.poll_s ? String(d.poll_s) : ""),
       pin: sel([ANY, ...nodeNames], d.poll_node || ANY), login: sel(["", ...(inv.logins || [])], d.credential || (adding && (inv.logins || [])[0]) || "", { "": "(none)" }),
       off: h("input", { type: "checkbox", checked: !!d.disabled }),
-      gw: h("select", { multiple: true, size: String(Math.min(Math.max(gws.length, 2), 6)) }, gws.map((g, i) => h("option", { value: String(g.id), selected: i === 0 }, g.name || "gateway " + g.id))),
+      gw: h("select", { multiple: true, size: String(Math.min(Math.max(gws.length, 2), 6)) }, gws.map((g, i) => h("option", { value: String(g.id), selected: src ? (src.gateways || []).includes(g.id) : i === 0 }, g.name || "gateway " + g.id))),
     };
     f.platform.addEventListener("change", () => {
       if (!f.port.value.trim() || adding) f.port.value = portDef(f.platform.value);
@@ -264,7 +267,7 @@ VIEWS.devices = (() => {
     if (adding && !f.address.value.trim()) f.address.value = SERVICE_ADDR[f.platform.value] || "";
     const row = (label, el, hint) => h("label", { class: "f" }, label, el, hint ? h("span", { class: "hint" }, hint) : null);
     const err = h("div", { "aria-live": "polite" });
-    dialog(adding ? "Add device" : "Edit device " + name, (close) => [h("form", { onsubmit: async (e) => {
+    dialog(copyOf ? "Duplicate device " + copyOf : adding ? "Add device" : "Edit device " + name, (close) => [h("form", { onsubmit: async (e) => {
       e.preventDefault();
       const v = (k) => f[k].value.trim();
       if (!v("name")) { errorBox(err, "Give the device a name."); return; }
@@ -286,7 +289,7 @@ VIEWS.devices = (() => {
       try {
         if (adding) {
           const device = { name: v("name"), platform: v("platform"), address: v("address"), ...(port ? { port } : {}), ...(Object.keys(opts).length ? { options: opts } : {}), ...(tags.length ? { tags } : {}),
-            ...(v("cert") === "skip check" ? { insecure: true } : {}), ...(ev ? { poll_s: Number(ev) } : {}), ...(pin ? { poll_node: pin } : {}), ...(v("login") && !NO_LOGIN.has(v("platform")) ? { credential: v("login") } : {}), ...(f.off.checked ? { disabled: true } : {}) };
+            ...(v("cert") === "skip check" ? { insecure: true } : {}), ...(src && src.ca_pem ? { ca_pem: src.ca_pem } : {}), ...(src && src.link_rates ? { link_rates: src.link_rates } : {}), ...(src && src.poll_timeout_s ? { poll_timeout_s: src.poll_timeout_s } : {}), ...(ev ? { poll_s: Number(ev) } : {}), ...(pin ? { poll_node: pin } : {}), ...(v("login") && !NO_LOGIN.has(v("platform")) ? { credential: v("login") } : {}), ...(f.off.checked ? { disabled: true } : {}) };
           await api("POST", "/api/nms/inventory", { op: "add", device, gateways: [...f.gw.selectedOptions].map((o) => Number(o.value)) });
           close(); load();
           return;
@@ -312,7 +315,7 @@ VIEWS.devices = (() => {
         close(); if (set.new_name && dev === name) dev = set.new_name; load();
       } catch (ex) { errorBox(err, ex.message); }
     } },
-    h("div", { class: "grid" }, row("Name", f.name, adding ? "" : "Renaming keeps the history under the old name."), row("Platform", f.platform), row("Address", f.address), row("Port (optional)", f.port),
+    h("div", { class: "grid" }, row("Name", f.name, adding ? (copyOf ? "A new name; everything else is copied from " + copyOf + "." : "") : "Renaming keeps the history under the old name."), row("Platform", f.platform), row("Address", f.address), row("Port (optional)", f.port),
       ...(adding ? [h("label", { class: "f wide" }, "Gateways", f.gw, h("span", { class: "hint" }, "The nodes of these gateways poll it (Ctrl-click for more than one)."))] : []),
       row("Options (optional)", f.opts, "key=value, spaces between; services=a,b"), row("Tags (optional)", f.tags, "Separated by spaces."), row("Certificate", f.cert), row("Poll every", f.every, "Seconds. Empty: the cluster's interval."),
       row("Poll from", f.pin), row("Login", f.login, "Logins are made in Configure ▸ Devices."), h("label", { class: "f check wide" }, f.off, "Off (not polled)")),

@@ -646,7 +646,7 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
     return [["Device page", () => NMS.open(name)],
       ...(NO_WEB.includes(d.platform) || !d.address ? [] : [["Open", () => { window.open(devURL(d), "_blank", "noopener,noreferrer"); }]]),
       ["Network tools", null, "", [...netToolItems(d.address), ["Recheck", () => NMS.recheck(name)]]],
-      "-", ["Edit", () => deviceForm(g, name)], ["Copy", () => { devClip = [name]; }], ["Paste", () => pasteDevice(g), "", null, pasteWhy(g)],
+      "-", ["Edit", () => deviceForm(g, name)], ["Duplicate", () => deviceForm(g, null, name)], ["Copy", () => { devClip = [name]; }], ["Paste", () => pasteDevice(g), "", null, pasteWhy(g)],
       // a device is paused for the whole cluster (no node polls it): pausing it on one node only would leave it unpolled when that node is its poller
       d.disabled ? ["Resume", () => quick(() => { delete d.disabled; })] : ["Pause", () => quick(() => { d.disabled = true; })],
       // Delete ▸ From gateway takes it off this gateway only (it stays in the inventory); Delete ▸ Device takes it out of the inventory
@@ -682,12 +682,13 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
     return (a.split(".")[0] || "").replace(/[^A-Za-z0-9._-]/g, "-").replace(/^[^A-Za-z0-9]+/, "").slice(0, 64);
   };
   const NEW_DEV = "＋ new device", FROM_INV = "Devices from inventory", NEW_LOGIN = "＋ new login", ANY_NODE = "any node of the site";
-  function deviceForm(g, edit) {
-    const d = edit ? devByName(edit) : null;
+  function deviceForm(g, edit, copyOf) {
+    // copyOf: Duplicate, a new device that starts as a copy of that one (all but its name and address)
+    const d = edit ? devByName(edit) : null, src = copyOf ? devByName(copyOf) : null, pre = d || src;
     const others = inventory().filter((x) => (x.credential || NO_LOGIN.has(x.platform)) && !(g.devices || []).includes(x.name)).map((x) => x.name);   // only devices that have a login (or need none)
     const ls = logins().map((c) => c.name);
     const nodeNames = [...new Set(Object.values(cv.nmsNodes || {}).filter(Boolean))].sort(byName);
-    if (d && d.poll_node && !nodeNames.includes(d.poll_node)) nodeNames.push(d.poll_node);
+    if (pre && pre.poll_node && !nodeNames.includes(pre.poll_node)) nodeNames.push(pre.poll_node);
     const firstPlat = PLATFORMS.includes("ios") ? "ios" : PLATFORMS[0];   // SNMP: what most devices answer
     const show = (els) => {
       const fresh = !els.pick || els.pick.value === NEW_DEV, newLogin = els.login.value === NEW_LOGIN;
@@ -702,19 +703,19 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
         if (hint) { hint.textContent = lh[i]; hint.title = lh[i]; }
       });
     };
-    form(edit ? "Edit device " + edit : "Add device to " + gwLabel(g), [
-      ...(edit || !others.length ? [] : [{ k: "pick", l: "Add", options: [NEW_DEV, FROM_INV], v: NEW_DEV, on: show, initOn: true },
+    form(edit ? "Edit device " + edit : copyOf ? "Duplicate device " + copyOf : "Add device to " + gwLabel(g), [
+      ...(edit || copyOf || !others.length ? [] : [{ k: "pick", l: "Add", options: [NEW_DEV, FROM_INV], v: NEW_DEV, on: show, initOn: true },
         { k: "many", l: "Devices", options: others, hay: Object.fromEntries(others.map((o) => { const x = devByName(o); return [o, x ? [x.platform, platformName(x.platform), x.address, (x.tags || []).join(" ")].join(" ") : ""]; })), multi: true, wide: true, hint: "Shift-click or Ctrl-click to pick several." },
         { k: "enable", l: "Resume the paused ones", check: true, v: false }]),
-      { k: "name", l: "Name", v: d ? d.name : "", ph: "core-sw1" },
+      { k: "name", l: "Name", v: d ? d.name : "", ph: "core-sw1", ...(src ? { hint: "A new name; the rest is copied from " + copyOf + "." } : {}) },
       // a cloud service has one API address: choosing it fills the address in (an address typed by hand is left alone)
-      { k: "platform", l: "Platform", options: PLATFORMS, labels: PLATFORM_LABEL, v: d ? d.platform : firstPlat, initOn: true, on: (els) => {
+      { k: "platform", l: "Platform", options: PLATFORMS, labels: PLATFORM_LABEL, v: pre ? pre.platform : firstPlat, initOn: true, on: (els) => {
         const def = SERVICE_ADDR[els.platform.value] || "", cur = els.address.value.trim();
         if (!cur || Object.values(SERVICE_ADDR).includes(cur)) els.address.value = def;
         els.address.placeholder = def || "10.0.0.2";
         els.opts.placeholder = els.platform.value === "ios" ? "snmp_version=3 auth=sha256 priv=aes" : "key=value, if the platform needs one";
         // the port follows the platform only while it is still the default of the platform the form had before (or empty)
-        const pd = portDef(els.platform.value), pc = els.port.value.trim(), before = els.platform._was || (d ? d.platform : firstPlat);
+        const pd = portDef(els.platform.value), pc = els.port.value.trim(), before = els.platform._was || (pre ? pre.platform : firstPlat);
         if (!pc || pc === portDef(before)) els.port.value = pd;
         els.platform._was = els.platform.value;
         if (els.login) show(els);
@@ -722,14 +723,14 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
       { k: "address", l: "Address", v: d ? d.address : "", ph: "10.0.0.2", on: (els) => {
         if (!els.name.value.trim()) els.name.value = nameFromAddr(els.address.value);   // the name is filled in, never changed
       } },
-      { k: "port", l: "Port (optional)", v: d && d.port ? String(d.port) : portDef(d ? d.platform : firstPlat), ph: "443" },
-      { k: "opts", l: "Options (optional)", v: d ? Object.entries(d.options || {}).map(([a, b]) => a + "=" + b).join(" ") : "", ph: "snmp_version=3 auth=sha256 priv=aes" },
-      { k: "tags", l: "Tags (optional)", v: d ? (d.tags || []).join(" ") : "", ph: "site=dc1 role=core", hint: "Separated by spaces." },
-      { k: "cert", l: "Certificate", options: ["skip check", "check"], v: d && !d.insecure ? "check" : "skip check", hint: "Skip allows self-signed API certificates." },
-      { k: "every", l: "Poll every", v: d && d.poll_s ? String(d.poll_s) : "", ph: "cluster: " + ((cv.cfg.settings || {}).poll_s || 60) + " s",
+      { k: "port", l: "Port (optional)", v: pre && pre.port ? String(pre.port) : portDef(pre ? pre.platform : firstPlat), ph: "443" },
+      { k: "opts", l: "Options (optional)", v: pre ? Object.entries(pre.options || {}).map(([a, b]) => a + "=" + b).join(" ") : "", ph: "snmp_version=3 auth=sha256 priv=aes" },
+      { k: "tags", l: "Tags (optional)", v: pre ? (pre.tags || []).join(" ") : "", ph: "site=dc1 role=core", hint: "Separated by spaces." },
+      { k: "cert", l: "Certificate", options: ["skip check", "check"], v: pre && !pre.insecure ? "check" : "skip check", hint: "Skip allows self-signed API certificates." },
+      { k: "every", l: "Poll every", v: pre && pre.poll_s ? String(pre.poll_s) : "", ph: "cluster: " + ((cv.cfg.settings || {}).poll_s || 60) + " s",
         hint: "Seconds. Empty: the cluster's interval." },
-      { k: "pin", l: "Poll from", options: [ANY_NODE, ...nodeNames], v: d && d.poll_node ? d.poll_node : ANY_NODE, hint: "The node that polls it when it can." },
-      { k: "login", l: "Login", options: [...ls, NEW_LOGIN], v: d ? d.credential : ls.length ? ls[0] : NEW_LOGIN, on: show, initOn: true },
+      { k: "pin", l: "Poll from", options: [ANY_NODE, ...nodeNames], v: pre && pre.poll_node ? pre.poll_node : ANY_NODE, hint: "The node that polls it when it can." },
+      { k: "login", l: "Login", options: [...ls, NEW_LOGIN], v: pre ? pre.credential : ls.length ? ls[0] : NEW_LOGIN, on: show, initOn: true },
       { k: "user", l: "User name", v: "", hint: LOGIN_HINT_DEF[0] },   // show() puts the platform's hints in
       { k: "pass", l: "Password", v: "", secret: true, hint: LOGIN_HINT_DEF[1] },
       { k: "token", l: "Token", v: "", secret: true, hint: LOGIN_HINT_DEF[2] },
@@ -756,7 +757,7 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
         for (let i = 2; logins().some((c) => c.name === cred); i++) cred = v.name + "-" + i;
         logins().push({ name: cred, ...(v.user ? { username: v.user } : {}), ...(v.pass ? { password: v.pass } : {}), ...(v.token ? { token: v.token } : {}) });
       }
-      const x = { ...(d || {}), name: v.name, platform: v.platform, address: v.address, credential: cred };
+      const x = { ...(d || src || {}), name: v.name, platform: v.platform, address: v.address, credential: cred };
       if (!cred) delete x.credential;
       if (v.port && v.port !== portDef(v.platform)) x.port = Number(v.port); else delete x.port;   // the platform's default port is not written
       const opts = {};
@@ -782,7 +783,7 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
       }
       cv.sel = { kind: "dev", addr: x.name };
       return null;
-    }, edit ? "Save" : "Add device");
+    }, edit ? "Save" : copyOf ? "Add copy" : "Add device");
   }
   // Edit ▸ Arrange: the gateway's devices in alphabetical order (numbers as numbers: sw2 before sw10), as they are drawn
   const alphaNames = (l) => [...(l || [])].sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));

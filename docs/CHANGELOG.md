@@ -1,5 +1,13 @@
 # Changelog
 
+## [v119] - 2026-12-02 — Duplicate a device on the topology map
+
+- Right-click a device on the topology map ▸ **Duplicate**: the Add form opens filled with that device's platform, login, port, options, tags, certificate setting and polling, with the name and address empty. The copy is added to the same gateway.
+
+## [v118] - 2026-12-02 — Duplicate a device
+
+- Right-click a device ▸ **Duplicate** opens the Add dialog filled with that device's platform, login, gateways, port, options (watched services included), tags, certificate setting, polling settings and provider rates. Give it a name and an address and save; repeat for each one.
+
 ## [v117] - 2026-12-02 — BFD down is a warning
 
 - BFD sessions going down now raise their own rule, **BFD session down**, at severity warning. **Routing session down** (critical) covers BGP, OSPF and OSPFv3 only. If you had changed the severity, silences or notification settings of Routing session down, they do not carry over to BFD: set them on the new rule.
