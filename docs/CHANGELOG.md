@@ -1,5 +1,9 @@
 # Changelog
 
+## [v116] - 2026-12-02 — Silenced alerts stay off the dashboard
+
+- The dashboard (health ring, Open alerts tile, device heat map) no longer counts or marks alerts that are silenced. They still show, marked silenced, on Monitor ▸ Alerts.
+
 ## [v115] - 2026-12-02 — Provider rate per interface
 
 - An interface can now be given the rate the provider sells on it (e.g. a 1 Gb/s port on a 300 Mb/s down / 100 Mb/s up line). Right-click the interface on the Interfaces tab ▸ **Set provider rate…**, and give download (in) and upload (out) in Mb/s; leave a box empty to use the port speed for that direction, empty both to remove it.

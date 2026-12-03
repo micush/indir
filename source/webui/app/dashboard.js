@@ -317,7 +317,7 @@ VIEWS.dashboard = (() => {
       const [r, cl, al, mcp, cv] = await Promise.all([api("GET", "/api/nms/dashboard", undefined, true), get("/api/cluster"), alertsAll().catch(() => null), get("/api/mcpusage?range=1d"), get("/api/canvas?own=1")]);
       if (my !== seq || !main) return;
       state.dashNodes = r.nodes || {};
-      data = { d: r.data, cl: cl && cl.data, alerts: al ? al.alerts || [] : [], mcp: mcp && (mcp.data || mcp), gws: (cv && cv.data) || [] };
+      data = { d: r.data, cl: cl && cl.data, alerts: al ? (al.alerts || []).filter((a) => !a.silenced_until) : [], mcp: mcp && (mcp.data || mcp), gws: (cv && cv.data) || [] };
       clear(bad);
       if (main.querySelector(".chart-hover:hover")) { lastAt = Date.now() - REFRESH_MS + 4000; return; }   // the pointer is on the chart: try again in a few seconds
       draw();
