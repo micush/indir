@@ -1,5 +1,9 @@
 # Changelog
 
+## [v126] - 2026-12-02 — Ports tab: right-click Add / Edit / Delete
+
+- Right-click a port: **Add** (type more ports, they are added to the list), **Edit** (change that port's number), **Delete** (stop testing it). The button above the table still edits the whole list.
+
 ## [v125] - 2026-12-02 — Ports tab: click a port for its history
 
 - Click a port on the Ports tab to open its charts under it (as a service's or an interface's): open or not over time, and the connect time. Point at a chart to enlarge it. The history is kept with the device's samples from this version on.

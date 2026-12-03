@@ -383,17 +383,20 @@ VIEWS.devices = (() => {
 
   // Ports tab: the TCP ports the polling node tries to connect to on the device's address, every poll
   const portText = (l) => (l || []).map((p) => p.port).join(" ");
-  function portsDialog(name, cur) {
-    const err = h("div"), ta = h("textarea", { rows: "4", spellcheck: "false", placeholder: "22 80 443" }, portText(cur));
-    dialog("Ports to test on " + name, (close) => [h("form", { onsubmit: async (e) => {
+  // how: "all" (the whole list), "add" (more ports, added to it) or a port number (that one is replaced by what is typed)
+  function portsDialog(name, cur, how = "all") {
+    const editing = typeof how === "number", base = how === "all" ? [] : (cur || []).filter((c) => c.port !== how);
+    const err = h("div"), ta = h("textarea", { rows: how === "all" ? "4" : "2", spellcheck: "false", placeholder: "22 80 443" }, how === "all" ? portText(cur) : editing ? String(how) : "");
+    dialog(how === "all" ? "Ports to test on " + name : editing ? "Edit port " + how + " on " + name : "Add ports to test on " + name, (close) => [h("form", { onsubmit: async (e) => {
       e.preventDefault();
-      const list = [], seen = new Set();
+      const list = base.map((c) => ({ proto: c.proto || "tcp", port: c.port })), seen = new Set(base.map((c) => String(c.port)));
       for (const t of ta.value.split(/[\s,;]+/).filter(Boolean)) {
         const m = /^(?:tcp\/)?(\d{1,5})$/i.exec(t);
         if (!m || Number(m[1]) < 1 || Number(m[1]) > 65535) { errorBox(err, "“" + t + "” is not a port: write port numbers, 1 to 65535, separated by spaces, commas or lines."); return; }
         if (!seen.has(m[1])) { seen.add(m[1]); list.push({ proto: "tcp", port: Number(m[1]) }); }
       }
       if (list.length > 64) { errorBox(err, "Up to 64 ports."); return; }
+      if (editing && !ta.value.trim()) { errorBox(err, "Give the port, or use Delete to stop testing it."); return; }
       try { await invChange(name, { port_checks: list }); close(); api("POST", "/api/nms/recheck?name=" + encodeURIComponent(name)).catch(() => {}); load(); [3000, 8000].forEach((t) => setTimeout(load, t)); } catch (ex) { errorBox(err, ex.message); }
     } },
     h("p", {}, "Each port is tried with a TCP connection to the device's address on every poll, from the node that polls it. A port that does not accept the connection raises the alert Port not answering. Only TCP is tested."),
@@ -744,15 +747,24 @@ VIEWS.devices = (() => {
     case "Ports": {
       const cfg = devData.port_checks || [], got = new Map((sn.port_checks || []).map((r) => [r.proto + "/" + r.port, r]));
       const charts = h("div", { class: "ifstrip" });
+      // right-click a port: Add (more ports), Edit (change this one), Delete (stop testing it)
+      const dropPort = async (c) => {
+        try {
+          await invChange(dev, { port_checks: cfg.filter((x) => x.port !== c.port) });
+          if (kept.portSel === String(c.port)) kept.portSel = null;
+          load();
+        } catch (ex) { flash(ex.message, true); }
+      };
+      const portMenu = (c) => (canEdit() ? rowMenu([["Add", () => portsDialog(dev, cfg, "add")], ["Edit", () => portsDialog(dev, cfg, c.port)], ["Delete", () => dropPort(c), "danger"]]) : null);
       if (kept.portSel && !cfg.some((c) => String(c.port) === kept.portSel)) kept.portSel = null;
       const rows = cfg.flatMap((c) => {
         const k = (c.proto || "tcp") + "/" + c.port, r = got.get(k), on = kept.portSel === String(c.port);
-        const tr = h("tr", { class: "click" + (on ? " sel" : ""), "aria-expanded": on ? "true" : "false", onclick: () => { kept.portSel = on ? null : String(c.port); drawTab(); } }, h("td", { class: "mono" }, c.port), h("td", {}, r ? h("span", { class: "pill " + (r.state === "open" ? "ok" : "bad") }, r.state) : h("span", { class: "pill idle" }, "not tested yet")),
+        const tr = h("tr", { class: "click" + (on ? " sel" : ""), "aria-expanded": on ? "true" : "false", oncontextmenu: portMenu(c), onclick: () => { kept.portSel = on ? null : String(c.port); drawTab(); } }, h("td", { class: "mono" }, c.port), h("td", {}, r ? h("span", { class: "pill " + (r.state === "open" ? "ok" : "bad") }, r.state) : h("span", { class: "pill idle" }, "not tested yet")),
           h("td", { class: "num" }, r && r.rtt_ms != null ? r.rtt_ms.toFixed(1) + " ms" : "–"), h("td", { class: "muted" }, r && r.error ? r.error : ""));
         return on ? [tr, h("tr", { class: "ifchartsrow" }, h("td", { colspan: 4 }, charts))] : [tr];
       });
       clear(el).append(
-        h("div", { class: "toolbar" }, canEdit() ? h("button", { class: "btn primary", type: "button", onclick: () => portsDialog(dev, cfg) }, cfg.length ? "Choose ports…" : "Add ports…") : null,
+        h("div", { class: "toolbar" }, canEdit() ? h("button", { class: "btn primary", type: "button", onclick: () => portsDialog(dev, cfg, cfg.length ? "all" : "add") }, cfg.length ? "Choose ports…" : "Add ports…") : null,
           h("span", { class: "muted small" }, cfg.length ? cfg.length + " tested" : "none tested")),
         cfg.length ? tableCard("Ports", ["Port", "State", "Connect time", "Detail"], rows, () => [["Port", "State", "Connect time (ms)", "Detail"], ...cfg.map((c) => { const r = got.get((c.proto || "tcp") + "/" + c.port) || {}; return [c.port, r.state || "", r.rtt_ms ?? "", r.error || ""]; })], [2], "nmsports")
           : h("p", { class: "hint" }, "Choose the TCP ports to test on this device, e.g. 22 80 443. Each is tried on every poll; one that does not answer raises an alert and an event."),
