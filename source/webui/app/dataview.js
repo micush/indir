@@ -311,7 +311,7 @@ const DATAVIEW = (() => {
     if (peers.length) {
       const by = new Map();
       peers.forEach((p) => { const e = by.get(p.protocol) || { up: 0, n: 0, off: 0 }; e.n++; if (p.up) e.up++; else if (p.admin_down) e.off++; by.set(p.protocol, e); });
-      const rings = [...by.entries()].sort().map(([k, e]) => ring(PROTO[k] || k.toUpperCase(), e.up, e.n, e.up === e.n ? "all up" : (e.n - e.up - e.off) + " down" + (e.off ? ", " + e.off + " switched off" : "")));
+      const rings = [...by.entries()].sort((x, y) => { const o = ["bgp", "bfd", "ospf", "ospfv3"], i = o.indexOf(x[0]), j = o.indexOf(y[0]); return (i < 0 ? 9 : i) - (j < 0 ? 9 : j) || (x[0] < y[0] ? -1 : 1); }).map(([k, e]) => ring(PROTO[k] || k.toUpperCase(), e.up, e.n, e.up === e.n ? "all up" : (e.n - e.up - e.off) + " down" + (e.off ? ", " + e.off + " switched off" : "")));
       out.push(h("div", { class: "card dv-chartcard" }, h("header", { class: "bar" }, h("h2", {}, "Sessions")), h("div", { class: "body" }, h("div", { class: "dv-rings" }, rings))));
     }
     if (routes.length) {

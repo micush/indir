@@ -1,5 +1,9 @@
 # Changelog
 
+## [v122] - 2026-12-02 — Session rings in a fixed order
+
+- The Sessions rings are in the order BGP, BFD, OSPF, OSPFv3 (they were alphabetical, which put BFD first).
+
 ## [v121] - 2026-12-02 — Session rings side by side
 
 - On the Sessions card the rings (BGP, BFD, …) now have their label under them, so they sit next to each other instead of one under the other in a narrow card.
