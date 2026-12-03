@@ -1,5 +1,13 @@
 # Changelog
 
+## [v154] - 2026-12-03 — A device on several gateways is polled from each of them
+
+A device that more than one gateway lists is now polled by a node of every one of them, each by itself, not once for the whole cluster (8.8.8.8 on phx, ptx, buch and noid is polled from all four). The owner is chosen as before; for each of the device's other gateways the best node of that gateway (by the same rendezvous hashing, never one removed from the gateway or off its subnet) polls it too. A gateway with no node up is skipped, and a device on one gateway is polled once, as before.
+
+What the pages show follows the node you are on (the Node picker in the top bar): the device list, the device page, its graphs, its events and the dashboard take a device's figures from the nodes at the same gateway as the node you are looking from, so from Noida the stats of 8.8.8.8 are noid's, not phx's. When no node of your gateway has anything yet for the device, the newest of the others is shown rather than nothing; from a node at none of the device's gateways, the newest as before. The Events page for all devices still merges every node.
+
+Each polling node raises its own alerts for the device, so a device down at one gateway only is an alert from that gateway, and the extra gateways add that much polling load on the nodes that serve more than one.
+
 ## [v153] - 2026-12-03 — The GUI is compressed on its way to the browser
 
 The GUI's answers to a browser are compressed with gzip when the browser says it takes it (every browser does): the page, its scripts and styles (about a megabyte in all) and the JSON of the API. Archives, images, event streams, a range of a file and answers with no body are sent as they are. Nothing to configure.

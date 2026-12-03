@@ -223,3 +223,64 @@ func deviceWeight(secs float64) float64 {
 }
 
 const slowPoll = 60.0 // seconds: a poll this long or longer weighs a device twice
+
+// atGateway says that a node serves a gateway: on its subnet, and not excluded from it.
+func atGateway(m Member, g core.GroupConfig) bool {
+	return !m.Offnet[g.GroupID] && !core.ContainsStr(g.ExcludedNodes, m.NodeID)
+}
+
+// ExtraPollers are the nodes that poll a device besides the one Assign chose, so that every gateway the device belongs to polls it
+// by itself (a device that more than one gateway lists is seen from each of them: what one site sees of it is not what another does).
+// For each gateway not served by a node that already polls the device, the best node of that gateway by rendezvous hashing is added.
+// Device name -> node IDs (only the added ones).
+func ExtraPollers(devs []device.Device, groups []core.GroupConfig, members []Member, assign map[string]string) map[string][]string {
+	byID := map[string]Member{}
+	for _, m := range members {
+		byID[m.NodeID] = m
+	}
+	out := map[string][]string{}
+	for _, d := range devs {
+		owner, ok := assign[d.Name]
+		if !ok {
+			continue
+		}
+		var gs []core.GroupConfig
+		for _, g := range groups {
+			if core.ContainsStr(g.Devices, d.Name) {
+				gs = append(gs, g)
+			}
+		}
+		if len(gs) < 2 {
+			continue
+		}
+		pollers := []Member{byID[owner]}
+		for _, g := range gs {
+			covered := false
+			for _, p := range pollers {
+				if atGateway(p, g) {
+					covered = true
+					break
+				}
+			}
+			if covered {
+				continue
+			}
+			var best *Member
+			var bs float64
+			for i := range members {
+				m := members[i]
+				if !m.Up || !atGateway(m, g) {
+					continue
+				}
+				if sc := score(d.Name, m.NodeID, m.Weight); best == nil || sc > bs || sc == bs && m.NodeID < best.NodeID {
+					best, bs = &members[i], sc
+				}
+			}
+			if best != nil {
+				pollers = append(pollers, *best)
+				out[d.Name] = append(out[d.Name], best.NodeID)
+			}
+		}
+	}
+	return out
+}

@@ -114,7 +114,7 @@ func (s *Service) answer(m queryMsg) queryReply {
 		}
 	case "services":
 		s.mu.Lock()
-		mine := s.devs[m.Device] != nil && s.owner[m.Device] == s.selfID
+		mine := s.devs[m.Device] != nil && s.pollsLocked(m.Device)
 		s.mu.Unlock()
 		if mine {
 			r.Done = true
@@ -127,7 +127,7 @@ func (s *Service) answer(m queryMsg) queryReply {
 	case "recheck":
 		// the node that polls the device polls it again at the next round (2 s), the slow reads too
 		s.mu.Lock()
-		if st := s.devs[m.Device]; st != nil && s.owner[m.Device] == s.selfID {
+		if st := s.devs[m.Device]; st != nil && s.pollsLocked(m.Device) {
 			st.nextFast, st.nextMed, st.nextSlow = time.Time{}, time.Time{}, time.Time{}
 			r.Done = true
 		}

@@ -60,8 +60,9 @@ type Service struct {
 	costsAt   time.Time
 	costFetch func(ctx context.Context) map[string]float64
 	// the copies: what this node polled and has still to hand to each device's second node, by node ID
-	replica   map[string]string // device -> the node that keeps the copy, of the devices this node polls
-	copyOf    map[string]string // the same for every device (what the pages show)
+	replica   map[string]string   // device -> the node that keeps the copy, of the devices this node polls
+	copyOf    map[string]string   // the same for every device (what the pages show)
+	extra     map[string][]string // the nodes that poll a device for a gateway the first poller is not at (ExtraPollers)
 	outbox    map[string]*replBatch
 	replSend  func(ctx context.Context, node string, b *replBatch) error
 	lastFlush time.Time
@@ -302,14 +303,17 @@ func (s *Service) Round(ctx context.Context) {
 		s.placed[d.Name] = true
 	}
 	s.replica, s.copyOf = replica, copyOf
+	extra := ExtraPollers(devs, groups, ms, assign)
+	s.extra = extra
+	polls := func(name string) bool { return assign[name] == s.selfID || core.ContainsStr(extra[name], s.selfID) }
 	for name := range s.myCost {
-		if assign[name] != s.selfID {
+		if !polls(name) {
 			delete(s.myCost, name) // the cost of a device is published by the node that polls it
 		}
 	}
 	var due []device.Device
 	for _, d := range devs {
-		if assign[d.Name] != s.selfID {
+		if !polls(d.Name) {
 			if st := s.devs[d.Name]; st != nil && !st.busy {
 				delete(s.devs, d.Name) // another node polls it now; what was kept stays on disk for the queries
 			}
@@ -821,6 +825,11 @@ func (s *Service) CopyOn(dev string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.copyOf[dev]
+}
+
+// pollsLocked says that this node polls the device (as the owner, or for a gateway of its own); s.mu is held.
+func (s *Service) pollsLocked(dev string) bool {
+	return s.owner[dev] == s.selfID || core.ContainsStr(s.extra[dev], s.selfID)
 }
 
 func (s *Service) Owner(dev string) (node string, here bool) {

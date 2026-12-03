@@ -54,11 +54,12 @@ func (s *Service) Devices(ctx context.Context) DevicesReply {
 
 func (s *Service) devicesFrom(reps []queryReply, errs []NodeError) DevicesReply {
 	devs, _, groups := s.inventory()
-	newest := map[string]*Snapshot{}
+	newest, site, here := map[string]*Snapshot{}, map[string]bool{}, s.siteFn()
 	for _, r := range reps {
 		for _, sn := range r.Snaps {
-			if o := newest[sn.Device]; o == nil || sn.At > o.At {
-				newest[sn.Device] = sn
+			ok := here(sn.Device, r.node)
+			if o := newest[sn.Device]; o == nil || ok && !site[sn.Device] || ok == site[sn.Device] && sn.At > o.At {
+				newest[sn.Device], site[sn.Device] = sn, ok
 			}
 		}
 	}
@@ -86,9 +87,14 @@ func (s *Service) devicesFrom(reps []queryReply, errs []NodeError) DevicesReply 
 func (s *Service) Device(ctx context.Context, name string) (*Snapshot, string, []NodeError) {
 	reps, errs := s.fan(ctx, queryMsg{Op: "snap", Device: name}, queryTimeout)
 	var best *Snapshot
+	bestSite, here := false, s.siteFn()
 	for _, r := range reps {
-		if r.Snap != nil && r.Snap.Device == name && (best == nil || r.Snap.At > best.At) {
-			best = r.Snap
+		if r.Snap == nil || r.Snap.Device != name {
+			continue
+		}
+		ok := here(name, r.node)
+		if best == nil || ok && !bestSite || ok == bestSite && r.Snap.At > best.At {
+			best, bestSite = r.Snap, ok
 		}
 	}
 	owner, _ := s.Owner(name)
@@ -103,6 +109,9 @@ func (s *Service) Events(ctx context.Context, dev string, from, to int64, max in
 	reps, errs := s.fan(ctx, queryMsg{Op: "events", Device: dev, From: from, To: to, Max: max}, queryTimeout)
 	var out []Event
 	seen := map[string]bool{} // an event kept by the node that found it and by the device's second node counts once
+	if dev != "" {
+		reps = siteReps(dev, reps, s.siteFn(), func(r queryReply) bool { return len(r.Events) > 0 })
+	}
 	for _, r := range reps {
 		for _, e := range r.Events {
 			k := fmt.Sprint(e.T, "|", e.Device, "|", e.Kind, "|", e.Subject, "|", e.Text)
@@ -131,7 +140,7 @@ type Series struct {
 func (s *Service) MergedSamples(ctx context.Context, dev string, from, to int64) ([]Sample, []NodeError) {
 	reps, errs := s.fan(ctx, queryMsg{Op: "samples", Device: dev, From: from, To: to}, queryTimeout)
 	var all []Sample
-	for _, r := range reps {
+	for _, r := range siteReps(dev, reps, s.siteFn(), func(r queryReply) bool { return len(r.Samples) > 0 }) {
 		all = append(all, r.Samples...)
 	}
 	return mergeSamples(all), errs
@@ -566,7 +575,7 @@ func (s *Service) AlertStates() []AlertState {
 	s.mu.Lock()
 	var snaps []*Snapshot
 	for name, st := range s.devs {
-		if s.owner[name] == s.selfID && st.last != nil {
+		if s.pollsLocked(name) && st.last != nil {
 			snaps = append(snaps, st.last)
 		}
 	}

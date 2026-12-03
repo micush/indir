@@ -294,8 +294,20 @@ func (s *Service) Dashboard(ctx context.Context) DashReply {
 	devs := s.devicesFrom(reps, errs)
 	best := map[string]dashPart{}
 	var all []dashPart
+	here := s.siteFn()
+	hasSite := map[string]bool{} // devices a node of this site has figures of: only those are used for them
 	for _, r := range reps {
 		for _, p := range r.Dash {
+			if here(p.Device, r.node) {
+				hasSite[p.Device] = true
+			}
+		}
+	}
+	for _, r := range reps {
+		for _, p := range r.Dash {
+			if hasSite[p.Device] && !here(p.Device, r.node) {
+				continue
+			}
 			all = append(all, p)
 			if o, ok := best[p.Device]; !ok || p.At > o.At {
 				best[p.Device] = p
