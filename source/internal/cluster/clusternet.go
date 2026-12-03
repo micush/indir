@@ -231,6 +231,15 @@ func NewCluster(mg ClusterHost, cfg core.ClusterConfig) (*Cluster, error) {
 	return c, nil
 }
 
+// PeerDown says that the last round of status calls to this node failed (so it is rebooting, or gone): a page that asks every
+// node need not wait on it.  False for a node that is not known yet.
+func (c *Cluster) PeerDown(addr string) bool {
+	c.Mu.Lock()
+	defer c.Mu.Unlock()
+	pi := c.Info[addr]
+	return pi != nil && !pi.Reachable
+}
+
 func (c *Cluster) Enabled() bool {
 	c.Mu.Lock()
 	defer c.Mu.Unlock()

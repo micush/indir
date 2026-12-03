@@ -486,7 +486,11 @@ const alertMark = () => {
 const viaNode = (n, path) => (n.self ? path : "/api/proxy?node=" + encodeURIComponent(n.addr) + "&path=" + encodeURIComponent(path));
 async function alertsAll() {
   const nodes = state.clustered && state.nodes.length ? state.nodes : [{ addr: "", self: true }];
-  const got = await Promise.all(nodes.map((n) => api("GET", viaNode(n, "/api/alerts"), undefined, true).then((r) => ({ n, v: r.data })).catch((e) => ({ n, err: e.message }))));
+  // a node that is rebooting must not hold the page: the others are waited for a few seconds only (and this node's own answer is not cut)
+  const got = await Promise.all(nodes.map((n) => {
+    const ac = new AbortController(), t = n.self ? 0 : setTimeout(() => ac.abort(), 4000);
+    return api("GET", viaNode(n, "/api/alerts"), undefined, true, false, ac.signal).then((r) => ({ n, v: r.data })).catch((e) => ({ n, err: e.name === "AbortError" ? "no answer" : e.message })).finally(() => clearTimeout(t));
+  }));
   const ok = got.filter((x) => x.v);
   if (!ok.length) throw new Error((got[0] && got[0].err) || "no node answered");
   const first = ok.find((x) => x.n.self) || ok[0];

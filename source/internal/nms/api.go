@@ -17,6 +17,10 @@ import (
 
 const queryTimeout = 20 * time.Second
 
+// liveTimeout is the longest a node is waited for by the pages that show the present (the lists and the dashboard): what a node
+// has to say of its own devices comes in milliseconds, so one that has not answered by then is not coming.
+const liveTimeout = 4 * time.Second
+
 // DeviceRow is a device of the inventory as the Devices page lists it.
 type DeviceRow struct {
 	Name     string   `json:"name"`
@@ -45,7 +49,7 @@ type DevicesReply struct {
 // Devices lists the inventory with what was last polled of each device.
 func (s *Service) Devices(ctx context.Context) DevicesReply {
 	devs, _, groups := s.inventory()
-	reps, errs := s.fan(ctx, queryMsg{Op: "snaps"}, queryTimeout)
+	reps, errs := s.fan(ctx, queryMsg{Op: "snaps"}, liveTimeout)
 	newest := map[string]*Snapshot{}
 	for _, r := range reps {
 		for _, sn := range r.Snaps {

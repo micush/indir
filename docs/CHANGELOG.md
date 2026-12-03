@@ -1,5 +1,13 @@
 # Changelog
 
+## [v146] - 2026-12-03 — A node that is down is not waited for at all
+
+v145 still waited up to ~10 s on the first load after a node went down. Now the pages ask the cluster's own status round first: a node that round could not reach is skipped at once (shown as "not reachable"), the proxy refuses it at once, and the wait for any other node is 4 s (2 s for one that failed lately).
+
+## [v145] - 2026-12-03 — A node that is down no longer holds the Dashboard, Devices or Alerts
+
+Rebooting one node left "Gathering the cluster…" on the Dashboard of another for a long time: the pages asked every node and waited on the one that was down (up to the 20 s query timeout twice over, and 90 s through the proxy for the alerts). Now the pages that show the present (Dashboard, Devices) wait on a node 8 s at most, and a node that failed to answer in the last minute is waited on for 2 s only until it answers again; the alerts of the other nodes are asked with a 6 s limit in the browser. What the live nodes know is shown at once, with the usual "not every node answered" note for the one that is down.
+
 ## [v144] - 2026-12-03 — Device Alerts tab: "Show closed" in the card header
 
 "Show closed" sits in the header of the Alerts card (beside the title), not above it; the card stays on screen with "No open alerts for this device." when nothing is open, so the box can still be ticked.

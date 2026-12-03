@@ -178,10 +178,23 @@ func (s *Service) fan(ctx context.Context, m queryMsg, to time.Duration) ([]quer
 		wg.Add(1)
 		go func(p cluster.ClusterPeer) {
 			defer wg.Done()
-			cctx, cancel := context.WithTimeout(ctx, to)
+			// a node that did not answer lately (it is rebooting, or gone) is given a couple of seconds, not the whole timeout, so a page does not
+			// wait on it; the first answer clears the mark
+			if s.cl.PeerDown(p.Addr) { // the cluster's own status round has just failed to reach it: do not wait at all
+				mu.Lock()
+				errs = append(errs, NodeError{Node: p.Addr, Error: "not reachable"})
+				mu.Unlock()
+				return
+			}
+			pto := to
+			if s.peerBad(p.Addr) && pto > badPeerWait {
+				pto = badPeerWait
+			}
+			cctx, cancel := context.WithTimeout(ctx, pto)
 			defer cancel()
 			var r queryReply
-			err := s.cl.CallRetry(cctx, p, "POST", "/cluster/nms/query", m, &r, to)
+			err := s.cl.CallRetry(cctx, p, "POST", "/cluster/nms/query", m, &r, pto)
+			s.markPeer(p.Addr, err == nil)
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil {
@@ -273,4 +286,29 @@ func (s *Service) ServicesOf(ctx context.Context, dev string) ([]device.Service,
 		}
 	}
 	return nil, errors.New("no node polls " + dev + " now (it is paused, or not in the inventory)")
+}
+
+// badPeerWait is how long a node that failed to answer in the last minute is waited for.
+const badPeerWait = 2 * time.Second
+
+var peerFails = struct {
+	sync.Mutex
+	at map[string]time.Time
+}{at: map[string]time.Time{}}
+
+func (s *Service) peerBad(addr string) bool {
+	peerFails.Lock()
+	defer peerFails.Unlock()
+	t, ok := peerFails.at[addr]
+	return ok && time.Since(t) < time.Minute
+}
+
+func (s *Service) markPeer(addr string, ok bool) {
+	peerFails.Lock()
+	defer peerFails.Unlock()
+	if ok {
+		delete(peerFails.at, addr)
+	} else {
+		peerFails.at[addr] = time.Now()
+	}
 }

@@ -26,6 +26,9 @@ func (c *Cluster) Relay(ctx context.Context, addr string, req core.ProxyReq) (*c
 	if peer == nil {
 		return nil, errors.New("no such cluster node")
 	}
+	if c.PeerDown(addr) {
+		return nil, errors.New("not reachable")
+	}
 	var resp core.ProxyResp
 	if err := c.Call(ctx, *peer, "POST", "/cluster/proxy", req, &resp, 90*time.Second); err != nil {
 		return nil, err

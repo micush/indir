@@ -291,7 +291,7 @@ type DashReply struct {
 func (s *Service) Dashboard(ctx context.Context) DashReply {
 	now := s.now().Unix()
 	devs := s.Devices(ctx)
-	reps, errs := s.fan(ctx, queryMsg{Op: "dash"}, queryTimeout)
+	reps, errs := s.fan(ctx, queryMsg{Op: "dash"}, liveTimeout)
 	best := map[string]dashPart{}
 	var all []dashPart
 	for _, r := range reps {
