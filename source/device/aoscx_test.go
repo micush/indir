@@ -346,3 +346,25 @@ func TestAOSCXStatisticsMerge(t *testing.T) {
 		t.Errorf("%+v", m)
 	}
 }
+
+func TestAOSCXBFDPeers(t *testing.T) {
+	a := &aoscx{}
+	r := Routing{Protocols: map[string]any{"bfd_sessions_default": map[string]any{
+		"bgp,0,asynchronous,10.1.1.2,49152": map[string]any{"status": map[string]any{"state": "up"}},
+		"static,0,asynchronous,10.1.2.2,49153": map[string]any{"status": map[string]any{"state": "down"}},
+	}}}
+	rep := a.PeersFrom(r)
+	if len(rep.Peers) != 2 {
+		t.Fatalf("%+v", rep.Peers)
+	}
+	got := map[string]bool{}
+	for _, p := range rep.Peers {
+		if p.Protocol != "bfd" {
+			t.Fatalf("%+v", p)
+		}
+		got[p.Address] = p.Up
+	}
+	if !got["10.1.1.2"] || got["10.1.2.2"] {
+		t.Fatalf("%+v", got)
+	}
+}

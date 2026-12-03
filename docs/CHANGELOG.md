@@ -1,5 +1,12 @@
 # Changelog
 
+## [v127] - 2026-12-02 — BFD sessions on ArubaOS-CX; FortiOS says why there are none
+
+- **ArubaOS-CX**: BFD sessions are read (`/system/vrfs/<vrf>/bfd_sessions`, status) and shown with the other routing sessions: address, VRF, state, up or down. The field names are read under the spellings the releases may use; not yet confirmed against a live switch, so if a switch shows no BFD sessions or the wrong state, send a tshoot bundle.
+- **FortiOS**: the REST API has no BFD monitor (the router monitor answers BGP, OSPF, routes and SD-WAN only; BFD shows only in the CLI), so there is nothing to read. The Routing tab now says that instead of showing no BFD at all.
+- **BIG-IP**: the note that its routing sessions are only in imish now covers BFD too.
+- Already reporting BFD: Arista EOS, Junos, Linux (FRR), Cisco IOS-XE and NX-OS, PAN-OS, and SNMP devices that have a BFD MIB.
+
 ## [v126] - 2026-12-02 — Ports tab: right-click Add / Edit / Delete
 
 - Right-click a port: **Add** (type more ports, they are added to the list), **Edit** (change that port's number), **Delete** (stop testing it). The button above the table still edits the whole list.

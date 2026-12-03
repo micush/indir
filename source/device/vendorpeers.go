@@ -151,6 +151,9 @@ func (a *aoscx) PeersFrom(r Routing) PeerReport {
 	for part, v := range r.Protocols {
 		var proto, vrf string
 		switch {
+		case strings.HasPrefix(part, "bfd_sessions_"):
+			s.cxBFD(v, strings.TrimPrefix(part, "bfd_sessions_"))
+			continue
 		case strings.HasPrefix(part, "bgp_routers_"):
 			proto, vrf = "bgp", strings.TrimPrefix(part, "bgp_routers_")
 		case strings.HasPrefix(part, "ospfv3_routers_"):
@@ -202,6 +205,37 @@ func (a *aoscx) PeersFrom(r Routing) PeerReport {
 	return s.done()
 }
 
+// cxBFD adds the BFD sessions of one VRF: the answer is the sessions by key (from,instance,mode,dst_ip,src_port), each with its
+// status.  The words are read under the names the releases may use for them.
+func (s *peerSet) cxBFD(v any, vrf string) {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return
+	}
+	for key, sv := range m {
+		n, ok := sv.(map[string]any)
+		if !ok {
+			continue
+		}
+		st := n
+		if x, ok := n["status"].(map[string]any); ok {
+			st = x
+		}
+		parts := strings.Split(key, ",")
+		dst := firstOf(s1(n, "dst_ip"), s1(st, "dst_ip"))
+		if dst == "" && len(parts) >= 4 {
+			dst = parts[3]
+		}
+		state := strings.ToLower(strings.ReplaceAll(firstOf(s1(st, "state", "bfd_state", "session_state", "oper_state"), s1(n, "state")), "_", ""))
+		if state == "" {
+			state = "unknown"
+		}
+		p := Peer{Protocol: "bfd", Address: dst, Local: firstOf(s1(n, "src_ip"), s1(st, "src_ip")), State: state, Up: state == "up", AdminDown: state == "admindown", VRF: vrf,
+			Interface: firstOf(s1(n, "interface"), s1(st, "interface"))}
+		s.add(p)
+	}
+}
+
 // ── BIG-IP ──
 
 // BIG-IP keeps the state of its BGP, OSPF and BFD sessions in its routing daemon (ZebOS), which only imish shows; iControl
@@ -210,5 +244,5 @@ func (b *bigip) RoutingPeers(context.Context) (PeerReport, error) { return b.Pee
 
 func (b *bigip) PeersFrom(Routing) PeerReport {
 	why := "BIG-IP shows the state of its routing sessions only in imish (the ZebOS shell), which needs util/bash; indir reads iControl REST only, so the configuration is shown instead"
-	return PeerReport{Peers: []Peer{}, Unavailable: map[string]string{"bgp": why}}
+	return PeerReport{Peers: []Peer{}, Unavailable: map[string]string{"bgp": why, "bfd": why}}
 }

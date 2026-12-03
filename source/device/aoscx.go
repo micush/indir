@@ -550,7 +550,8 @@ func (a *aoscx) Routing(ctx context.Context) (Routing, error) {
 			part{"bgp_routers_" + vrf, "/system/vrfs/" + e + "/bgp_routers?depth=4"},
 			part{"ospf_routers_" + vrf, "/system/vrfs/" + e + "/ospf_routers?depth=4"},
 			part{"ospfv3_routers_" + vrf, "/system/vrfs/" + e + "/ospfv3_routers?depth=4"},
-			part{"static_routes_" + vrf, "/system/vrfs/" + e + "/static_routes?depth=3"})
+			part{"static_routes_" + vrf, "/system/vrfs/" + e + "/static_routes?depth=3"},
+			part{"bfd_sessions_" + vrf, "/system/vrfs/" + e + "/bfd_sessions?depth=3&selector=status"})
 	}
 	parts = append(parts, part{"route_maps", "/system/route_maps?depth=3"}, part{"prefix_lists", "/system/prefix_lists?depth=3"})
 	return gather(parts, func(p string) (any, error) { return a.get(ctx, p) })

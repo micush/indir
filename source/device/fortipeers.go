@@ -16,6 +16,9 @@ func (f *fortios) RoutingPeers(ctx context.Context) (PeerReport, error) { return
 func (f *fortios) PeersFrom(r Routing) PeerReport {
 	s := newPeerSet()
 	s.missFrom(r, map[string]string{"bgp_neighbors": "bgp", "ospf_neighbors": "ospf", "ospf6_neighbors": "ospfv3"})
+	// FortiOS has no REST monitor for BFD (its router monitor answers BGP, OSPF, routes and SD-WAN): the sessions show only in the CLI
+	// (get router info bfd neighbor), which indir does not use on a FortiGate.
+	s.miss("bfd", "FortiOS answers BFD sessions only in its CLI (get router info bfd neighbor); its REST API has no BFD monitor, so they are not shown")
 	for _, part := range []string{"bgp_neighbors", "bgp_neighbors_ipv6"} {
 		for _, row := range fortiList(r.Protocols[part]) {
 			st := str(row["state"])
