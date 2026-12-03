@@ -10,7 +10,8 @@ const ALERT_FIX = {};
 // ── Scheduler  (CLI: --schedule, --schedule-history, --schedule-set, --schedule-del, --schedule-run) ──
 // ── Monitor ▸ Alerts  (CLI: none yet) ───────────────────────────────────────
 VIEWS.alerts = (() => {
-  let status, box, note, last = "", showClosed = false;
+  let status, box, note, last = "", showClosed = false, flt = "all";
+  const expanded = {};   // device → opened (true) or closed (false) by the person; unset follows the default (open while few devices have alerts)
   const SEV = { critical: "bad", warning: "warn", info: "info" };
   const at = (u) => (u ? NMS.when(u) : "–");
   const alertOf = {};   // id → alert, to find the node that holds it
@@ -29,7 +30,7 @@ VIEWS.alerts = (() => {
     for (const a of v.alerts) alertOf[a.id] = a;
     const real = box; box = h("div", {});
     try {
-      const list = v.alerts.filter((a) => showClosed || !a.closed);
+      const list = v.alerts.filter((a) => (showClosed || !a.closed) && (flt === "all" || (flt === "silenced" ? a.silenced_until : flt === "critical" ? a.severity === "critical" : a.severity === "warning")));
       const open = v.alerts.filter((a) => !a.closed);
       const text = (a) => "[" + a.severity + "] " + a.title + (a.subject ? " (" + a.subject + ")" : "") + ": " + a.message;
       const menu = (a) => {
@@ -55,16 +56,38 @@ VIEWS.alerts = (() => {
         else out.push(pill("open", SEV[a.severity] || ""));
         return out;
       };
-      const row = (a) => h("tr", { tabindex: "0", class: a.closed ? "paused" : "", oncontextmenu: menu(a) },
-        h("td", {}, pill(a.severity, SEV[a.severity] || "")),
-        h("td", {}, a.title, a.subject ? h("div", { class: "mono small muted" }, a.subject) : null),
-        ...(v.clustered ? [h("td", {}, a._node)] : []),
-        h("td", { class: "wrap" }, a.message),
-        h("td", { title: a.closed ? "closed " + at(a.closed) : "" }, at(a.opened), h("div", { class: "small muted" }, a.closed ? "lasted " + dur(a.closed - a.opened) : "for " + dur(v.now - a.opened))),
-        h("td", {}, stateCell(a)),
-        h("td", { class: "num" }, a.count > 1 ? "×" + a.count : ""));
+      // one line per alert: a dot for the severity, the title, what is wrong (without the device name, which the group shows), how long
+      const dot = (a) => h("span", { class: "adot " + (a.closed ? "ok" : a.severity === "critical" ? "bad" : "warn") });
+      const flag = (a) => a.closed ? "closed" : a.silenced_until ? "silenced until " + at(a.silenced_until) : a.acked ? "acknowledged" + (a.acked_by ? " by " + a.acked_by : "") : a.recovering ? "recovering" : "";
+      const detail = (a, dev) => (a.message || "").replace(new RegExp("^" + dev.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ":\\s*"), "");
+      const sub = (a, dev) => h("div", { class: "asub" + (a.closed ? " paused" : ""), tabindex: "0", oncontextmenu: menu(a),
+        title: [a.title, a.message, (v.clustered ? "node " + a._node + " · " : "") + "since " + at(a.opened) + (a.closed ? ", lasted " + dur(a.closed - a.opened) : ""), a.count > 1 ? "seen ×" + a.count : "", flag(a)].filter(Boolean).join("\n") },
+        dot(a), h("span", { class: "agrow" }, h("span", {}, a.title), " ", h("span", { class: "muted small" }, detail(a, dev))),
+        flag(a) ? h("span", { class: "small muted" }, a.closed ? "closed" : a.silenced_until ? "silenced" : a.acked ? "acknowledged" : "recovering") : null,
+        h("span", { class: "small muted adur" }, a.closed ? dur(a.closed - a.opened) : dur(v.now - a.opened)));
+      const devOf = (a) => (a.subject ? a.subject.split(" ")[0] : "(no device)");
+      const groups = new Map();
+      for (const a of list) { const k = devOf(a); (groups.get(k) || groups.set(k, []).get(k)).push(a); }
+      const rank = (g) => g.some((a) => !a.closed && a.severity === "critical") ? 0 : g.some((a) => !a.closed) ? 1 : 2;
+      const names = [...groups.keys()].sort((x, y) => rank(groups.get(x)) - rank(groups.get(y)) || x.localeCompare(y, undefined, { numeric: true }));
+      const bulk = (g, path, body) => async () => { try { for (const a of g.filter((x) => !x.closed)) await alertAction(a, path, { id: a.id, ...body }); await VIEWS.alerts.poll(true); refreshAlertMark(); } catch (e) { say2(e.message); } };
+      const groupMenu = (g) => rowMenu([["Acknowledge all", bulk(g, "ack", { ack: true })],
+        ["Silence all", [["15 minutes", 15], ["1 hour", 60], ["4 hours", 240], ["1 day", 1440], ["7 days", 10080]].map(([l, m]) => [l, bulk(g, "silence", { minutes: m })])],
+        ["Mark all resolved", bulk(g, "resolve", {})]]);
+      const grp = (dev) => {
+        const g = groups.get(dev), live = g.filter((a) => !a.closed), nc = live.filter((a) => a.severity === "critical").length, nw = live.length - nc;
+        const on = expanded[dev] === undefined ? names.length <= 5 : expanded[dev];
+        const head = h("div", { class: "ahead", role: "button", tabindex: "0", "aria-expanded": on ? "true" : "false", oncontextmenu: groupMenu(g),
+          onclick: () => { expanded[dev] = !on; last = ""; draw(v); }, onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); head.click(); } } },
+          h("span", { class: "achev" }, on ? "▾" : "▸"), h("b", {}, dev), h("span", { class: "muted small" }, g.length + (g.length === 1 ? " alert" : " alerts") + (v.clustered && new Set(g.map((a) => a._node)).size === 1 ? " · " + g[0]._node : "")),
+          h("span", { class: "grow" }), nc ? h("span", { class: "pill bad" }, nc + " critical") : null, nw ? h("span", { class: "pill warn" }, nw + (nw === 1 ? " warning" : " warnings")) : null,
+          !live.length ? h("span", { class: "pill ok" }, "closed") : null);
+        return h("div", { class: "agroup" }, head, ...(on ? g.map((a) => sub(a, dev)) : []));
+      };
+      const chip = (id, label, n) => h("button", { type: "button", class: "achip" + (flt === id ? " on" : ""), onclick: () => { flt = flt === id && id !== "all" ? "all" : id; last = ""; draw(v); } }, label + (n != null ? " " + n : ""));
+      const liveAll = v.alerts.filter((a) => !a.closed);
       const closedBox = h("input", { type: "checkbox", checked: showClosed });
-      closedBox.addEventListener("change", () => { showClosed = closedBox.checked; draw(v); });
+      closedBox.addEventListener("change", () => { showClosed = closedBox.checked; last = ""; draw(v); });
       const crit = open.filter((a) => a.severity === "critical" && !a.silenced_until && !a.acked).length;
       // the top: how it stands (the ring) and what is open, by kind, as tiles
       const live = open.filter((x) => !x.silenced_until), need = live.filter((x) => !x.acked);
@@ -81,11 +104,9 @@ VIEWS.alerts = (() => {
           { tone: "t7", icon: "clock", label: "Silenced", value: open.filter((x) => x.silenced_until).length + " / " + v.silences.length, sub: "alerts / silence rules" }])));
       if (v.down && v.down.length) box.append(h("div", { class: "hint bad", role: "status" }, "Not heard from: " + v.down.map((d) => d.node).join(", ") + ". Their alerts are not in the list."));
       box.append(section(v.clustered ? "Alerts of the cluster" : "Alerts of " + v.node,
-        h("div", { class: "toolbar" }, h("label", { class: "nt-opt" }, closedBox, " Show closed"), NMS.localBox(() => { last = ""; draw(v); }),
-          h("span", { class: "muted small" }, open.length ? open.length + " open" + (crit ? ", " + crit + " critical" : "") : "Nothing is open.")),
-        h("div", { class: "scroll" }, h("table", { class: "tight alerts" },
-          h("thead", {}, h("tr", {}, ["Severity", "Alert", ...(v.clustered ? ["Node"] : []), "What is wrong", "Since", "State", ""].map((x) => h("th", {}, x)))),
-          h("tbody", {}, list.length ? list.map(row) : h("tr", {}, h("td", { colspan: v.clustered ? 7 : 6, class: "empty" }, showClosed ? "No alerts yet." : "No open alerts.")))))));
+        h("div", { class: "toolbar" }, chip("all", "All", liveAll.length), chip("critical", "Critical", liveAll.filter((a) => a.severity === "critical").length), chip("warning", "Warning", liveAll.filter((a) => a.severity === "warning").length),
+          chip("silenced", "Silenced", liveAll.filter((a) => a.silenced_until).length), h("span", { class: "grow" }), h("label", { class: "nt-opt" }, closedBox, " Show closed"), NMS.localBox(() => { last = ""; draw(v); })),
+        names.length ? h("div", { class: "alist" }, ...names.map(grp)) : h("div", { class: "empty" }, showClosed || flt !== "all" ? "Nothing matches." : "No open alerts.")));
       if (v.silences.length) box.append(section("Silences",
         h("div", { class: "scroll" }, h("table", { class: "tight" },
           h("thead", {}, h("tr", {}, ["Alert", "Subject", ...(v.clustered ? ["Node"] : []), "Until", "By"].map((x) => h("th", {}, x)))),

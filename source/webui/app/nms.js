@@ -417,7 +417,7 @@ VIEWS.devices = (() => {
   function open(name) { dev = name; devData = null; shownDev = null; kept.ifSel = null; kept.probeSel = null; kept.portSel = null; draw(); load(); }
   function back() { dev = null; devData = null; shownDev = null; draw(); load(); }
   // Configs hold what the network keeps secret: only a read/write account is offered the tab (the server refuses a read-only one too)
-  const TABS = ["Interfaces", "Health", "Services", "Ports", "Neighbors", "SLA", "Inventory", "Routing", "Wireless", "Flows", "Logs", "Events"].concat(state.session && state.session.read_only ? [] : ["Configs"]);
+  const TABS = ["Interfaces", "Health", "Services", "Ports", "Neighbors", "SLA", "Inventory", "Routing", "Wireless", "Flows", "Logs", "Events", "Alerts"].concat(state.session && state.session.read_only ? [] : ["Configs"]);
   // The page of a device is refreshed every 30 s.  That must not cost the reader the place: the scroll position, what was typed
   // in a filter box and where the cursor was are taken before the refresh and put back after it.
   function saveView() {
@@ -990,6 +990,25 @@ VIEWS.devices = (() => {
         if (!fresh()) return;
         const evs = r.data.events.map((e) => ({ ...e, nodeName: nodeName(e.node) }));
         clear(el).append(h("div", { class: "card" }, h("header", { class: "bar" }, h("h2", {}, tc("Events"))), h("div", { class: "body flush" }, NMS.eventsTable(evs, false))));
+      } catch (e) { if (fresh()) fail(clear(el))(e); }
+      return;
+    }
+    case "Alerts": {
+      clear(el).append(h("div", { class: "empty" }, "Loading…"));
+      try {
+        const v = await alertsAll();
+        if (!fresh()) return;
+        const mine = (v.alerts || []).filter((a) => a.subject && a.subject.split(" ")[0] === dev).sort((x, y) => (!!x.closed - !!y.closed) || y.opened - x.opened).slice(0, 200);
+        const when = (t) => new Date(t * 1000).toLocaleString();
+        const stateOf = (a) => a.closed ? ["closed", "ok"] : a.silenced_until ? ["silenced", ""] : a.acked ? ["acknowledged", "info"] : a.recovering ? ["recovering", "warn"] : ["open", a.severity === "critical" ? "bad" : "warn"];
+        const rows = mine.map((a) => { const st = stateOf(a);
+          return h("tr", { class: a.closed ? "paused" : "" }, h("td", {}, h("span", { class: "pill " + (a.severity === "critical" ? "bad" : a.severity === "warning" ? "warn" : "info") }, a.severity)),
+            h("td", {}, a.title), h("td", { class: "wrap" }, a.message), h("td", {}, when(a.opened), h("div", { class: "small muted" }, a.closed ? "lasted " + dur(a.closed - a.opened) : "for " + dur(v.now - a.opened))),
+            h("td", {}, h("span", { class: "pill " + st[1] }, st[0])), h("td", { class: "num" }, a.count > 1 ? "×" + a.count : "")); });
+        clear(el).append(
+          h("div", { class: "toolbar" }, h("span", { class: "muted small" }, mine.filter((a) => !a.closed).length + " open · " + mine.filter((a) => a.closed).length + " closed"), ),
+          mine.length ? tableCard("Alerts", ["Severity", "Alert", "Message", "Opened", "State", "Seen"], rows, () => [["Severity", "Alert", "Message", "Opened", "State", "Seen"], ...mine.map((a) => [a.severity, a.title, a.message, when(a.opened), stateOf(a)[0], a.count || 1])], [5], "nmsalerts")
+            : h("div", { class: "card" }, h("div", { class: "empty" }, "No alerts for this device.")));
       } catch (e) { if (fresh()) fail(clear(el))(e); }
       return;
     }

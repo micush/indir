@@ -1413,3 +1413,18 @@ svg.cv text.t2 { letter-spacing: .02em; }
 .dv-pager .policy-pager > .muted { display: inline-block; min-width: 3.2rem; white-space: nowrap; }
 .dv-pager select { flex: 0 0 auto; }
 .bar .dv-pager select { font-size: .8rem; }
+
+/* alerts: one group per device, one line per alert */
+.alist { display: block; }
+.agroup { border-top: 1px solid var(--line, rgba(128,128,128,.2)); }
+.agroup:first-child { border-top: 0; }
+.ahead { display: flex; align-items: center; gap: .6rem; padding: .55rem .8rem; cursor: pointer; }
+.ahead:hover, .asub:hover { background: rgba(128,128,128,.08); }
+.achev { width: 1rem; color: var(--muted); }
+.asub { display: flex; align-items: center; gap: .6rem; padding: .4rem .8rem .4rem 2.2rem; border-top: 1px solid rgba(128,128,128,.12); font-size: .9rem; }
+.asub .agrow { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.adot { width: .55rem; height: .55rem; border-radius: 50%; flex: none; background: var(--muted); }
+.adot.bad { background: var(--bad); } .adot.warn { background: var(--amber); } .adot.ok { background: var(--ok, #3a9d5d); }
+.adur { min-width: 3.5rem; text-align: right; }
+.achip { font: inherit; font-size: .82rem; padding: .15rem .7rem; border: 1px solid rgba(128,128,128,.4); border-radius: 1rem; background: transparent; color: var(--muted); cursor: pointer; }
+.achip.on { background: var(--bad-bg); color: var(--text, inherit); border-color: transparent; }

@@ -1,5 +1,13 @@
 # Changelog
 
+## [v139] - 2026-12-03 — Alerts page: one group per device
+
+The alerts list is no longer a seven-column table. Alerts are grouped by device: one line per device (name, how many alerts, a critical and a warning count), opened to one slim line per alert (severity dot, title, what is wrong without the device name repeated, how long). The first line is open while five devices or fewer have alerts, and closed above that; a click on the line changes it. Filter chips (All, Critical, Warning, Silenced) replace the wide table; "Show closed" and "Local time" stay on the right. Right-click an alert for the same menu as before; right-click a device for Acknowledge all, Silence all and Mark all resolved. The node, the count (×N), the start time and the state are in the hover text.
+
+## [v138] - 2026-12-03 — Alerts tab on a device
+
+A device has an Alerts tab after Events: its open alerts first, then the closed ones (the last 200), with severity, message, when it opened, how long it lasted or has been open, and its state (open, acknowledged, silenced, recovering, closed).
+
 ## [v137] - 2026-12-03 — Devices page hero matches the dashboard
 
 The ring, caption (HEALTH), colour and headline at the top of Devices are now worked out the same way as on the dashboard: a device that answers but has an open alert counts half (nothing for an unacknowledged critical one), and with open alerts the headline reads "N alerts need attention" with "All N devices answering" beneath it.
