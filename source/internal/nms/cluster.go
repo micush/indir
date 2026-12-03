@@ -132,6 +132,11 @@ func (s *Service) answer(m queryMsg) queryReply {
 			r.Done = true
 		}
 		s.mu.Unlock()
+	case "overview": // what the Devices list and the Dashboard show of the devices this node keeps, in one answer
+		for _, sn := range s.Store.Snapshots() {
+			r.Snaps = append(r.Snaps, light(sn))
+		}
+		r.Dash = s.dashParts()
 	case "snaps":
 		for _, sn := range s.Store.Snapshots() {
 			r.Snaps = append(r.Snaps, light(sn))

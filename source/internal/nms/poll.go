@@ -66,6 +66,9 @@ type Service struct {
 	replSend  func(ctx context.Context, node string, b *replBatch) error
 	lastFlush time.Time
 	flushing  bool
+	pvMu      sync.Mutex
+	pv        map[string]peerView                                                                 // overview.go: what the other nodes last said of their devices
+	viewedAt  time.Time                                                                           // when a page last asked for the overview
 	fanFn     func(ctx context.Context, m queryMsg, to time.Duration) ([]queryReply, []NodeError) // tests: the cluster's answers
 
 	cancel context.CancelFunc
@@ -122,6 +125,8 @@ func (s *Service) Start() {
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel, s.base = cancel, ctx
 	s.started = s.now()
+	s.wg.Add(1)
+	go func() { defer s.wg.Done(); s.viewLoop(ctx) }()
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()

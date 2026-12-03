@@ -290,8 +290,8 @@ type DashReply struct {
 // Dashboard is the cluster at a glance.
 func (s *Service) Dashboard(ctx context.Context) DashReply {
 	now := s.now().Unix()
-	devs := s.Devices(ctx)
-	reps, errs := s.fan(ctx, queryMsg{Op: "dash"}, liveTimeout)
+	reps, errs := s.overview(ctx) // one look at the cluster for the devices and the figures both
+	devs := s.devicesFrom(reps, errs)
 	best := map[string]dashPart{}
 	var all []dashPart
 	for _, r := range reps {
@@ -306,7 +306,7 @@ func (s *Service) Dashboard(ctx context.Context) DashReply {
 		best[dev] = withHistory(p, all)
 	}
 	out := DashReply{At: now, PollS: int(s.PollEvery() / time.Second), Step: dashStep, States: map[string]int{}, Ports: map[string]int{},
-		Vendors: map[string]int{}, Platforms: map[string]int{}, Devices: []DashDevice{}, TopIfs: []DashIf{}, Recent: []Event{}, Errors: append(devs.Errors, errs...)}
+		Vendors: map[string]int{}, Platforms: map[string]int{}, Devices: []DashDevice{}, TopIfs: []DashIf{}, Recent: []Event{}, Errors: errs}
 	start := (now - dashHours*3600) / dashStep * dashStep
 	nb := int((now-start)/dashStep) + 1
 	sumIn, sumOut, seen := make([]float64, nb), make([]float64, nb), make([]bool, nb)

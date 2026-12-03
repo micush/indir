@@ -23,7 +23,7 @@ VIEWS.dashboard = (() => {
     for (const kid of kids.flat(Infinity)) if (kid != null && kid !== false) el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
     return el;
   };
-  let main, body, bad, lastAt = 0, seq = 0, drawn = false, gid = 0, data = null;
+  let main, body, bad, lastAt = 0, seq = 0, drawn = false, gid = 0, data = null, cache = null, cacheAt = 0;
   const uid = (p) => "dash-" + p + "-" + (++gid);
   const reduced = () => window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const STATE = {   // the order the device map uses: problems first
@@ -323,9 +323,10 @@ VIEWS.dashboard = (() => {
       const [r, cl, al, mcp, cv] = await Promise.all([api("GET", "/api/nms/dashboard", undefined, true), get("/api/cluster"), alertsAll().catch(() => null), get("/api/mcpusage?range=1d"), get("/api/canvas?own=1")]);
       if (my !== seq || !main) return;
       state.dashNodes = r.nodes || {};
-      data = { d: r.data, cl: cl && cl.data, alerts: al ? (al.alerts || []).filter((a) => !a.silenced_until) : [], mcp: mcp && (mcp.data || mcp), gws: (cv && cv.data) || [] };
+      data = cache = { d: r.data, cl: cl && cl.data, alerts: al ? (al.alerts || []).filter((a) => !a.silenced_until) : [], mcp: mcp && (mcp.data || mcp), gws: (cv && cv.data) || [] };
       clear(bad);
       if (main.querySelector(".chart-hover:hover")) { lastAt = Date.now() - REFRESH_MS + 4000; return; }   // the pointer is on the chart: try again in a few seconds
+      cacheAt = Date.now();
       draw();
       lastAt = Date.now();
     } catch (e) { if (my === seq) fail(bad)(e); }
@@ -344,10 +345,11 @@ VIEWS.dashboard = (() => {
   }
   return {
     mount(m) {
-      main = m; drawn = false; data = null;
+      main = m; drawn = false; data = cache && Date.now() - cacheAt < 600000 ? cache : null;
       bad = h("div", { "aria-live": "polite" });
       body = h("div", {}, h("div", { class: "dash-loading" }, h("span", { class: "qspin" }), " Gathering the cluster…"));
       main.append(bad, body);
+      if (data) draw();   // the last picture at once, brought up to date by load() below
       load();
     },
     async poll() { if (Date.now() - lastAt >= REFRESH_MS) await load(); },

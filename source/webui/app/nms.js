@@ -98,7 +98,7 @@ const NMS = (() => {
 // then a tab for each part (interfaces, health, neighbors, SLA probes, inventory, routing, events), with charts over a time range.
 VIEWS.devices = (() => {
   const REFRESH_MS = 10000;
-  let main, bad, body, lastAt = 0, seq = 0, list = null, nodes = {}, pollS = 60;
+  let main, bad, body, lastAt = 0, seq = 0, list = null, listAt = 0, nodes = {}, pollS = 60;
   const kept = { q: "", tab: 0, range: "1h", ifSel: null, probeSel: null, logQ: "", logSev: "" };
   const nodeName = (id) => (!id ? "–" : nodes[id] || id);
 
@@ -129,7 +129,7 @@ VIEWS.devices = (() => {
     const counts = { ok: 0, warn: 0, bad: 0, none: 0, orphan: 0, off: 0 };
     for (const r of rows) counts[NMS.statusOf(r)]++;
     const filter = h("input", { type: "text", class: "policy-filter", placeholder: "Filter devices", "aria-label": "Filter devices", autocomplete: "off", spellcheck: "false", value: kept.q });
-    const setFilter = (q) => { kept.q = filter.value = q; fill(); };
+    const setFilter = (q) => { kept.q = filter.value = q; kept.page = 0; fill(); };
     // the ring: answering counts whole, partly answering half; devices that are off are not counted
     // same as the dashboard: a device that answers but has an open alert counts half, or nothing when the alert is critical and not acknowledged
     const counted = rows.length - counts.off;
@@ -166,6 +166,15 @@ VIEWS.devices = (() => {
     const bar = (label, v) => h("div", { class: "dc-bar" }, h("span", { class: "dc-bl" }, label),
       h("span", { class: "dc-track" }, (() => { const f = h("span", { class: "dc-fill " + (v == null || v < 0 ? "" : v >= 90 ? "g-bad" : v >= 75 ? "g-warn" : "g-ok") }); f.style.width = (v == null || v < 0 ? 0 : Math.min(100, Math.max(2, v))) + "%"; return f; })()),
       h("span", { class: "dc-bv" }, v == null || v < 0 ? "–" : NMS.pct(v)));
+    // pages: a long list is shown a page at a time, cards and table alike (the filter and the tiles narrow the whole list first)
+    kept.psize = kept.psize || 50;
+    const pbtn = (label, title, to) => h("button", { type: "button", class: "btn small", title, "aria-label": title, onclick: () => { kept.page = to(); fill(); } }, label);
+    const pFirst = pbtn("«", "First page", () => 0), pPrev = pbtn("‹", "Previous page", () => (kept.page || 0) - 1), pNext = pbtn("›", "Next page", () => (kept.page || 0) + 1), pLast = pbtn("»", "Last page", () => 1e9);
+    const pageIn = h("input", { type: "number", min: "1", class: "policy-page", "aria-label": "Page number" }), pageOf = h("span", { class: "muted" }, "");
+    pageIn.addEventListener("change", () => { kept.page = (parseInt(pageIn.value, 10) || 1) - 1; fill(); });
+    const pageSel = h("select", { "aria-label": "Devices per page" }, [25, 50, 100, 250].map((n) => h("option", { value: String(n) }, n + " per page")));
+    pageSel.addEventListener("change", () => { kept.psize = +pageSel.value; kept.page = 0; fill(); });
+    const pageBar = h("span", { class: "policy-bar dv-pager" }, h("span", { class: "policy-pager" }, pFirst, pPrev, pageIn, pageOf, pNext, pLast), pageSel);
     const tableWrap = h("div", { class: "scroll" }, h("table", { class: "nmslist devtable" },
       h("thead", {}, h("tr", {}, ["Status", "Name", "Platform", "Address", "Gateways", "Polling Node", "Last poll", "Alerts"].map((x) => h("th", {}, x)))), tbody));
     function fill() {
@@ -175,7 +184,14 @@ VIEWS.devices = (() => {
       const order = ["bad", "orphan", "warn", "none", "ok", "off"];
       const nal = (r) => (alerting[r.name] || []).length;
       const byAlert = (a, b) => (nal(b) > 0) - (nal(a) > 0);   // the devices with an alert come first
-      const sorted = kept.view === "cards" ? [...vis].sort((a, b) => byAlert(a, b) || order.indexOf(NMS.statusOf(a)) - order.indexOf(NMS.statusOf(b)) || a.name.localeCompare(b.name, undefined, { numeric: true })) : [...vis].sort(byAlert);
+      const sortedAll = kept.view === "cards" ? [...vis].sort((a, b) => byAlert(a, b) || order.indexOf(NMS.statusOf(a)) - order.indexOf(NMS.statusOf(b)) || a.name.localeCompare(b.name, undefined, { numeric: true })) : [...vis].sort(byAlert);
+      const nPages = Math.max(1, Math.ceil(sortedAll.length / kept.psize));
+      kept.page = Math.min(Math.max(kept.page || 0, 0), nPages - 1);
+      const sorted = sortedAll.slice(kept.page * kept.psize, (kept.page + 1) * kept.psize);
+      pageBar.hidden = sortedAll.length <= 25;
+      pageIn.value = String(kept.page + 1); pageOf.textContent = "of " + nPages;
+      pFirst.disabled = pPrev.disabled = kept.page <= 0; pNext.disabled = pLast.disabled = kept.page >= nPages - 1;
+      pageSel.value = String(kept.psize);
       const alertPill = (r) => { const l = alerting[r.name] || []; return l.length ? h("span", { class: "pill " + (l.some((a) => a.severity === "critical") ? "bad" : "warn"), title: l.map((a) => a.title + ": " + a.message).join("\n") }, l.length + (l.length === 1 ? " alert" : " alerts")) : null; };
       if (kept.view === "cards") {
         clear(cards).append(...sorted.map((r, i) => {
@@ -209,7 +225,7 @@ VIEWS.devices = (() => {
       const on = { answering: 0, partly: 1, "not answering": 2, "no poller": 3 }[kept.q];
       if (on != null) tiles.children[on].classList.add("on");
     }
-    filter.addEventListener("input", () => { kept.q = filter.value; fill(); });
+    filter.addEventListener("input", () => { kept.q = filter.value; kept.page = 0; fill(); });
     const viewBtn = (v, label) => h("button", { type: "button", class: "seg", "aria-pressed": kept.view === v ? "true" : "false",
       onclick: () => { if (kept.view === v) return; kept.view = v; try { localStorage.setItem("indir.devices.view", v); } catch (_) { /* a browser that keeps nothing */ } drawList(); } }, label);
     fill();
@@ -218,7 +234,7 @@ VIEWS.devices = (() => {
       h("header", { class: "dash-head" }, h("h2", {}, "All devices"), h("span", { class: "dash-sub" }, "click one to open it"), h("span", { class: "grow" }),
         h("span", { class: "segs", role: "group", "aria-label": "View" }, viewBtn("cards", "Cards"), viewBtn("table", "Table")),
         csvButton("Devices", () => [["Status", "Name", "Platform", "Address", "Make", "Model", "Serial", "Gateways", "Polling Node", "Last poll (UTC)", "Detail"], ...rows.map((r) => { const f = (r.snap && r.snap.facts) || {}; return [NMS.statusOf(r), r.name, r.platform, r.address, f.vendor || "", f.model || "", f.serial || "", (r.gateways || []).join(" "), nodeName(r.poller), r.snap && r.snap.at ? csvIso(r.snap.at) : "", (r.snap && r.snap.detail) || ""]; })])),
-      h("div", { class: "policy-bar" }, filter, countEl),
+      h("div", { class: "policy-bar" }, filter, countEl, h("span", { class: "grow" }), pageBar),
       empty || (kept.view === "cards" ? cards : tableWrap));
     clear(body).append(h("div", { class: "dash devdash" + (listDrawn ? "" : " dash-in") }, hero, tiles, listCard));
     listDrawn = true;
@@ -1114,7 +1130,7 @@ VIEWS.devices = (() => {
           alerting = {};
           for (const a of al.alerts) if (!a.closed && !a.silenced_until && a.subject) { const n = a.subject.split(" ")[0]; (alerting[n] = alerting[n] || []).push(a); }
         }
-        list = r.data; nodes = r.data.nodes || {}; pollS = r.data.poll_s || pollS;
+        list = r.data; listAt = Date.now(); nodes = r.data.nodes || {}; pollS = r.data.poll_s || pollS;
         loadGws();
         clear(bad);
         if ((r.data.node_errors || []).length) bad.append(h("div", { class: "msg warn" }, "Not every node answered (" + r.data.node_errors.map((e) => e.node).join(", ") + "): what they polled is missing."));
@@ -1133,6 +1149,7 @@ VIEWS.devices = (() => {
       main = m; bad = h("div", { "aria-live": "polite" }); body = h("div", {});
       main.append(bad, body);
       if (dev) drawDevice();
+      else if (list && Date.now() - listAt < 600000) drawList();   // what was there a moment ago, at once; load() below brings it up to date
       load();
     },
     async poll() { if (Date.now() - lastAt >= (dev ? 30000 : REFRESH_MS)) await load(); },

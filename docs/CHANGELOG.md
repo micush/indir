@@ -1,5 +1,16 @@
 # Changelog
 
+## [v151] - 2026-12-03 — Devices and Dashboard from memory
+
+Devices, the Dashboard and the device list no longer wait on the other nodes across the WAN:
+- Each node keeps what the other nodes last said of their devices (the light snapshots and the Dashboard's figures, in one "overview" answer instead of two) and refreshes it every 8 s while a page is being looked at (it stops after 3 minutes without one). A page is drawn from that memory, with this node's own devices fresh. A node that has said nothing, or nothing within 20 s, is asked once at that moment (4 s at most); what is older than 90 s is not shown, and the node is listed as not answering.
+- The Dashboard asks the cluster once, for the devices and for its figures both (it asked twice, one after the other), and lists a node that did not answer once, not up to three times.
+- The browser shows the last Dashboard and the last Devices list at once when you come back to them (up to 10 minutes old) and brings them up to date underneath, so "Gathering the cluster…" shows only the first time.
+
+## [v150] - 2026-12-03 — Devices: pages
+
+The Devices list, as cards and as a table, is shown a page at a time (50 by default; 25, 50, 100 or 250 per page) with first, previous, page number, next and last. The controls appear once there are more than 25 devices. The filter and the tiles narrow the whole list first, so a search finds a device on any page, and a new filter goes back to the first page.
+
 ## [v149] - 2026-12-03 — Device Alerts tab: no "N open" line
 
 The line "4 open" above the Alerts card is gone; the card's own header (title, Show closed, download) is all there is.

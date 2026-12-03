@@ -48,8 +48,12 @@ type DevicesReply struct {
 
 // Devices lists the inventory with what was last polled of each device.
 func (s *Service) Devices(ctx context.Context) DevicesReply {
+	reps, errs := s.overview(ctx)
+	return s.devicesFrom(reps, errs)
+}
+
+func (s *Service) devicesFrom(reps []queryReply, errs []NodeError) DevicesReply {
 	devs, _, groups := s.inventory()
-	reps, errs := s.fan(ctx, queryMsg{Op: "snaps"}, liveTimeout)
 	newest := map[string]*Snapshot{}
 	for _, r := range reps {
 		for _, sn := range r.Snaps {
