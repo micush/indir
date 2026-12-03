@@ -1,5 +1,9 @@
 # Changelog
 
+## [v135] - 2026-12-03 — ArubaOS-CX routing table: next hop and interface
+
+The Routing table of an ArubaOS-CX switch now shows the next hop and the interface of each route. The switch lists a route's next hops only as a link to a collection of their own, and asking for them inline makes it busy for minutes and answer 429 to everything else, so they are read one route at a time: connected, local and static routes first, then OSPF, then the rest, shortest prefixes first, a few hundred per read and gently, with a pause of the whole round at the first 429. What was read is kept while the route stays the same (its age, source, distance and metric), so a large table fills in over a few medium polls and afterwards costs next to nothing. The poller reads the routes again at each medium poll until every route has its next hops.
+
 ## [v134] - 2026-12-03 — ArubaOS-CX routes: no depth 3
 
 From a tshoot bundle: even with v133 the routes read got HTTP 429 ("Route resource bulk request(s) limit reached") for as long as it retried. The switch goes on with a depth-3 read of the routes for minutes after the reader gave up on it, and while it does it answers every other bulk read of the routes with 429; the depth-3 read that v131 to v133 made after the depth-2 one kept the switch in that state.

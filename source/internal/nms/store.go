@@ -90,7 +90,8 @@ type Snapshot struct {
 	Routes       []device.Route      `json:"routes,omitempty"`
 	RouteCount   int                 `json:"route_count,omitempty"`
 	RoutesAt     int64               `json:"routes_at,omitempty"`
-	RoutesErr    string              `json:"routes_err,omitempty"` // why the last read of the routes failed (kept until one succeeds)
+	RoutesMore   bool                `json:"routes_more,omitempty"` // some routes still lack their next hops: read again at the next medium poll
+	RoutesErr    string              `json:"routes_err,omitempty"`  // why the last read of the routes failed (kept until one succeeds)
 	Inventory    []device.Component  `json:"inventory,omitempty"`
 	InventoryAt  int64               `json:"inventory_at,omitempty"`
 	Errors       map[string]string   `json:"errors,omitempty"`

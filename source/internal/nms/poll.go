@@ -759,7 +759,7 @@ func (s *Service) read(ctx context.Context, d device.Device, c device.Credential
 	}
 	// The routes are read with the slow polls, and again with each medium poll (every few minutes) while they have never been read or
 	// the last read failed: a failure must not leave the table empty for the six hours to the next slow poll.
-	retryRoutes := med && (nu.RoutesAt == 0 || nu.RoutesErr != "")
+	retryRoutes := med && (nu.RoutesAt == 0 || nu.RoutesErr != "" || nu.RoutesMore)
 	if (!slow && !retryRoutes) || ctx.Err() != nil {
 		return
 	}
@@ -802,6 +802,9 @@ func (s *Service) read(ctx context.Context, d device.Device, c device.Credential
 				rs = rs[:maxRoutesKept]
 			}
 			nu.Routes, nu.RoutesAt, nu.RoutesErr = rs, now, ""
+			if ri, ok := drv.(interface{ RoutesIncomplete() bool }); ok {
+				nu.RoutesMore = ri.RoutesIncomplete()
+			}
 		}
 	}
 	return

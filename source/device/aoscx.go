@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -30,6 +31,7 @@ func init() { Register("aoscx", newAOSCX) }
 var cxVersionRE = regexp.MustCompile(`^v\d{1,2}(\.\d{1,2})?$`)
 
 type aoscx struct {
+	more   bool // routes were read whose next hops are not all known yet
 	d      Device
 	api    *apiClient
 	user   string
@@ -74,7 +76,10 @@ func (a *aoscx) login(ctx context.Context) error {
 }
 
 // get reads a resource as JSON; p is below /rest/<version>.
-func (a *aoscx) get(ctx context.Context, p string) (any, error) {
+func (a *aoscx) get(ctx context.Context, p string) (any, error) { return a.getTry(ctx, p, 6) }
+
+// getTry is get with at most tries asks: a 429 is asked again after a pause until then.
+func (a *aoscx) getTry(ctx context.Context, p string, tries int) (any, error) {
 	if err := a.login(ctx); err != nil {
 		return nil, err
 	}
@@ -87,7 +92,7 @@ func (a *aoscx) get(ctx context.Context, p string) (any, error) {
 		if err == nil {
 			return v, nil
 		}
-		if !errors.As(err, &se) || se.Code != http.StatusTooManyRequests || try >= 6 {
+		if !errors.As(err, &se) || se.Code != http.StatusTooManyRequests || try >= tries {
 			return nil, err
 		}
 		select {
@@ -521,6 +526,9 @@ func (a *aoscx) Routes(ctx context.Context) ([]Route, error) {
 			}
 			return nil, err
 		}
+		if m, ok := v.(map[string]any); ok {
+			a.fillNextHops(ctx, vrf, m)
+		}
 		got := cxRoutes(v, vrf)
 		if len(got) == 0 {
 			continue
@@ -836,4 +844,126 @@ func (a *aoscx) RawGet(ctx context.Context, p string) (string, error) {
 		b = append(b[:12000], []byte("… (cut)")...)
 	}
 	return string(b), nil
+}
+
+// The next hops of a route are a collection of their own (the route lists only the link to it): one small request per route.  They are
+// asked a few at a time, gently (a read of the whole table with them in it keeps the switch busy for minutes and it answers 429 to
+// everything else meanwhile), the routes that matter most first, and what was answered is kept for the next read: a route keeps its
+// next hops while it is the same route (its age, from and distance are what they were), so a table fills in over a few reads and then
+// costs next to nothing.  One 429 ends the round; the next read goes on from there.
+const (
+	cxNHPerRead = 600
+	cxNHBudget  = 100 * time.Second
+)
+
+type cxNHEntry struct {
+	sig string
+	nhs map[string]any
+}
+
+var cxNHCache = struct {
+	sync.Mutex
+	m map[string]map[string]cxNHEntry // by switch, then VRF and prefix
+}{m: map[string]map[string]cxNHEntry{}}
+
+// RoutesIncomplete says that the last read of the routes left some without their next hops (the rest are fetched on the next read).
+func (a *aoscx) RoutesIncomplete() bool { return a.more }
+
+func (a *aoscx) fillNextHops(ctx context.Context, vrf string, routes map[string]any) {
+	type item struct {
+		key, link, sig string
+		rank, plen     int
+		rm             map[string]any
+	}
+	var todo []item
+	cxNHCache.Lock()
+	cache := cxNHCache.m[a.d.Address]
+	if cache == nil {
+		cache = map[string]cxNHEntry{}
+		cxNHCache.m[a.d.Address] = cache
+	}
+	live := map[string]bool{}
+	for key, rv := range routes {
+		rm, ok := rv.(map[string]any)
+		if !ok {
+			continue
+		}
+		link, ok := rm["nexthops"].(string)
+		if !ok || link == "" {
+			continue
+		}
+		ck := vrf + "|" + key
+		live[ck] = true
+		sig := fmt.Sprint(rm["route_age"], "|", rm["from"], "|", rm["distance"], "|", rm["metric"])
+		if e, ok := cache[ck]; ok && e.sig == sig {
+			rm["nexthops"] = e.nhs
+			continue
+		}
+		it := item{key: ck, link: link, sig: sig, rm: rm}
+		switch str(rm["from"]) {
+		case "connected", "local":
+			it.rank = 0
+		case "static":
+			it.rank = 1
+		case "ospf":
+			it.rank = 2
+		default:
+			it.rank = 3
+		}
+		if i := strings.LastIndexByte(key, '/'); i >= 0 {
+			it.plen, _ = strconv.Atoi(key[i+1:])
+		}
+		todo = append(todo, it)
+	}
+	for k := range cache { // routes that are gone
+		if strings.HasPrefix(k, vrf+"|") && !live[k] {
+			delete(cache, k)
+		}
+	}
+	cxNHCache.Unlock()
+	sort.SliceStable(todo, func(i, j int) bool {
+		if todo[i].rank != todo[j].rank {
+			return todo[i].rank < todo[j].rank
+		}
+		return todo[i].plen < todo[j].plen // the shorter prefixes (the defaults and the aggregates) first
+	})
+	total := len(todo)
+	if len(todo) > cxNHPerRead {
+		todo = todo[:cxNHPerRead]
+	}
+	cctx, cancel := context.WithTimeout(ctx, cxNHBudget)
+	defer cancel()
+	a.more = a.more || total > 0
+	done := 0
+	for _, it := range todo {
+		if cctx.Err() != nil {
+			return
+		}
+		i := strings.Index(it.link, "/system/")
+		if i < 0 {
+			continue
+		}
+		v, err := a.getTry(cctx, it.link[i:]+"?depth=2", 1)
+		if err != nil {
+			if isTooMany(err) {
+				return
+			}
+			v = map[string]any{} // this route's next hops cannot be read (a refusal): not asked again while the route is the same
+		}
+		nhs, ok := v.(map[string]any)
+		if !ok {
+			nhs = map[string]any{}
+		}
+		it.rm["nexthops"] = nhs
+		cxNHCache.Lock()
+		cache[it.key] = cxNHEntry{sig: it.sig, nhs: nhs}
+		cxNHCache.Unlock()
+		done++
+		select {
+		case <-cctx.Done():
+			return
+		case <-time.After(40 * time.Millisecond):
+		}
+	}
+	a.more = a.more && done < total
 }
