@@ -496,45 +496,74 @@ func (a *aoscx) Routes(ctx context.Context) ([]Route, error) {
 		return nil, err
 	}
 	var out []Route
+	var tried []string // what each way of asking said, for the report when nothing came back
 	for _, vrf := range vrfs {
-		// the routes are state, not configuration: they are read with the status selector (without one the switch answers the configuration,
-		// which has no routes), and as they are when it refuses that
-		rp := "/system/vrfs/" + cxEsc(vrf) + "/routes?depth=3"
-		var v any
-		var err error
-		if m, e := a.getSel(ctx, rp, "status"); e == nil && len(m) > 0 {
-			v = m
-		} else if v, err = a.get(ctx, rp); err != nil && !isDeviceRefusal(err) && e != nil && !isDeviceRefusal(e) {
-			err = e
-		}
-		if err != nil {
-			if isDeviceRefusal(err) {
-				continue
-			}
-			return nil, err
-		}
-		for _, r := range cxItems(v) {
-			base := Route{Protocol: str(r["from"]), Prefix: firstOf(str(r["prefix"]), str(r["name"])), VRF: vrf, Distance: num(r["distance"]), Metric: num(r["metric"])}
-			nhs := cxItems(r["nexthops"])
-			if len(nhs) == 0 {
-				base.Raw = redactMap(r)
-				out = append(out, base)
-				continue
-			}
-			for _, nh := range nhs {
-				rt := base
-				rt.NextHop = str(nh["ip_address"])
-				if p := cxRefs(nh["port"]); len(p) > 0 {
-					rt.Interface = p[0]
-				} else if m, ok := nh["port"].(map[string]any); ok {
-					rt.Interface = str(m["name"])
+		// The routes are state, not configuration: the status selector is tried first (without one a switch may answer the configuration,
+		// which has no routes).  Each way of asking is tried in turn until one gives routes; a switch that refuses one (an older release
+		// without depth 3 or without that selector) is asked the next way.
+		base := "/system/vrfs/" + cxEsc(vrf) + "/routes"
+		var got []Route
+		for _, w := range []struct{ q, sel string }{{"?depth=3", "status"}, {"?depth=3", ""}, {"?depth=2", "status"}, {"?depth=2", ""}} {
+			var v any
+			var err error
+			if w.sel != "" {
+				var m map[string]any
+				if m, err = a.getSel(ctx, base+w.q, w.sel); err == nil {
+					v = m
 				}
-				rt.Raw = redactMap(r)
-				out = append(out, rt)
+			} else {
+				v, err = a.get(ctx, base+w.q)
 			}
+			if err != nil {
+				if !isDeviceRefusal(err) {
+					return nil, err
+				}
+				tried = append(tried, vrf+" "+w.q+" "+w.sel+": "+err.Error())
+				continue
+			}
+			if got = cxRoutes(v, vrf); len(got) > 0 {
+				break
+			}
+			tried = append(tried, vrf+" "+w.q+" "+w.sel+": no routes in the answer")
 		}
+		out = append(out, got...)
+	}
+	if len(out) == 0 && len(tried) > 0 {
+		// no route at all from any VRF (the default VRF always has its connected routes): say what the switch answered
+		return nil, fmt.Errorf("no routes read from the switch (%s)", strings.Join(tried, "; "))
 	}
 	return out, nil
+}
+
+// cxRoutes turns the answer for a VRF's routes (a collection keyed by prefix and source) into routes, one per next hop.
+func cxRoutes(v any, vrf string) []Route {
+	var out []Route
+	for _, r := range cxItems(v) {
+		key := str(r["name"])
+		prefix, from := key, ""
+		if i := strings.LastIndex(key, ","); i >= 0 { // the key is "prefix,from": 10.0.0.0/8,connected
+			prefix, from = key[:i], key[i+1:]
+		}
+		base := Route{Protocol: firstOf(str(r["from"]), from), Prefix: firstOf(str(r["prefix"]), prefix), VRF: vrf, Distance: num(r["distance"]), Metric: num(r["metric"])}
+		nhs := cxItems(r["nexthops"])
+		if len(nhs) == 0 {
+			base.Raw = redactMap(r)
+			out = append(out, base)
+			continue
+		}
+		for _, nh := range nhs {
+			rt := base
+			rt.NextHop = firstOf(str(nh["ip_address"]), str(nh["name"]))
+			if p := cxRefs(nh["port"]); len(p) > 0 {
+				rt.Interface = p[0]
+			} else if m, ok := nh["port"].(map[string]any); ok {
+				rt.Interface = str(m["name"])
+			}
+			rt.Raw = redactMap(r)
+			out = append(out, rt)
+		}
+	}
+	return out
 }
 
 // Routing: the configuration and state of BGP, OSPF and the static routes of each VRF, and the route maps and prefix lists.

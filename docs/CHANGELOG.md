@@ -1,5 +1,10 @@
 # Changelog
 
+## [v128] - 2026-12-02 — ArubaOS-CX routing table: more ways to ask, and say what the switch answered
+
+- The routes of an ArubaOS-CX VRF are asked four ways in turn (depth 3 then 2, each with the status selector and without) until one gives routes, and a route's prefix and source are taken from its key (`10.0.0.0/8,connected`) when the entry does not carry them.
+- When no VRF gives a single route, the Routing tab now says so, with what the switch answered to each request (a refusal, or an answer without routes), instead of showing an empty table. If it still shows nothing on your switch, that text says what to fix.
+
 ## [v127] - 2026-12-02 — BFD sessions on ArubaOS-CX; FortiOS says why there are none
 
 - **ArubaOS-CX**: BFD sessions are read (`/system/vrfs/<vrf>/bfd_sessions`, status) and shown with the other routing sessions: address, VRF, state, up or down. The field names are read under the spellings the releases may use; not yet confirmed against a live switch, so if a switch shows no BFD sessions or the wrong state, send a tshoot bundle.
