@@ -861,7 +861,7 @@ VIEWS.devices = (() => {
         ...paths,
         ...(conf.length ? [h("h3", { class: "dv-head" }, "Configuration"), ...conf] : []),
         ...(nothing.length ? [h("p", { class: "hint" }, "Nothing in: " + nothing.join(", ") + ".")] : []),
-        unavailable);
+        ...(unavailable ? [unavailable] : []));
       return;
     }
     case "Flows":
