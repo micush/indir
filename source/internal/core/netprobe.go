@@ -167,7 +167,7 @@ func TlsCheck(host, port, sni, family string) (any, error) {
 	}
 	defer raw.Close()
 	_ = raw.SetDeadline(time.Now().Add(8 * time.Second))
-	c := tls.Client(raw, &tls.Config{ServerName: sn, InsecureSkipVerify: true, MinVersion: tls.VersionTLS10}) //nolint: a diagnostic: the chain is verified below
+	c := tls.Client(raw, &tls.Config{ServerName: sn, InsecureSkipVerify: true, MinVersion: tls.VersionTLS12}) //nolint: a diagnostic: the chain is verified below
 	if err := c.HandshakeContext(ctx); err != nil {
 		return nil, fmt.Errorf("TLS handshake with %s port %d: %v", ip, p, err)
 	}

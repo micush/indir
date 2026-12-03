@@ -286,7 +286,10 @@ func inetIndex(p []string) (int, string, []string) {
 	}
 	b := make([]byte, n)
 	for k := 0; k < n; k++ {
-		v, _ := strconv.Atoi(p[2+k])
+		v, err := strconv.ParseUint(p[2+k], 10, 8) // an octet: 0 to 255
+		if err != nil {
+			return typ, "", nil
+		}
 		b[k] = byte(v)
 	}
 	addr := ""

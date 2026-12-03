@@ -5,9 +5,11 @@ import (
 	"compress/gzip"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -130,10 +132,27 @@ func NewStore(dir string) (*Store, error) {
 	return &Store{dir: dir, now: time.Now}, nil
 }
 
+// devNameRE is what a device name looks like (the inventory refuses any other): a file name of the store is made from it, so a name
+// that is not one is never used for a path.
+var devNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+
+// devKey is the device name as a safe file name (and false when it is not one).
+func devKey(dev string) (string, bool) {
+	if !devNameRE.MatchString(dev) || dev != filepath.Base(dev) {
+		return "", false
+	}
+	return dev, true
+}
+
 func day(t int64) string { return time.Unix(t, 0).UTC().Format("2006-01-02") }
 
 // Append adds a sample of a device.
 func (s *Store) Append(dev string, smp Sample) error {
+	name, ok := devKey(dev)
+	if !ok {
+		return fmt.Errorf("%q is not a device name", dev)
+	}
+	dev = name
 	b, err := json.Marshal(smp)
 	if err != nil {
 		return err
@@ -158,7 +177,8 @@ func (s *Store) Append(dev string, smp Sample) error {
 // Samples reads a device's samples from..to (unix seconds, both included), oldest first.
 func (s *Store) Samples(dev string, from, to int64) []Sample {
 	var out []Sample
-	if dev == "" || strings.ContainsAny(dev, `/\`) || dev == "." || dev == ".." {
+	dev, ok := devKey(dev)
+	if !ok {
 		return nil
 	}
 	if to-from > 3660*86400 { // nothing is kept longer than 3650 days: a wider range would only open files that are not there
@@ -208,7 +228,11 @@ func (s *Store) SaveSnapshot(sn *Snapshot) error {
 	if err != nil {
 		return err
 	}
-	p := filepath.Join(s.dir, "snap", sn.Device+".json")
+	dev, ok := devKey(sn.Device)
+	if !ok {
+		return fmt.Errorf("%q is not a device name", sn.Device)
+	}
+	p := filepath.Join(s.dir, "snap", dev+".json")
 	tmp := p + ".tmp"
 	if err := os.WriteFile(tmp, b, 0o640); err != nil {
 		return err
@@ -218,7 +242,8 @@ func (s *Store) SaveSnapshot(sn *Snapshot) error {
 
 // LoadSnapshot reads the snapshot this node kept of a device (nil when there is none).
 func (s *Store) LoadSnapshot(dev string) *Snapshot {
-	if dev == "" || strings.ContainsAny(dev, `/\`) || dev == "." || dev == ".." {
+	dev, ok := devKey(dev)
+	if !ok {
 		return nil
 	}
 	b, err := os.ReadFile(filepath.Join(s.dir, "snap", dev+".json"))

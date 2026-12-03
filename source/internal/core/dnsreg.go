@@ -20,6 +20,7 @@ import (
 	"net/netip"
 	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
@@ -424,10 +425,14 @@ func tsigKeyFile(spec string) (string, bool) {
 			return "", false
 		}
 	}
-	if st, err := os.Stat(spec); err != nil || st.IsDir() {
+	clean := filepath.Clean(spec)
+	if !filepath.IsAbs(clean) {
 		return "", false
 	}
-	return spec, true
+	if st, err := os.Stat(clean); err != nil || st.IsDir() {
+		return "", false
+	}
+	return clean, true
 }
 
 // loadTSIGKey reads the key: the path of a BIND key file, or name:base64secret[:algorithm].

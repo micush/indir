@@ -1,5 +1,12 @@
 # Changelog
 
+## [v132] - 2026-12-02 — Code scanning alerts
+
+- The store of the poller only builds a file name from a device name that is one (letters, digits, `.`, `_`, `-`, up to 64, starting with a letter or digit): the series, the snapshots, reads and writes alike.
+- A routing address of the SNMP routing MIBs is read octet by octet with a check that each is 0 to 255 (a bad one makes the address unreadable, not a wrapped number).
+- The TSIG key file setting must be an absolute path, cleaned, that names a file.
+- The certificate diagnostic (Network tools ▸ TLS) asks for TLS 1.2 at least.
+
 ## [v131] - 2026-12-02 — ArubaOS-CX routing table
 
 From a tshoot bundle: the switch answered every routes request with HTTP 429 ("Route resource bulk request(s) limit reached" — it allows few bulk reads of the routes at a time), and the answer for depth 3 (with the next hops) is too large to come in time. The driver read both as "nothing there".
