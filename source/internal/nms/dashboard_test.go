@@ -14,7 +14,7 @@ func TestDashTrafficTotalsAndTop(t *testing.T) {
 		{T: 1060, If: map[string][10]int64{"Gi1": {60e6, 30e6}, "Gi2": {500, 0}, "Vlan10": {60e6, 60e6}, "Po1": {60e6, 0}}},
 	}
 	p := dashPart{Device: "sw1"}
-	p.dashTraffic(smp, map[string]string{"Gi1": "uplink"}, map[string]int64{"Gi1": 1000})
+	p.dashTraffic(smp, map[string]string{"Gi1": "uplink"}, map[string]int64{"Gi1": 1000}, nil)
 	if p.InBps != 8e6 || p.OutBps != 4e6 {
 		t.Fatalf("totals: in %v out %v (VLAN and port-channel left out, Gi2 went back)", p.InBps, p.OutBps)
 	}

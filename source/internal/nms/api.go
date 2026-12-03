@@ -150,6 +150,12 @@ func mergeSamples(all []Sample) []Sample {
 // answered late) leaves no hole: the rate over the longer stretch, an average, is given to every point the stretch covers, as long as
 // the stretch is no longer than gapAfter.  A counter that went back (a restart, a cleared counter, a 32-bit wrap) still gives none.
 func IfSeries(smp []Sample, name string, gapAfter int64) Series {
+	return IfSeriesRates(smp, name, gapAfter, device.LinkRate{})
+}
+
+// IfSeriesRates is IfSeries with the rates the provider sells on the link (down in, up out; 0 is the port's speed): the use in percent is
+// worked out against them.
+func IfSeriesRates(smp []Sample, name string, gapAfter int64, lr device.LinkRate) Series {
 	keys := []string{"in_bps", "out_bps", "in_pps", "out_pps", "in_err", "out_err", "in_disc", "out_disc", "in_util", "out_util"}
 	mul := [8]float64{8, 8, 1, 1, 1, 1, 1, 1}
 	out := Series{Values: map[string][]*float64{}}
@@ -223,7 +229,11 @@ func IfSeries(smp []Sample, name string, gapAfter int64) Series {
 	// the use of the link, from the rates in and out and the speed at each point
 	for j := 0; j < 2; j++ {
 		for i, v := range out.Values[keys[j]] {
-			if sp := speed[i]; v != nil && sp > 0 {
+			sp := speed[i]
+			if o := []int64{lr.InMbps, lr.OutMbps}[j]; o > 0 {
+				sp = o
+			}
+			if v != nil && sp > 0 {
 				u := math.Min(100, *v/(float64(sp)*1e6)*100)
 				out.Values[keys[8+j]][i] = &u
 			}
@@ -408,6 +418,17 @@ func ProbePick(id string) func(Sample) map[string]*float64 {
 	}
 }
 
+// LinkRatesOf are the rates the provider sells on a device's interfaces (Edit ▸ Link rate), by interface name.
+func (s *Service) LinkRatesOf(name string) map[string]device.LinkRate {
+	devs, _, _ := s.inventory()
+	for _, d := range devs {
+		if d.Name == name {
+			return d.LinkRates
+		}
+	}
+	return nil
+}
+
 // PollEvery is the polling interval in force.
 func (s *Service) PollEvery() time.Duration {
 	p, _, _ := s.settings()
@@ -445,6 +466,7 @@ type IfRate struct {
 
 // LastRates is each interface's traffic between the last two samples of a device (from every node), by name.
 func (s *Service) LastRates(ctx context.Context, dev string) map[string]IfRate {
+	rates := s.LinkRatesOf(dev)
 	now := s.now().Unix()
 	back := int64(s.PollEvery()/time.Second) * 3
 	smp, _ := s.MergedSamples(ctx, dev, now-back, now)
@@ -457,7 +479,7 @@ func (s *Service) LastRates(ctx context.Context, dev string) map[string]IfRate {
 		if _, ok := a.If[name]; !ok {
 			continue
 		}
-		ser := IfSeries([]Sample{a, b}, name, 0)
+		ser := IfSeriesRates([]Sample{a, b}, name, 0, rates[name])
 		if len(ser.T) != 1 {
 			continue
 		}

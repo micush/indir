@@ -83,6 +83,7 @@ func (s *Service) dashParts() []dashPart {
 		p := dashPart{Device: sn.Device, At: sn.At}
 		desc := map[string]string{}
 		speed := map[string]int64{}
+		lrates := s.LinkRatesOf(sn.Device)
 		for _, pt := range sn.Ports {
 			desc[pt.Name], speed[pt.Name] = pt.Description, pt.SpeedMbps
 			switch {
@@ -123,7 +124,7 @@ func (s *Service) dashParts() []dashPart {
 		smp := s.Store.Samples(sn.Device, from, now.Unix()+1)
 		sort.SliceStable(smp, func(i, j int) bool { return smp[i].T < smp[j].T })
 		smp = mergeSamples(smp)
-		p.dashTraffic(smp, desc, speed)
+		p.dashTraffic(smp, desc, speed, lrates)
 		out = append(out, p)
 	}
 	dashCache.svc, dashCache.at, dashCache.val = s, now, out
@@ -132,7 +133,7 @@ func (s *Service) dashParts() []dashPart {
 
 // dashTraffic fills the traffic: the total of the device's physical interfaces between each two polls, averaged into buckets,
 // and the busiest interfaces between the last two polls.
-func (p *dashPart) dashTraffic(smp []Sample, desc map[string]string, speed map[string]int64) {
+func (p *dashPart) dashTraffic(smp []Sample, desc map[string]string, speed map[string]int64, lrates map[string]device.LinkRate) {
 	type acc struct {
 		in, out float64
 		n       int
@@ -195,8 +196,16 @@ func (p *dashPart) dashTraffic(smp []Sample, desc map[string]string, speed map[s
 			continue
 		}
 		f := DashIf{Device: p.Device, Name: name, Desc: desc[name], InBps: v[0], OutBps: v[1], SpeedMbps: speed[name]}
-		if sp := speed[name]; sp > 0 {
-			iu, ou := math.Min(100, v[0]/(float64(sp)*1e6)*100), math.Min(100, v[1]/(float64(sp)*1e6)*100)
+		lr := lrates[name]
+		if sp := speed[name]; sp > 0 || lr.InMbps > 0 || lr.OutMbps > 0 {
+			spIn, spOut := sp, sp
+			if lr.InMbps > 0 {
+				spIn = lr.InMbps
+			}
+			if lr.OutMbps > 0 {
+				spOut = lr.OutMbps
+			}
+			iu, ou := math.Min(100, v[0]/(float64(spIn)*1e6)*100), math.Min(100, v[1]/(float64(spOut)*1e6)*100)
 			f.InUtil, f.OutUtil = &iu, &ou
 		}
 		p.Top = append(p.Top, f)

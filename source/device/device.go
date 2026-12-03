@@ -57,9 +57,18 @@ type Device struct {
 	// PollTimeoutSec is how long one poll of this device may take (10 to 600 seconds); 0 is the cluster's (settings.poll_timeout_s),
 	// and without that 80% of the poll interval, 20 seconds at least.  A device that walks a long interface table slowly needs more.
 	PollTimeoutSec int `json:"poll_timeout_s,omitempty"`
+	// LinkRates are the rates the provider sells on an interface, by interface name: a 1 Gb/s port on a 300 Mb/s down, 100 Mb/s up
+	// line.  The use of the link is worked out against these, not against the port's speed (InMbps is down, OutMbps is up).
+	LinkRates map[string]LinkRate `json:"link_rates,omitempty"`
 	// Unattached is set only on the copies the daemon works with (DaemonConfig.effectiveDevices), never saved: the device is on no
 	// gateway, so it reads as Disabled too (never contacted).
 	Unattached bool `json:"unattached,omitempty"`
+}
+
+// LinkRate is the rate a link is sold at, in megabits a second each way; 0 leaves that direction at the port's speed.
+type LinkRate struct {
+	InMbps  int64 `json:"in_mbps,omitempty"`  // down: what comes into the device on the interface
+	OutMbps int64 `json:"out_mbps,omitempty"` // up
 }
 
 // Credential is a login a device uses.  Username and Password for a platform that logs in; Token for one that takes
@@ -261,6 +270,17 @@ func Validate(devs []Device, creds []Credential) error {
 		}
 		if len(d.PollNode) > 128 || strings.ContainsAny(d.PollNode, " \t,") {
 			return fmt.Errorf("device %s: poll_node: one node's ID or host name", d.Name)
+		}
+		for n, r := range d.LinkRates {
+			if n == "" || len(n) > 128 || r.InMbps < 0 || r.OutMbps < 0 || r.InMbps > 10_000_000 || r.OutMbps > 10_000_000 {
+				return fmt.Errorf("device %s: link rate of %q: a name, and 0 to 10000000 Mb/s each way", d.Name, n)
+			}
+			if r.InMbps == 0 && r.OutMbps == 0 {
+				delete(d.LinkRates, n)
+			}
+		}
+		if len(d.LinkRates) == 0 {
+			d.LinkRates = nil
 		}
 		if d.PollTimeoutSec != 0 && (d.PollTimeoutSec < 10 || d.PollTimeoutSec > 600) {
 			return fmt.Errorf("device %s: poll_timeout_s: 10 to 600 seconds (empty is the cluster's)", d.Name)

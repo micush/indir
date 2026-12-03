@@ -221,6 +221,15 @@ func cloneSettings(d Settings) Settings {
 			} else {
 				x.Options = nil
 			}
+			if len(x.LinkRates) > 0 {
+				lr := make(map[string]device.LinkRate, len(x.LinkRates))
+				for k, v := range x.LinkRates {
+					lr[k] = v
+				}
+				x.LinkRates = lr
+			} else {
+				x.LinkRates = nil
+			}
 			devs[i] = x
 		}
 		d.Devices = devs

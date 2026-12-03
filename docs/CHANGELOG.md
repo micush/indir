@@ -1,5 +1,11 @@
 # Changelog
 
+## [v115] - 2026-12-02 — Provider rate per interface
+
+- An interface can now be given the rate the provider sells on it (e.g. a 1 Gb/s port on a 300 Mb/s down / 100 Mb/s up line). Right-click the interface on the Interfaces tab ▸ **Set provider rate…**, and give download (in) and upload (out) in Mb/s; leave a box empty to use the port speed for that direction, empty both to remove it.
+- In use / Out use, the Link use chart, the dashboard's busiest interfaces and the history all use that rate instead of the port speed. The Speed column shows `300 Mb/s ↓ / 100 Mb/s ↑`.
+- Stored per device (`link_rates`), replicated with the shared settings, and shown in the config history.
+
 ## [v114] - 2026-12-02 — Found it: the Settings page cut every device's watched services down to the first one
 
 The Settings ▸ Devices table has an Options column. It shows a device's options as `services=apache2,chrony,ssh`, and on every save it read the column back by splitting on commas as well as spaces, so `chrony` and `ssh` were taken for options of their own and dropped, and only `services=apache2` was kept. Any save from the Settings page, for any setting (privacy, a login, the Web GUI), wrote that back to every device, which is why the lists shrank "by themselves" and why the history showed *Devices: changed* on unrelated saves. The tshoot bundle shows it: 8 services at 20:36:22, a Settings save at 20:38:27, and the list was `apache2` (the first of them) afterwards.

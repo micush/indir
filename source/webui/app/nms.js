@@ -362,6 +362,22 @@ VIEWS.devices = (() => {
     } catch (ex) { status.textContent = ""; errorBox(err, ex.message); }
   }
 
+  // The rates the provider sells on an interface (a 1 Gb/s port on a 300 down / 100 up line): the use of the link is worked out against them
+  function linkRateDialog(name, port, cur) {
+    const err = h("div"), mb = (v) => (v ? String(v) : "");
+    const down = h("input", { type: "number", min: "0", step: "any", value: mb(cur && cur.in_mbps), placeholder: port.speed_mbps ? String(port.speed_mbps) : "port speed" });
+    const up = h("input", { type: "number", min: "0", step: "any", value: mb(cur && cur.out_mbps), placeholder: port.speed_mbps ? String(port.speed_mbps) : "port speed" });
+    dialog("Provider rate of " + port.name + " on " + name, (close) => [h("form", { onsubmit: async (e) => {
+      e.preventDefault();
+      const d = Math.round(Number(down.value) || 0), u = Math.round(Number(up.value) || 0);
+      try { await invChange(name, { link_rates: { [port.name]: d || u ? { in_mbps: d, out_mbps: u } : null } }); close(); load(); } catch (ex) { errorBox(err, ex.message); }
+    } },
+    h("p", {}, "What the provider sells on this link, if that is less than the port's speed" + (port.speed_mbps ? " (" + port.speed_mbps + " Mb/s)" : "") + ". In use and Link use are worked out against these, including the history."),
+    h("label", { class: "f" }, "Download, in (Mb/s)", down), h("label", { class: "f" }, "Upload, out (Mb/s)", up),
+    h("p", { class: "hint" }, "Leave a box empty to use the port's speed for that direction; empty both to remove the setting."), err,
+    h("div", { class: "toolbar" }, h("button", { class: "btn primary", type: "submit" }, "Save"), h("button", { class: "btn", type: "button", onclick: close }, "Cancel")))]);
+  }
+
   // ── one device ──
   let dev = null, devData = null, tabEls = null;
   let shownDev = null;   // the device whose page is on screen: the next refresh of it is drawn aside and swapped in, in place
@@ -579,19 +595,23 @@ VIEWS.devices = (() => {
     switch (TABS[kept.tab]) {
     case "Interfaces": {
       const rates = devData.rates || {};
+      const lrates = devData.link_rates || {};
       const ports = sn.ports || [];
+      const rateTxt = (m) => (m >= 1000 ? m / 1000 + " Gb/s" : m + " Mb/s");
       // A click on an interface opens its charts in a row of their own just under it, small and side by side; a click on it
       // again closes them.  Pointing at a chart shows it large over the page until the pointer leaves it.
-      const COLS = 11;
+      const COLS = 11;   // (right-click an interface: Set provider rate…)
       // an interface's addresses, one a line; IPv6 link-local ones (fe80::) dimmed
       const addrCell = (l) => h("td", { class: "addrs" }, ...(l && l.length ? l.flatMap((a, k) => [...(k ? [h("br")] : []), h("span", { class: /^fe80:/i.test(a) ? "muted" : "" }, a)]) : ["–"]));
       const charts = h("div", { class: "ifstrip" });
       const rows = ports.flatMap((p) => {
         const r = rates[p.name], admin = p.admin_up === false, oper = p.oper_up, on = kept.ifSel === p.name;
-        const tr = h("tr", { class: "click" + (on ? " sel" : "") + (admin ? " muted" : ""), "aria-expanded": on ? "true" : "false", onclick: () => { kept.ifSel = on ? null : p.name; drawTab(); } },
+        const lr = lrates[p.name];
+        const tr = h("tr", { class: "click" + (on ? " sel" : "") + (admin ? " muted" : ""), oncontextmenu: canEdit() ? rowMenu([["Set provider rate…", () => linkRateDialog(dev, p, lr)]]) : null, "aria-expanded": on ? "true" : "false", onclick: () => { kept.ifSel = on ? null : p.name; drawTab(); } },
           h("td", {}, h("strong", {}, p.name)), h("td", { class: "trunc", title: p.description || "" }, p.description || ""), addrCell(p.addresses),
           h("td", {}, admin ? h("span", { class: "pill" }, "admin down") : oper == null ? "–" : h("span", { class: "pill " + (oper ? "ok" : "bad") }, oper ? "up" : "down")),
-          h("td", { class: "num" }, p.speed_mbps ? (p.speed_mbps >= 1000 ? p.speed_mbps / 1000 + " Gb/s" : p.speed_mbps + " Mb/s") : "–"),
+          h("td", { class: "num", title: lr ? "port " + (p.speed_mbps ? rateTxt(p.speed_mbps) : "speed unknown") + "; the provider's rate is used for In use / Out use (right-click to change)" : "" },
+            lr ? h("span", {}, (lr.in_mbps ? rateTxt(lr.in_mbps) : "port") + " ↓ / " + (lr.out_mbps ? rateTxt(lr.out_mbps) : "port") + " ↑") : p.speed_mbps ? rateTxt(p.speed_mbps) : "–"),
           h("td", { class: "num" }, r ? NMS.bits(r.in_bps) : "–"), h("td", { class: "num" }, r ? NMS.bits(r.out_bps) : "–"),
           h("td", { class: "num" }, r && r.in_util != null ? NMS.pct(r.in_util) : "–"), h("td", { class: "num" }, r && r.out_util != null ? NMS.pct(r.out_util) : "–"),
           h("td", { class: "num" + (r && (r.in_err || r.out_err) ? " bad" : "") }, r ? NMS.perSec(r.in_err + r.out_err) : "–"),
@@ -600,7 +620,7 @@ VIEWS.devices = (() => {
       });
       clear(el).append(tableCard("Interfaces", ["Name", "Description", "Addresses", "State", "Speed", "In", "Out", "In use", "Out use", "Errors", "Discards"], rows,
         () => [["Name", "Description", "Addresses", "Admin up", "Oper up", "Speed (Mb/s)", "In (b/s)", "Out (b/s)", "Errors (/s)", "Discards (/s)"], ...ports.map((p) => { const r = rates[p.name] || {}; return [p.name, p.description || "", (p.addresses || []).join(" "), p.admin_up, p.oper_up, p.speed_mbps || "", r.in_bps ?? "", r.out_bps ?? "", r.in_err + r.out_err || "", r.in_disc + r.out_disc || ""]; })], [4, 5, 6, 7, 8, 9, 10], "tight nmsports"),
-        ...(kept.ifSel ? [] : [h("p", { class: "hint" }, "Click an interface to see its traffic over time under it; point at a chart to enlarge it.")]));
+        ...(kept.ifSel ? [] : [h("p", { class: "hint" }, "Click an interface to see its traffic over time under it; point at a chart to enlarge it. Right-click one to set the rate your provider sells on it.")]));
       if (!kept.ifSel) return;
       charts.append(h("div", { class: "empty" }, "Loading…"));
       try {
