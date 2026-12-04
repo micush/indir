@@ -1,5 +1,13 @@
 # Changelog
 
+## [v161] - 2026-12-04 — upgrades no longer need a reboot when the Go toolchain gets killed
+
+- A node could fail an update with "go build failed: signal: terminated" a few seconds after the build started, then fail again until it was rebooted (seen on lptxindir01 and lnoidindir02, which build with the snap-packaged Go). The build was being killed from outside indir, and the node simply gave up.
+- The updater now retries the build (up to 3 attempts, 3 s apart) when the toolchain dies from a signal; the build cache keeps the work already done, so a retry is cheap. A real compile error or the 10-minute timeout still fails at once.
+- The build runs in its own process group, so signals aimed at indir's group no longer reach it.
+- A non-snap Go (system or the copy install.sh keeps under /usr/local/share/indir/go) is now preferred over /snap/bin/go.
+- The failure message now names the Go binary used.
+
 ## [v160] - 2026-12-04 — More room on the Email and Webhooks tabs
 
 The Webhooks tab with no webhooks shows a dashed box for the empty state, with space around it and above the Add webhook button, and the webhook boxes have space above them; the Send test button of the Email tab has space above it. Before, the sentence and the buttons sat against the line under the heading.
