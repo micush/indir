@@ -1,5 +1,9 @@
 # Changelog
 
+## [v162] - 2026-12-04 — re-issue of v161 so the retrying updater can be tested
+
+- No code changes from v161. Upgrading v161 → v162 is the first update built by the updater that retries a killed Go toolchain.
+
 ## [v161] - 2026-12-04 — upgrades no longer need a reboot when the Go toolchain gets killed
 
 - A node could fail an update with "go build failed: signal: terminated" a few seconds after the build started, then fail again until it was rebooted (seen on lptxindir01 and lnoidindir02, which build with the snap-packaged Go). The build was being killed from outside indir, and the node simply gave up.
