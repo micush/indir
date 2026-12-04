@@ -90,26 +90,31 @@ type alertTrack struct {
 
 // AlertEngine keeps the alerts of this node.
 type AlertEngine struct {
-	mu       sync.Mutex
-	path     string
-	node     string
-	cfg      func() *core.AlertsConfig
-	sample   func(now time.Time) []alertSample
-	now      func() time.Time
-	alerts   map[string]*Alert // by ID
-	tracks   map[string]*alertTrack
-	silences []Silence
-	opened   uint64 // alerts opened, ever (an alert that comes back counts again)
-	send     func(url string, body []byte) error
-	lastErr  time.Time
-	st       *StatusServer // what the rules read
-	mg       *Mgmt
-	cnt      map[string][]cntPoint
+	mu          sync.Mutex
+	path        string
+	node        string
+	cfg         func() *core.AlertsConfig
+	sample      func(now time.Time) []alertSample
+	now         func() time.Time
+	alerts      map[string]*Alert // by ID
+	tracks      map[string]*alertTrack
+	silences    []Silence
+	opened      uint64 // alerts opened, ever (an alert that comes back counts again)
+	send        func(url string, body []byte) error
+	mail        func(c core.AlertEmail, subject string, body mailBody) error // sends one alert mail (tests replace it)
+	mailQ       chan mailJob
+	mailOnce    sync.Once
+	mailMu      sync.Mutex // one message at a time: a burst of alerts is not a burst of connections
+	lastErr     time.Time
+	lastMailErr time.Time
+	st          *StatusServer // what the rules read
+	mg          *Mgmt
+	cnt         map[string][]cntPoint
 }
 
 func NewAlertEngine(stateDir, node string, cfg func() *core.AlertsConfig) *AlertEngine {
 	e := &AlertEngine{path: filepath.Join(stateDir, "alerts.json"), node: node, cfg: cfg, now: time.Now,
-		alerts: map[string]*Alert{}, tracks: map[string]*alertTrack{}, send: postWebhook}
+		alerts: map[string]*Alert{}, tracks: map[string]*alertTrack{}, send: postWebhook, mail: sendAlertMail}
 	e.load()
 	return e
 }
@@ -434,19 +439,62 @@ func (e *AlertEngine) notify(cfg *core.AlertsConfig, notes []alertNote) {
 		default:
 			core.Warnf("%s", line)
 		}
-		if cfg == nil || cfg.Webhook == "" {
+		if cfg == nil {
 			continue
 		}
-		body := alertWebhookBody(n.event, a, e.node)
-		go func(u string) {
-			if err := e.send(u, body); err != nil && time.Since(e.lastErrAt()) > time.Minute {
-				e.setLastErr()
-				core.Warnf("alerts: the webhook did not take the message: %v", err)
-			}
-		}(cfg.Webhook)
+		if cfg.Webhook != "" {
+			body := alertWebhookBody(n.event, a, e.node)
+			go func(u string) {
+				if err := e.send(u, body); err != nil && time.Since(e.lastErrAt()) > time.Minute {
+					e.setLastErr()
+					core.Warnf("alerts: the webhook did not take the message: %v", err)
+				}
+			}(cfg.Webhook)
+		}
+		if cfg.Email.Ready() && cfg.Email.SeverityOK(a.Severity) {
+			subject, body := alertMailText(n.event, a, e.node)
+			e.queueMail(*cfg.Email, subject, body)
+		}
 	}
 }
 
+// queueMail sends alert mail one message at a time, in the order the alerts came (a "resolved" never overtakes its "opened"), in the
+// background: a slow mail server holds up the mail and nothing else.  A queue that is full (a server down through a storm of alerts)
+// drops the newest.
+func (e *AlertEngine) queueMail(c core.AlertEmail, subject string, body mailBody) {
+	e.mailOnce.Do(func() {
+		e.mailQ = make(chan mailJob, 200)
+		go func() {
+			for j := range e.mailQ {
+				e.mailMu.Lock()
+				err := e.mail(j.c, j.subject, j.body)
+				e.mailMu.Unlock()
+				if err != nil && time.Since(e.lastMailErrAt()) > time.Minute {
+					e.setLastMailErr()
+					core.Warnf("alerts: the mail was not sent: %v", err)
+				}
+			}
+		}()
+	})
+	select {
+	case e.mailQ <- mailJob{c, subject, body}:
+	default:
+		core.Warnf("alerts: %d mails are waiting for the mail server: this one is dropped", cap(e.mailQ))
+	}
+}
+
+type mailJob struct {
+	c       core.AlertEmail
+	subject string
+	body    mailBody
+}
+
+func (e *AlertEngine) lastMailErrAt() time.Time {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.lastMailErr
+}
+func (e *AlertEngine) setLastMailErr()      { e.mu.Lock(); e.lastMailErr = time.Now(); e.mu.Unlock() }
 func (e *AlertEngine) lastErrAt() time.Time { e.mu.Lock(); defer e.mu.Unlock(); return e.lastErr }
 func (e *AlertEngine) setLastErr()          { e.mu.Lock(); e.lastErr = time.Now(); e.mu.Unlock() }
 
@@ -635,14 +683,48 @@ func (e *AlertEngine) Resolve(id, by string) error {
 	return nil
 }
 
-// Test sends a message to the webhook so the setting can be tried.
-func (e *AlertEngine) Test(by string) error {
+// Test sends a message to the webhook and the mail addresses so the settings can be tried.  mailNow, when it is given, is the mail
+// settings as they are on the page (not saved yet): they are tried instead of the saved ones.  It says what was sent.
+func (e *AlertEngine) Test(by string, mailNow *core.AlertEmail) ([]string, error) {
 	cfg := e.cfg()
-	if cfg == nil || cfg.Webhook == "" {
-		return errors.New("there is no webhook address to try")
-	}
+	var sent []string
+	var errs []string
 	a := Alert{Rule: "test", Title: "Test alert", Message: "This is a test from " + by, Severity: "info", Opened: e.now().Unix(), Count: 1}
-	return e.send(cfg.Webhook, alertWebhookBody("test", a, e.node))
+	if cfg != nil && cfg.Webhook != "" {
+		if err := e.send(cfg.Webhook, alertWebhookBody("test", a, e.node)); err != nil {
+			errs = append(errs, "webhook: "+err.Error())
+		} else {
+			sent = append(sent, "the webhook")
+		}
+	}
+	m := mailNow
+	if m == nil && cfg != nil {
+		m = cfg.Email
+	}
+	if m != nil {
+		c := *m
+		c.To = append([]string(nil), m.To...)
+		if err := c.Check(); err != nil {
+			errs = append(errs, "mail: "+err.Error())
+		} else {
+			subject, body := alertMailText("test", a, e.node)
+			e.mailMu.Lock()
+			err := e.mail(c, subject, body)
+			e.mailMu.Unlock()
+			if err != nil {
+				errs = append(errs, "mail: "+err.Error())
+			} else {
+				sent = append(sent, "mail to "+strings.Join(c.To, ", "))
+			}
+		}
+	}
+	if len(errs) > 0 {
+		return sent, errors.New(strings.Join(errs, "; "))
+	}
+	if len(sent) == 0 {
+		return nil, errors.New("there is no webhook address or mail server to try")
+	}
+	return sent, nil
 }
 
 func newJSONPost(u string, body []byte) (*http.Request, error) {

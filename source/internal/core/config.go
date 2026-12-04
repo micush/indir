@@ -925,7 +925,7 @@ func (dc *DaemonConfig) Validate() error {
 			if err := dc.Settings.Alerts.Validate(); err != nil {
 				return err
 			}
-			if dc.Settings.Alerts.Webhook == "" && dc.Settings.Alerts.RepeatHours == 0 && len(dc.Settings.Alerts.Rules) == 0 {
+			if dc.Settings.Alerts.Webhook == "" && dc.Settings.Alerts.Email == nil && dc.Settings.Alerts.RepeatHours == 0 && len(dc.Settings.Alerts.Rules) == 0 {
 				dc.Settings.Alerts = nil
 			}
 		}

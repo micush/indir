@@ -4,7 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net"
+	"net/mail"
 	"net/url"
+	"strconv"
 	"strings"
 )
 
@@ -13,8 +16,21 @@ const AlertHistLen = 100
 // AlertsConfig is the "alerts" block of the shared settings.
 type AlertsConfig struct {
 	Webhook     string               `json:"webhook,omitempty"`      // URL that gets a JSON POST for every opened and resolved alert
+	Email       *AlertEmail          `json:"email,omitempty"`        // mail sent for every opened and resolved alert (alerts_mail.go)
 	RepeatHours int                  `json:"repeat_hours,omitempty"` // tell again this often while an alert stays open and unacknowledged; 0 = never
 	Rules       map[string]AlertRule `json:"rules,omitempty"`        // by rule id; a rule that is not here, or a field left out, has its default
+}
+
+// AlertEmail is where alert mail goes and how it is sent: an SMTP server, with or without a login.
+type AlertEmail struct {
+	Server      string   `json:"server"`             // host or host:port (the port is 587 for starttls, 465 for tls, 25 for none)
+	Security    string   `json:"security,omitempty"` // starttls (the default), tls (the connection is encrypted from the start) or none
+	Username    string   `json:"username,omitempty"` // empty: no login
+	Password    string   `json:"password,omitempty"`
+	From        string   `json:"from"`
+	To          []string `json:"to"`
+	MinSeverity string   `json:"min_severity,omitempty"` // info (the default: every alert), warning or critical: this severe or worse
+	Insecure    bool     `json:"insecure,omitempty"`     // do not check the server's certificate
 }
 
 // AlertRule is one rule's settings.  Fields left out take the rule's default.
@@ -121,6 +137,14 @@ func (c *AlertsConfig) Validate() error {
 			return errors.New("alerts: the webhook address is too long")
 		}
 	}
+	if c.Email != nil {
+		if err := c.Email.validate(); err != nil {
+			return err
+		}
+		if c.Email.empty() {
+			c.Email = nil
+		}
+	}
 	if c.RepeatHours < 0 || c.RepeatHours > 24*30 {
 		return errors.New("alerts: repeat_hours is 0 (never) to 720")
 	}
@@ -165,6 +189,11 @@ func (c *AlertsConfig) clone() *AlertsConfig {
 		return nil
 	}
 	n := *c
+	if c.Email != nil {
+		e := *c.Email
+		e.To = append([]string(nil), e.To...)
+		n.Email = &e
+	}
 	if c.Rules != nil {
 		n.Rules = make(map[string]AlertRule, len(c.Rules))
 		for k, v := range c.Rules {
@@ -172,4 +201,83 @@ func (c *AlertsConfig) clone() *AlertsConfig {
 		}
 	}
 	return &n
+}
+
+// empty says that nothing of the mail settings is filled in (the block is dropped).
+func (m *AlertEmail) empty() bool {
+	return m.Server == "" && m.From == "" && len(m.To) == 0 && m.Username == "" && m.Password == ""
+}
+
+// Check tidies the settings and says whether they can be used to send mail.
+func (m *AlertEmail) Check() error {
+	if m.empty() {
+		return errors.New("there are no mail settings to try")
+	}
+	return m.validate()
+}
+
+// Ready says that mail can be sent: a server, a sender and somebody to send it to.
+func (m *AlertEmail) Ready() bool { return m != nil && m.Server != "" && m.From != "" && len(m.To) > 0 }
+
+// SeverityOK says that an alert of this severity is mailed.
+func (m *AlertEmail) SeverityOK(sev string) bool {
+	rank := func(s string) int {
+		for i, x := range AlertSeverities {
+			if x == s {
+				return i
+			}
+		}
+		return 0
+	}
+	return rank(sev) >= rank(m.MinSeverity)
+}
+
+func (m *AlertEmail) validate() error {
+	m.Server = strings.TrimSpace(m.Server)
+	m.Username = strings.TrimSpace(m.Username)
+	m.From = strings.TrimSpace(m.From)
+	if m.Security == "" {
+		m.Security = "starttls"
+	}
+	if m.Security != "starttls" && m.Security != "tls" && m.Security != "none" {
+		return errors.New("alerts: email security is starttls, tls or none")
+	}
+	if m.MinSeverity == "info" {
+		m.MinSeverity = ""
+	}
+	if m.MinSeverity != "" && !ContainsStr(AlertSeverities, m.MinSeverity) {
+		return errors.New("alerts: the email severity is info, warning or critical")
+	}
+	if m.empty() {
+		return nil
+	}
+	if m.Server == "" || len(m.Server) > 255 || strings.ContainsAny(m.Server, " \t/\\@") || strings.Contains(m.Server, "://") {
+		return errors.New("alerts: the mail server is a host name or address, with a port if it is not the usual one (mail.example.com or mail.example.com:2525)")
+	}
+	if h, p, err := net.SplitHostPort(m.Server); err == nil {
+		if n, err := strconv.Atoi(p); err != nil || n < 1 || n > 65535 || h == "" {
+			return errors.New("alerts: the mail server's port is 1 to 65535")
+		}
+	}
+	if strings.ContainsAny(m.Username+m.Password, "\r\n") || len(m.Username) > 255 || len(m.Password) > 1000 {
+		return errors.New("alerts: the mail login can't be used")
+	}
+	if _, err := mail.ParseAddress(m.From); err != nil || strings.ContainsAny(m.From, "\r\n") {
+		return errors.New("alerts: the mail sender (From) must be an address like indir@example.com")
+	}
+	if len(m.To) == 0 {
+		return errors.New("alerts: give at least one address to send mail to")
+	}
+	if len(m.To) > 50 {
+		return errors.New("alerts: at most 50 mail addresses")
+	}
+	for i, a := range m.To {
+		a = strings.TrimSpace(a)
+		p, err := mail.ParseAddress(a)
+		if err != nil || strings.ContainsAny(a, "\r\n") {
+			return fmt.Errorf("alerts: %q is not a mail address", a)
+		}
+		m.To[i] = p.Address
+	}
+	return nil
 }

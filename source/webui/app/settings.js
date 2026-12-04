@@ -842,10 +842,32 @@ const alertsForm = (acfg) => {
   const saved = acfg.rules || {}, dirty = new Set(), rows = {};
   const webhook = h("input", { type: "text", value: acfg.webhook || "", placeholder: "https://hooks.example.com/…", spellcheck: "false", autocomplete: "off", "aria-label": "Webhook address" });
   const repeat = h("input", { type: "number", min: "0", max: "720", value: String(acfg.repeat_hours || 0), "aria-label": "Repeat every (hours)" });
+  // mail: an SMTP server, who it is from and to, and from which severity up
+  const em = acfg.email || {};
+  const txt = (v, ph, label, type) => h("input", { type: type || "text", value: v || "", placeholder: ph || "", spellcheck: "false", autocomplete: type === "password" ? "new-password" : "off", "aria-label": label });
+  const mail = {
+    server: txt(em.server, "mail.example.com", "Mail server"),
+    security: h("select", { "aria-label": "Mail security" }, [["starttls", "STARTTLS (port 587)"], ["tls", "TLS from the start (port 465)"], ["none", "None (port 25)"]].map(([k, l]) => h("option", { value: k, selected: k === (em.security || "starttls") }, l))),
+    user: txt(em.username, "empty: no login", "Mail user name"), pass: txt(em.password, "", "Mail password", "password"),
+    from: txt(em.from, "indir@example.com", "Mail from"), to: txt((em.to || []).join(", "), "ops@example.com, oncall@example.com", "Mail to"),
+    min: h("select", { "aria-label": "Mail for" }, [["", "Every alert"], ["warning", "Warnings and critical"], ["critical", "Critical only"]].map(([k, l]) => h("option", { value: k, selected: k === (em.min_severity || "") }, l))),
+    skip: h("input", { type: "checkbox", checked: !!em.insecure, "aria-label": "Do not check the server's certificate" }),
+  };
+  // the mail block as typed: undefined when nothing is filled in
+  const mailNow = () => {
+    const to = mail.to.value.split(/[\s,;]+/).filter(Boolean);
+    if (!mail.server.value.trim() && !mail.from.value.trim() && !to.length && !mail.user.value.trim() && !mail.pass.value) return undefined;
+    return { server: mail.server.value.trim(), security: mail.security.value, ...(mail.user.value.trim() ? { username: mail.user.value.trim() } : {}), ...(mail.pass.value ? { password: mail.pass.value } : {}),
+      from: mail.from.value.trim(), to, ...(mail.min.value ? { min_severity: mail.min.value } : {}), ...(mail.skip.checked ? { insecure: true } : {}) };
+  };
   const testOut = h("span", { class: "hint" });
   const test = h("button", { type: "button", class: "btn", onclick: async () => {
     testOut.textContent = "Sending…";
-    try { await api("POST", "/api/alerts/test", {}); testOut.textContent = "The webhook took the message."; } catch (e) { testOut.textContent = "Not sent: " + e.message; }
+    try {
+      const r = await api("POST", "/api/alerts/test", { email: mailNow() });
+      const sent = (r && (r.sent || (r.data && r.data.sent))) || [];
+      testOut.textContent = sent.length ? "Sent: " + sent.join("; ") + "." : "Sent.";
+    } catch (e) { testOut.textContent = "Not sent: " + e.message; }
   } }, "Send test");
   const rulesBox = h("div", {});
   const num = (v, max) => h("input", { type: "number", min: "0", max: String(max || 100000), step: "any", value: String(v), class: "arule-n" });
@@ -918,6 +940,12 @@ const alertsForm = (acfg) => {
   return {
     el: h("div", {},
       h("div", { class: "grid" }, h("label", { class: "f wide" }, "Webhook address", webhook), h("label", { class: "f" }, "Repeat every (hours)", repeat)),
+      h("h4", {}, "Email"),
+      h("div", { class: "grid" }, h("label", { class: "f" }, "Mail server", mail.server, h("span", { class: "hint" }, "A host name, with :port if it is not the usual one.")), h("label", { class: "f" }, "Security", mail.security),
+        h("label", { class: "f" }, "User name", mail.user), h("label", { class: "f" }, "Password", mail.pass),
+        h("label", { class: "f" }, "From", mail.from), h("label", { class: "f" }, "Send for", mail.min),
+        h("label", { class: "f wide" }, "To", mail.to, h("span", { class: "hint" }, "One or more addresses, separated by commas.")),
+        h("label", { class: "f check wide" }, mail.skip, "Do not check the server's certificate (a self-signed one)")),
       h("div", { class: "toolbar" }, test, testOut), rulesBox),
     get() {
       const rules = {};
@@ -925,6 +953,8 @@ const alertsForm = (acfg) => {
       for (const id of dirty) if (rows[id]) rules[id] = ruleOf(id);
       const a = {};
       if (webhook.value.trim()) a.webhook = webhook.value.trim();
+      const m = mailNow();
+      if (m) a.email = m;
       if (Number(repeat.value) > 0) a.repeat_hours = Number(repeat.value);
       if (Object.keys(rules).length) a.rules = rules;
       return Object.keys(a).length ? a : undefined;

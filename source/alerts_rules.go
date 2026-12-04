@@ -110,6 +110,8 @@ func (m *Mgmt) alertsOp(cmd string, raw json.RawMessage, actor string) (any, err
 		Ack     bool   `json:"ack"`
 		Minutes int    `json:"minutes"`
 		Action  string `json:"action"`
+		// alerts.test: the mail settings on the page, tried before they are saved
+		Email *core.AlertEmail `json:"email"`
 	}
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &a); err != nil {
@@ -127,10 +129,11 @@ func (m *Mgmt) alertsOp(cmd string, raw json.RawMessage, actor string) (any, err
 	case "alerts.resolve":
 		return ok, e.Resolve(a.ID, actor)
 	case "alerts.test":
-		if err := e.Test(actor); err != nil {
+		sent, err := e.Test(actor, a.Email)
+		if err != nil {
 			return nil, err
 		}
-		return ok, nil
+		return map[string]any{"ok": true, "sent": sent}, nil
 	case "alerts.fix":
 		view := e.View()
 		var allowed bool
