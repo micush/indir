@@ -840,7 +840,6 @@ function fieldset(specs, obj, asCards) {
 const alertsForm = (acfg) => {
   acfg = acfg || {};
   const saved = acfg.rules || {}, dirty = new Set(), rows = {};
-  const webhook = h("input", { type: "text", value: acfg.webhook || "", placeholder: "https://hooks.example.com/…", spellcheck: "false", autocomplete: "off", "aria-label": "Webhook address" });
   const repeat = h("input", { type: "number", min: "0", max: "720", value: String(acfg.repeat_hours || 0), "aria-label": "Repeat every (hours)" });
   // mail: an SMTP server, who it is from and to, and from which severity up
   const em = acfg.email || {};
@@ -860,15 +859,46 @@ const alertsForm = (acfg) => {
     return { server: mail.server.value.trim(), security: mail.security.value, ...(mail.user.value.trim() ? { username: mail.user.value.trim() } : {}), ...(mail.pass.value ? { password: mail.pass.value } : {}),
       from: mail.from.value.trim(), to, ...(mail.min.value ? { min_severity: mail.min.value } : {}), ...(mail.skip.checked ? { insecure: true } : {}) };
   };
-  const testOut = h("span", { class: "hint" });
-  const test = h("button", { type: "button", class: "btn", onclick: async () => {
-    testOut.textContent = "Sending…";
+  // a test: what was sent, or what refused it, in the hint beside the button
+  const tester = (out, body) => async () => {
+    out.textContent = "Sending…";
     try {
-      const r = await api("POST", "/api/alerts/test", { email: mailNow() });
+      const r = await api("POST", "/api/alerts/test", body());
       const sent = (r && (r.sent || (r.data && r.data.sent))) || [];
-      testOut.textContent = sent.length ? "Sent: " + sent.join("; ") + "." : "Sent.";
-    } catch (e) { testOut.textContent = "Not sent: " + e.message; }
-  } }, "Send test");
+      out.textContent = sent.length ? "Sent: " + sent.join("; ") + "." : "Sent.";
+    } catch (e) { out.textContent = "Not sent: " + e.message; }
+  };
+  const testOut = h("span", { class: "hint" });
+  const test = h("button", { type: "button", class: "btn", onclick: tester(testOut, () => ({ target: "email", email: mailNow() })) }, "Send test");
+  // webhooks: any number, each with a name, an address, which alerts it takes and whether its certificate is checked
+  const SEVS = [["", "Every alert"], ["warning", "Warnings and critical"], ["critical", "Critical only"]];
+  const hookBox = h("div", { class: "hooks" });
+  const hooks = [];
+  const hooksChanged = () => hookBox.dispatchEvent(new Event("change", { bubbles: true }));   // the page saves what changed
+  const hookEmpty = h("div", { class: "hint" }, "No webhooks yet. Add one to post alerts to a chat or ticket system.");
+  const hookNow = (r) => ({ ...(r.name.value.trim() ? { name: r.name.value.trim() } : {}), url: r.url.value.trim(), ...(r.min.value ? { min_severity: r.min.value } : {}), ...(r.skip.checked ? { insecure: true } : {}) });
+  function addHook(w) {
+    const r = { name: txt(w.name, "Ops chat", "Webhook name"), url: txt(w.url, "https://hooks.example.com/…", "Webhook address"),
+      min: h("select", { "aria-label": "Webhook for" }, SEVS.map(([k, l]) => h("option", { value: k, selected: k === (w.min_severity || "") }, l))),
+      skip: h("input", { type: "checkbox", checked: !!w.insecure, "aria-label": "Do not check the server's certificate" }) };
+    const out = h("span", { class: "hint" });
+    r.el = h("div", { class: "hookrow" },
+      h("div", { class: "grid" }, h("label", { class: "f" }, "Name", r.name), h("label", { class: "f" }, "Send for", r.min),
+        h("label", { class: "f wide" }, "Address", r.url), h("label", { class: "f check wide" }, r.skip, "Do not check the server's certificate (a self-signed one)")),
+      h("div", { class: "toolbar" },
+        h("button", { type: "button", class: "btn", onclick: tester(out, () => ({ target: "webhook", webhook: hookNow(r) })) }, "Send test"),
+        h("button", { type: "button", class: "btn danger", onclick: () => { hooks.splice(hooks.indexOf(r), 1); r.el.remove(); hookEmpty.hidden = hooks.length > 0; hooksChanged(); } }, "Remove"), out));
+    hooks.push(r);
+    hookBox.append(r.el);
+    hookEmpty.hidden = false; hookEmpty.hidden = hooks.length > 0;
+    return r;
+  }
+  for (const w of (acfg.webhooks && acfg.webhooks.length ? acfg.webhooks : acfg.webhook ? [{ name: "Webhook", url: acfg.webhook }] : [])) addHook(w);
+  hookEmpty.hidden = hooks.length > 0;
+  const hookOut = h("span", { class: "hint" });
+  const hookBar = h("div", { class: "toolbar" },
+    h("button", { type: "button", class: "btn primary", onclick: () => addHook({}).url.focus() }, "Add webhook"),
+    h("button", { type: "button", class: "btn", onclick: tester(hookOut, () => ({ target: "webhook" })) }, "Send test to the saved ones"), hookOut);
   const rulesBox = h("div", {});
   const num = (v, max) => h("input", { type: "number", min: "0", max: String(max || 100000), step: "any", value: String(v), class: "arule-n" });
   const sel = (opts, v) => h("select", {}, opts.map(([k, l]) => h("option", { value: k, selected: k === v }, l)));
@@ -937,22 +967,42 @@ const alertsForm = (acfg) => {
     else { o.threshold = Number(c.thr.value); o.for_minutes = Number(c.forMin.value); }
     return o;
   };
-  return {
-    el: h("div", {},
-      h("div", { class: "grid" }, h("label", { class: "f wide" }, "Webhook address", webhook), h("label", { class: "f" }, "Repeat every (hours)", repeat)),
-      h("h4", {}, "Email"),
-      h("div", { class: "grid" }, h("label", { class: "f" }, "Mail server", mail.server, h("span", { class: "hint" }, "A host name, with :port if it is not the usual one.")), h("label", { class: "f" }, "Security", mail.security),
+  // three tabs: the rules, the mail, the webhooks (every part stays in the page, so a save reads them all)
+  const TABS = [["Rules", h("div", {}, h("div", { class: "grid", style: "margin-bottom:1rem" }, h("label", { class: "f" }, "Repeat every (hours)", repeat, h("span", { class: "hint" }, "0: tell once"))), rulesBox)],
+    ["Email", h("div", {},
+      h("div", { class: "grid" }, h("div", { class: "fsec" }, h("h3", {}, "Email"), h("div", { class: "hint" }, "Alerts are mailed over an encrypted connection by default. Leave the server empty for no mail.")),
+        h("label", { class: "f" }, "Mail server", mail.server, h("span", { class: "hint" }, "host or host:port")), h("label", { class: "f" }, "Security", mail.security),
         h("label", { class: "f" }, "User name", mail.user), h("label", { class: "f" }, "Password", mail.pass),
         h("label", { class: "f" }, "From", mail.from), h("label", { class: "f" }, "Send for", mail.min),
         h("label", { class: "f wide" }, "To", mail.to, h("span", { class: "hint" }, "One or more addresses, separated by commas.")),
         h("label", { class: "f check wide" }, mail.skip, "Do not check the server's certificate (a self-signed one)")),
-      h("div", { class: "toolbar" }, test, testOut), rulesBox),
+      h("div", { class: "toolbar" }, test, testOut))],
+    ["Webhooks", h("div", {}, h("div", { class: "grid" }, h("div", { class: "fsec" }, h("h3", {}, "Webhooks"), h("div", { class: "hint" }, "Every alert is posted to each webhook below that takes its severity, as JSON with text and content fields."))), hookBox, hookEmpty, hookBar)]];
+  const panes = TABS.map(([, el]) => h("div", { role: "tabpanel" }, el));
+  const buttons = TABS.map(([name], i) => h("button", { type: "button", role: "tab", class: "dtab", onclick: () => showTab(i) }, name));
+  function showTab(i, focus) {
+    state.alertTab = i;
+    panes.forEach((p, j) => { p.hidden = j !== i; });
+    buttons.forEach((b, j) => { b.setAttribute("aria-selected", j === i ? "true" : "false"); b.tabIndex = j === i ? 0 : -1; b.classList.toggle("on", j === i); });
+    if (focus) buttons[i].focus();
+  }
+  const strip = h("div", { class: "dtabs", role: "tablist", "aria-label": "Alert settings" }, buttons);
+  strip.addEventListener("keydown", (e) => {
+    const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (!d) return;
+    e.preventDefault();
+    showTab((state.alertTab + d + TABS.length) % TABS.length, true);
+  });
+  showTab(state.alertRule ? 0 : state.alertTab >= 0 && state.alertTab < TABS.length ? state.alertTab : 0);   // "Edit rule" opens the rules
+  return {
+    el: h("div", {}, strip, ...panes),
     get() {
       const rules = {};
       for (const [id, old] of Object.entries(saved)) if (!dirty.has(id)) rules[id] = old;
       for (const id of dirty) if (rows[id]) rules[id] = ruleOf(id);
       const a = {};
-      if (webhook.value.trim()) a.webhook = webhook.value.trim();
+      const wh = hooks.map(hookNow).filter((w) => w.url);
+      if (wh.length) a.webhooks = wh;
       const m = mailNow();
       if (m) a.email = m;
       if (Number(repeat.value) > 0) a.repeat_hours = Number(repeat.value);

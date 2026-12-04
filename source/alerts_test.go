@@ -30,7 +30,7 @@ func newAlertRig(t *testing.T, rule string, r core.AlertRule) *alertRig {
 	}
 	g.e = NewAlertEngine(t.TempDir(), "node1", func() *core.AlertsConfig { return g.cfg })
 	g.e.now = func() time.Time { return g.now }
-	g.e.send = func(u string, b []byte) error {
+	g.e.send = func(h core.AlertWebhook, b []byte) error {
 		var m map[string]any
 		_ = json.Unmarshal(b, &m)
 		g.mu.Lock()

@@ -1,5 +1,19 @@
 # Changelog
 
+## [v159] - 2026-12-04 — Alerts: tabs for Rules, Email and Webhooks, and any number of webhooks
+
+Configure ▸ Alerts is three tabs: **Rules** (with Repeat every), **Email** and **Webhooks**.
+
+**More than one webhook.** The Webhooks tab is a list: each webhook has a name, an address, which alerts it takes (every alert, warnings and critical, or critical only) and its own Send test and Remove, and Add webhook adds another. Every alert is posted to each webhook that takes its severity, so one alert can go to a chat room, a pager and a ticket system at once (a pager that takes only the critical ones, say). A webhook that refuses is logged by its name, and does not hold up the others. The single webhook address of before becomes the first entry of the list the first time the settings are saved; until every node runs this version, a node still on the old one posts to no webhook.
+
+**Certificates.** Each webhook has "Do not check the server's certificate", for a receiver with a self-signed certificate (the connection is still encrypted); mail has the same, and its connection is encrypted by default (STARTTLS or TLS from the start).
+
+**Send test** is on every webhook (it tries what is on the page, before it is saved), on the Email tab (the same), and for all the saved webhooks together; the answer says what was sent, or which webhook or step refused it. The tabs are checked in a browser against the page's own code; the mail and webhook delivery by tests against local servers, including one with a self-signed certificate.
+
+## [v158] - 2026-12-04 — The Email section of Configure ▸ Alerts is laid out like the other forms
+
+The Email section has a heading in the style of the other forms (a small caps title with a line under it and a sentence of what it does) and a shorter hint under Mail server that is no longer cut off.
+
 ## [v157] - 2026-12-04 — Alert mail is a designed page
 
 Alert mail is now sent as a page as well as plain text (a mail reader shows whichever it can, and the plain text is the same as before): a coloured band across the top that says what happened (red CRITICAL, amber WARNING, blue INFO, green RESOLVED, or the severity with STILL OPEN for a repeat), the alert's title and what it is about, the message, and the details in a table (the node, the rule, the severity, when it opened, how many times, and for a resolved alert when it closed, how long it lasted and how it was resolved), with the node that sent it at the foot. Only tables and inline styles, so it reads the same in Outlook, Gmail and phones. Everything that comes from an alert is escaped. The first line of the preview in the inbox list is the message.

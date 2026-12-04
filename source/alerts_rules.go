@@ -111,7 +111,9 @@ func (m *Mgmt) alertsOp(cmd string, raw json.RawMessage, actor string) (any, err
 		Minutes int    `json:"minutes"`
 		Action  string `json:"action"`
 		// alerts.test: the mail settings on the page, tried before they are saved
-		Email *core.AlertEmail `json:"email"`
+		Email   *core.AlertEmail   `json:"email"`
+		Webhook *core.AlertWebhook `json:"webhook"` // the one webhook as on the page
+		Target  string             `json:"target"`  // email, webhook or empty (both)
 	}
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &a); err != nil {
@@ -129,7 +131,7 @@ func (m *Mgmt) alertsOp(cmd string, raw json.RawMessage, actor string) (any, err
 	case "alerts.resolve":
 		return ok, e.Resolve(a.ID, actor)
 	case "alerts.test":
-		sent, err := e.Test(actor, a.Email)
+		sent, err := e.Test(actor, a.Target, a.Email, a.Webhook)
 		if err != nil {
 			return nil, err
 		}

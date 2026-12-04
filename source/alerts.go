@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -100,7 +101,7 @@ type AlertEngine struct {
 	tracks      map[string]*alertTrack
 	silences    []Silence
 	opened      uint64 // alerts opened, ever (an alert that comes back counts again)
-	send        func(url string, body []byte) error
+	send        func(h core.AlertWebhook, body []byte) error
 	mail        func(c core.AlertEmail, subject string, body mailBody) error // sends one alert mail (tests replace it)
 	mailQ       chan mailJob
 	mailOnce    sync.Once
@@ -442,14 +443,17 @@ func (e *AlertEngine) notify(cfg *core.AlertsConfig, notes []alertNote) {
 		if cfg == nil {
 			continue
 		}
-		if cfg.Webhook != "" {
+		for _, hook := range cfg.Hooks() {
+			if !hook.SeverityOK(a.Severity) {
+				continue
+			}
 			body := alertWebhookBody(n.event, a, e.node)
-			go func(u string) {
-				if err := e.send(u, body); err != nil && time.Since(e.lastErrAt()) > time.Minute {
+			go func(hook core.AlertWebhook) {
+				if err := e.send(hook, body); err != nil && time.Since(e.lastErrAt()) > time.Minute {
 					e.setLastErr()
-					core.Warnf("alerts: the webhook did not take the message: %v", err)
+					core.Warnf("alerts: the webhook %s did not take the message: %v", hook.Label(), err)
 				}
-			}(cfg.Webhook)
+			}(hook)
 		}
 		if cfg.Email.Ready() && cfg.Email.SeverityOK(a.Severity) {
 			subject, body := alertMailText(n.event, a, e.node)
@@ -517,12 +521,16 @@ func alertWebhookBody(event string, a Alert, node string) []byte {
 	return b
 }
 
-func postWebhook(u string, body []byte) error {
-	req, err := newJSONPost(u, body)
+func postWebhook(h core.AlertWebhook, body []byte) error {
+	req, err := newJSONPost(h.URL, body)
 	if err != nil {
 		return err
 	}
-	resp, err := core.Ipv4FirstClient(10 * time.Second).Do(req)
+	cl := core.Ipv4FirstClient(10 * time.Second)
+	if t, ok := cl.Transport.(*http.Transport); ok && h.Insecure {
+		t.TLSClientConfig = &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12}
+	}
+	resp, err := cl.Do(req)
 	if err != nil {
 		return err
 	}
@@ -683,25 +691,33 @@ func (e *AlertEngine) Resolve(id, by string) error {
 	return nil
 }
 
-// Test sends a message to the webhook and the mail addresses so the settings can be tried.  mailNow, when it is given, is the mail
-// settings as they are on the page (not saved yet): they are tried instead of the saved ones.  It says what was sent.
-func (e *AlertEngine) Test(by string, mailNow *core.AlertEmail) ([]string, error) {
+// Test sends a message so the settings can be tried.  target is "email" (the mail only), "webhook" (the webhooks only) or "" (both).
+// mailNow and hookNow, when given, are the mail settings and the one webhook as they are on the page (not saved yet): they are tried
+// instead of the saved ones.  It says what was sent.
+func (e *AlertEngine) Test(by, target string, mailNow *core.AlertEmail, hookNow *core.AlertWebhook) ([]string, error) {
 	cfg := e.cfg()
-	var sent []string
-	var errs []string
+	var sent, errs []string
 	a := Alert{Rule: "test", Title: "Test alert", Message: "This is a test from " + by, Severity: "info", Opened: e.now().Unix(), Count: 1}
-	if cfg != nil && cfg.Webhook != "" {
-		if err := e.send(cfg.Webhook, alertWebhookBody("test", a, e.node)); err != nil {
-			errs = append(errs, "webhook: "+err.Error())
-		} else {
-			sent = append(sent, "the webhook")
+	if target != "email" {
+		hooks := cfg.Hooks()
+		if hookNow != nil {
+			hooks = []core.AlertWebhook{*hookNow}
+		}
+		for _, hook := range hooks {
+			if err := hook.Check(); err != nil {
+				errs = append(errs, "webhook: "+err.Error())
+			} else if err := e.send(hook, alertWebhookBody("test", a, e.node)); err != nil {
+				errs = append(errs, "webhook "+hook.Label()+": "+err.Error())
+			} else {
+				sent = append(sent, "webhook "+hook.Label())
+			}
 		}
 	}
 	m := mailNow
 	if m == nil && cfg != nil {
 		m = cfg.Email
 	}
-	if m != nil {
+	if target != "webhook" && m != nil {
 		c := *m
 		c.To = append([]string(nil), m.To...)
 		if err := c.Check(); err != nil {
@@ -722,7 +738,13 @@ func (e *AlertEngine) Test(by string, mailNow *core.AlertEmail) ([]string, error
 		return sent, errors.New(strings.Join(errs, "; "))
 	}
 	if len(sent) == 0 {
-		return nil, errors.New("there is no webhook address or mail server to try")
+		switch target {
+		case "email":
+			return nil, errors.New("there is no mail server to try")
+		case "webhook":
+			return nil, errors.New("there is no webhook to try")
+		}
+		return nil, errors.New("there is no webhook or mail server to try")
 	}
 	return sent, nil
 }

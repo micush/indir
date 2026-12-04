@@ -324,16 +324,16 @@ func TestAlertTestSendsBoth(t *testing.T) {
 	got := 0
 	g.e.mail = func(c core.AlertEmail, s string, b mailBody) error { got++; return nil }
 	now := &core.AlertEmail{Server: "x", From: "a@b.c", To: []string{"Bob <b@b.c>"}}
-	sent, err := g.e.Test("me", now)
+	sent, err := g.e.Test("me", "", now, nil)
 	if err != nil || got != 1 || len(sent) != 2 || !strings.Contains(sent[1], "b@b.c") {
 		t.Errorf("sent %v err %v mails %d", sent, err, got)
 	}
-	g.cfg.Webhook = ""
+	g.cfg.Webhooks = nil
 	g.e.mail = func(core.AlertEmail, string, mailBody) error { return io.ErrUnexpectedEOF }
-	if _, err := g.e.Test("me", now); err == nil || !strings.Contains(err.Error(), "mail:") {
+	if _, err := g.e.Test("me", "", now, nil); err == nil || !strings.Contains(err.Error(), "mail:") {
 		t.Errorf("a refused mail is reported: %v", err)
 	}
-	if _, err := g.e.Test("me", &core.AlertEmail{}); err == nil {
+	if _, err := g.e.Test("me", "", &core.AlertEmail{}, nil); err == nil {
 		t.Error("nothing to try")
 	}
 }

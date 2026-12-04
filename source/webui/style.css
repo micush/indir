@@ -1428,3 +1428,7 @@ svg.cv text.t2 { letter-spacing: .02em; }
 .adur { min-width: 3.5rem; text-align: right; }
 .achip { font: inherit; font-size: .82rem; padding: .15rem .7rem; border: 1px solid rgba(128,128,128,.4); border-radius: 1rem; background: transparent; color: var(--muted); cursor: pointer; }
 .achip.on { background: var(--bad-bg); color: var(--text, inherit); border-color: transparent; }
+
+/* Configure ▸ Alerts ▸ Webhooks: one box for each webhook */
+.hooks .hookrow { border: 1px solid var(--border); border-radius: 8px; padding: .85rem 1rem; margin-bottom: .85rem; }
+.hooks .hookrow .toolbar { margin-top: .75rem; }

@@ -15,10 +15,67 @@ const AlertHistLen = 100
 
 // AlertsConfig is the "alerts" block of the shared settings.
 type AlertsConfig struct {
-	Webhook     string               `json:"webhook,omitempty"`      // URL that gets a JSON POST for every opened and resolved alert
+	Webhook     string               `json:"webhook,omitempty"`      // the one webhook of before the list: moved into Webhooks when saved
+	Webhooks    []AlertWebhook       `json:"webhooks,omitempty"`     // each gets a JSON POST for every opened and resolved alert
 	Email       *AlertEmail          `json:"email,omitempty"`        // mail sent for every opened and resolved alert (alerts_mail.go)
 	RepeatHours int                  `json:"repeat_hours,omitempty"` // tell again this often while an alert stays open and unacknowledged; 0 = never
 	Rules       map[string]AlertRule `json:"rules,omitempty"`        // by rule id; a rule that is not here, or a field left out, has its default
+}
+
+// AlertWebhook is one place that alerts are posted to.
+type AlertWebhook struct {
+	Name        string `json:"name,omitempty"`         // what the person calls it (the chat room, the ticket system)
+	URL         string `json:"url"`                    // http:// or https://
+	MinSeverity string `json:"min_severity,omitempty"` // info (the default: every alert), warning or critical: this severe or worse
+	Insecure    bool   `json:"insecure,omitempty"`     // do not check the server's certificate
+}
+
+// Hooks are the webhooks to post to: the list, or the single address of before it.
+func (c *AlertsConfig) Hooks() []AlertWebhook {
+	if c == nil {
+		return nil
+	}
+	if len(c.Webhooks) == 0 && c.Webhook != "" {
+		return []AlertWebhook{{Name: "Webhook", URL: c.Webhook}}
+	}
+	return c.Webhooks
+}
+
+// SeverityOK says that an alert of this severity is posted to the webhook.
+func (w AlertWebhook) SeverityOK(sev string) bool { return alertSeverityOK(sev, w.MinSeverity) }
+
+// Check tidies the webhook and says whether it can be posted to.
+func (w *AlertWebhook) Check() error {
+	w.URL, w.Name = strings.TrimSpace(w.URL), strings.TrimSpace(w.Name)
+	if w.MinSeverity == "info" {
+		w.MinSeverity = ""
+	}
+	u, err := url.Parse(w.URL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return errors.New("alerts: a webhook must be an http:// or https:// address")
+	}
+	if len(w.URL) > 2000 {
+		return errors.New("alerts: the webhook address is too long")
+	}
+	if len(w.Name) > 64 || strings.ContainsAny(w.Name, "\r\n") {
+		return errors.New("alerts: a webhook's name is up to 64 characters")
+	}
+	if w.MinSeverity != "" && !ContainsStr(AlertSeverities, w.MinSeverity) {
+		return errors.New("alerts: the webhook severity is info, warning or critical")
+	}
+	return nil
+}
+
+func alertSeverityOK(sev, min string) bool {
+	rank := func(s string) int {
+		for i, x := range AlertSeverities {
+			if x == s {
+				return i
+			}
+		}
+		return 0
+	}
+	return rank(sev) >= rank(min)
 }
 
 // AlertEmail is where alert mail goes and how it is sent: an SMTP server, with or without a login.
@@ -128,15 +185,24 @@ func (c *AlertsConfig) Rule(d alertDef) RuleView {
 // Validate checks the block and tidies it.
 func (c *AlertsConfig) Validate() error {
 	c.Webhook = strings.TrimSpace(c.Webhook)
-	if c.Webhook != "" {
-		u, err := url.Parse(c.Webhook)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return errors.New("alerts: the webhook must be an http:// or https:// address")
-		}
-		if len(c.Webhook) > 2000 {
-			return errors.New("alerts: the webhook address is too long")
-		}
+	if c.Webhook != "" && len(c.Webhooks) == 0 { // the one address of before the list becomes its first entry
+		c.Webhooks = []AlertWebhook{{Name: "Webhook", URL: c.Webhook}}
 	}
+	c.Webhook = ""
+	var hooks []AlertWebhook
+	for _, w := range c.Webhooks {
+		if strings.TrimSpace(w.URL) == "" && strings.TrimSpace(w.Name) == "" {
+			continue
+		}
+		if err := w.Check(); err != nil {
+			return err
+		}
+		hooks = append(hooks, w)
+	}
+	if len(hooks) > 20 {
+		return errors.New("alerts: at most 20 webhooks")
+	}
+	c.Webhooks = hooks
 	if c.Email != nil {
 		if err := c.Email.validate(); err != nil {
 			return err
@@ -189,6 +255,7 @@ func (c *AlertsConfig) clone() *AlertsConfig {
 		return nil
 	}
 	n := *c
+	n.Webhooks = append([]AlertWebhook(nil), c.Webhooks...)
 	if c.Email != nil {
 		e := *c.Email
 		e.To = append([]string(nil), e.To...)
@@ -220,17 +287,7 @@ func (m *AlertEmail) Check() error {
 func (m *AlertEmail) Ready() bool { return m != nil && m.Server != "" && m.From != "" && len(m.To) > 0 }
 
 // SeverityOK says that an alert of this severity is mailed.
-func (m *AlertEmail) SeverityOK(sev string) bool {
-	rank := func(s string) int {
-		for i, x := range AlertSeverities {
-			if x == s {
-				return i
-			}
-		}
-		return 0
-	}
-	return rank(sev) >= rank(m.MinSeverity)
-}
+func (m *AlertEmail) SeverityOK(sev string) bool { return alertSeverityOK(sev, m.MinSeverity) }
 
 func (m *AlertEmail) validate() error {
 	m.Server = strings.TrimSpace(m.Server)
@@ -280,4 +337,15 @@ func (m *AlertEmail) validate() error {
 		m.To[i] = p.Address
 	}
 	return nil
+}
+
+// label is what the webhook is called in messages: its name, or the host it posts to.
+func (w AlertWebhook) Label() string {
+	if w.Name != "" {
+		return w.Name
+	}
+	if u, err := url.Parse(w.URL); err == nil && u.Host != "" {
+		return u.Host
+	}
+	return w.URL
 }
