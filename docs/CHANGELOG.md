@@ -1,5 +1,9 @@
 # Changelog
 
+## [v155] - 2026-12-03 — A new login can be made in the Add and Edit device dialogs
+
+The Login list of the Add device and Edit device dialogs (Devices page) now ends with "＋ new login". Picking it shows the login's name (empty: the device's name), user name, password and token (for SNMP v2c, the community); the login is made with the device in one save, recorded in the configuration history like any change, and the device uses it. Before, the dialog could only pick a login that already existed, and sent you to Configure ▸ Devices to make one. A name that is taken, a name with characters that cannot be used, or a login with neither password nor token is refused with the reason, and nothing is saved. The password and token are never in the history message or the log. The MCP device tools do not take a login: logins are still made in the GUI only.
+
 ## [v154] - 2026-12-03 — A device on several gateways is polled from each of them
 
 A device that more than one gateway lists is now polled by a node of every one of them, each by itself, not once for the whole cluster (8.8.8.8 on phx, ptx, buch and noid is polled from all four). The owner is chosen as before; for each of the device's other gateways the best node of that gateway (by the same rendezvous hashing, never one removed from the gateway or off its subnet) polls it too. A gateway with no node up is skipped, and a device on one gateway is polled once, as before.

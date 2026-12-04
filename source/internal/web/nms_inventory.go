@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -42,6 +43,9 @@ type InvChange struct {
 	// move: the node to pin it to (host name or node ID), "" to unpin; nil leaves it.
 	PollNode *string `json:"poll_node,omitempty"`
 	DryRun   bool    `json:"dry_run,omitempty"`
+	// add and change: a new login (Configure ▸ Devices ▸ Logins) made with the change, which the device (device.credential, or set.credential)
+	// then names.  Only the GUI sends it: the MCP device tools build their own bodies, and logins are made in the GUI.
+	Login *device.Credential `json:"login,omitempty"`
 }
 
 // invSet are the fields a change may set.  A field left out is kept; options are merged (a null value removes that option).
@@ -170,6 +174,34 @@ func invFind(dc *core.DaemonConfig, name string) int {
 
 // ApplyInvChange makes ch on dc and says what it did.  dc is validated afterwards by the caller.
 func ApplyInvChange(dc *core.DaemonConfig, ch InvChange) (string, string, error) {
+	made := ""
+	if ch.Login != nil && (ch.Op == "add" || ch.Op == "change") {
+		l := *ch.Login
+		l.Name = strings.TrimSpace(l.Name)
+		if !invLoginName.MatchString(l.Name) {
+			return "", "", fmt.Errorf("the login name %q can't be used: up to 64 letters, digits, '.', '-' or '_', starting with a letter or digit", l.Name)
+		}
+		for _, c := range dc.Settings.DeviceCredentials {
+			if strings.EqualFold(c.Name, l.Name) {
+				return "", "", fmt.Errorf("there is a login called %s already: pick it from the list, or give the new one another name", c.Name)
+			}
+		}
+		if l.Password == "" && l.Token == "" {
+			return "", "", errors.New("a new login needs a password or a token (for SNMP v2c, the community in Token)")
+		}
+		dc.Settings.DeviceCredentials = append(dc.Settings.DeviceCredentials, l)
+		made = " and a new login " + l.Name
+	}
+	name, msg, err := applyInvChange(dc, ch)
+	if err == nil {
+		msg += made
+	}
+	return name, msg, err
+}
+
+var invLoginName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+
+func applyInvChange(dc *core.DaemonConfig, ch InvChange) (string, string, error) {
 	switch ch.Op {
 	case "add":
 		if ch.Device == nil || ch.Device.Name == "" {

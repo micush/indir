@@ -268,7 +268,7 @@ VIEWS.devices = (() => {
     if (!d) { flash("No device " + name + " in the inventory.", true); return; }
     const nodeNames = [...new Set(Object.values(inv.nodes || {}).filter(Boolean))].sort();
     if (d.poll_node && !nodeNames.includes(d.poll_node)) nodeNames.push(d.poll_node);
-    const ANY = "any node of the site";
+    const ANY = "any node of the site", NEWLOGIN = "＋ new login";
     const inp = (v, ph) => h("input", { type: "text", autocomplete: "off", spellcheck: "false", value: v || "", placeholder: ph || "" });
     const sel = (opts, v, labels) => h("select", {}, opts.map((o) => h("option", { value: o, selected: o === v }, (labels && labels[o]) || o)));
     const gws = inv.gateways || [];
@@ -276,10 +276,16 @@ VIEWS.devices = (() => {
       name: inp(d.name, "core-sw1"), platform: sel(PLATFORMS, d.platform, PLATFORM_LABEL), address: inp(d.address, "10.0.0.2"), port: inp(d.port ? String(d.port) : portDef(d.platform)),
       opts: inp(Object.entries(d.options || {}).map(([a, b]) => a + "=" + b).join(" "), "key=value, if the platform needs one"), tags: inp((d.tags || []).join(" "), "site=dc1 role=core"),
       cert: sel(["skip check", "check"], d.insecure ? "skip check" : "check"), every: inp(d.poll_s ? String(d.poll_s) : ""),
-      pin: sel([ANY, ...nodeNames], d.poll_node || ANY), login: sel(["", ...(inv.logins || [])], d.credential || (adding && (inv.logins || [])[0]) || "", { "": "(none)" }),
+      pin: sel([ANY, ...nodeNames], d.poll_node || ANY), login: sel(["", ...(inv.logins || []), NEWLOGIN], d.credential || (adding && ((inv.logins || [])[0] || NEWLOGIN)) || "", { "": "(none)" }),
+      lname: inp("", "defaults to the device's name"), luser: inp("", "user name"), lpass: h("input", { type: "password", autocomplete: "new-password", value: "" }), ltoken: h("input", { type: "password", autocomplete: "new-password", value: "" }),
       off: h("input", { type: "checkbox", checked: !!d.disabled }),
       gw: h("select", { multiple: true, size: String(Math.min(Math.max(gws.length, 2), 6)) }, gws.map((g, i) => h("option", { value: String(g.id), selected: src ? (src.gateways || []).includes(g.id) : i === 0 }, g.name || "gateway " + g.id))),
     };
+    // a new login is made here too: its fields show while "＋ new login" is picked (and the platform takes a login)
+    const lrows = [];
+    const showLogin = () => { const on = f.login.value === NEWLOGIN && !NO_LOGIN.has(f.platform.value); for (const r of lrows) r.hidden = !on; f.login.parentNode.hidden = NO_LOGIN.has(f.platform.value); };
+    f.login.addEventListener("change", showLogin);
+    f.platform.addEventListener("change", showLogin);
     f.platform.addEventListener("change", () => {
       if (!f.port.value.trim() || adding) f.port.value = portDef(f.platform.value);
       // a cloud service has its own address (Meraki: api.meraki.com): filled in unless you typed another
@@ -308,11 +314,17 @@ VIEWS.devices = (() => {
       const ev = v("every").replace(/\s*s$/i, "");
       if (ev && !(/^\d+$/.test(ev) && Number(ev) >= 30 && Number(ev) <= 3600)) { errorBox(err, "Poll every is 30 to 3600 seconds, or empty for the cluster's interval."); return; }
       const pin = v("pin") === ANY ? "" : v("pin");
+      let login = null, cred = NO_LOGIN.has(v("platform")) ? "" : v("login");
+      if (cred === NEWLOGIN) {
+        login = { name: v("lname") || v("name"), ...(v("luser") ? { username: v("luser") } : {}), ...(f.lpass.value ? { password: f.lpass.value } : {}), ...(f.ltoken.value ? { token: f.ltoken.value } : {}) };
+        if (!login.password && !login.token) { errorBox(err, "A new login needs a password or a token (for SNMP v2c, the community in Token)."); return; }
+        cred = login.name;
+      }
       try {
         if (adding) {
           const device = { name: v("name"), platform: v("platform"), address: v("address"), ...(port ? { port } : {}), ...(Object.keys(opts).length ? { options: opts } : {}), ...(tags.length ? { tags } : {}),
-            ...(v("cert") === "skip check" ? { insecure: true } : {}), ...(src && src.ca_pem ? { ca_pem: src.ca_pem } : {}), ...(src && src.link_rates ? { link_rates: src.link_rates } : {}), ...(src && src.port_checks ? { port_checks: src.port_checks } : {}), ...(src && src.poll_timeout_s ? { poll_timeout_s: src.poll_timeout_s } : {}), ...(ev ? { poll_s: Number(ev) } : {}), ...(pin ? { poll_node: pin } : {}), ...(v("login") && !NO_LOGIN.has(v("platform")) ? { credential: v("login") } : {}), ...(f.off.checked ? { disabled: true } : {}) };
-          await api("POST", "/api/nms/inventory", { op: "add", device, gateways: [...f.gw.selectedOptions].map((o) => Number(o.value)) });
+            ...(v("cert") === "skip check" ? { insecure: true } : {}), ...(src && src.ca_pem ? { ca_pem: src.ca_pem } : {}), ...(src && src.link_rates ? { link_rates: src.link_rates } : {}), ...(src && src.port_checks ? { port_checks: src.port_checks } : {}), ...(src && src.poll_timeout_s ? { poll_timeout_s: src.poll_timeout_s } : {}), ...(ev ? { poll_s: Number(ev) } : {}), ...(pin ? { poll_node: pin } : {}), ...(cred ? { credential: cred } : {}), ...(f.off.checked ? { disabled: true } : {}) };
+          await api("POST", "/api/nms/inventory", { op: "add", device, ...(login ? { login } : {}), gateways: [...f.gw.selectedOptions].map((o) => Number(o.value)) });
           close(); load();
           return;
         }
@@ -330,18 +342,20 @@ VIEWS.devices = (() => {
         if ((v("cert") === "skip check") !== !!d.insecure) set.insecure = v("cert") === "skip check";
         if (Number(ev || 0) !== (d.poll_s || 0)) set.poll_s = Number(ev || 0);
         if (pin !== (d.poll_node || "")) set.poll_node = pin;
-        if (v("login") !== (d.credential || "")) set.credential = v("login");
+        if (cred !== (d.credential || "")) set.credential = cred;
         if (f.off.checked !== !!d.disabled) set.disabled = f.off.checked;
         if (!Object.keys(set).length) { close(); return; }
-        await invChange(name, set);
+        if (login) await api("POST", "/api/nms/inventory", { op: "change", name, set, login }); else await invChange(name, set);
         close(); if (set.new_name && dev === name) dev = set.new_name; load();
       } catch (ex) { errorBox(err, ex.message); }
     } },
     h("div", { class: "grid" }, row("Name", f.name, adding ? (copyOf ? "A new name; everything else is copied from " + copyOf + "." : "") : "Renaming keeps the history under the old name."), row("Platform", f.platform), row("Address", f.address), row("Port (optional)", f.port),
       ...(adding ? [h("label", { class: "f wide" }, "Gateways", f.gw, h("span", { class: "hint" }, "The nodes of these gateways poll it (Ctrl-click for more than one)."))] : []),
       row("Options (optional)", f.opts, "key=value, spaces between; services=a,b"), row("Tags (optional)", f.tags, "Separated by spaces."), row("Certificate", f.cert), row("Poll every", f.every, "Seconds. Empty: the cluster's interval."),
-      row("Poll from", f.pin), row("Login", f.login, "Logins are made in Configure ▸ Devices."), h("label", { class: "f check wide" }, f.off, "Off (not polled)")),
+      row("Poll from", f.pin), row("Login", f.login, "Pick ＋ new login to make one here (or Configure ▸ Devices)."),
+      ...[["Login name", f.lname, "Empty: the device's name."], ["User name", f.luser], ["Password", f.lpass], ["Token", f.ltoken, "Or a token instead; for SNMP v2c, the community."]].map(([l, el, hint]) => { const r = row(l, el, hint); lrows.push(r); return r; }), h("label", { class: "f check wide" }, f.off, "Off (not polled)")),
     err, h("div", { class: "toolbar" }, h("button", { class: "btn primary", type: "submit" }, adding ? "Add device" : "Save"), h("button", { class: "btn", type: "button", onclick: close }, "Cancel")))]);
+    showLogin();
     f.name.focus();
   }
   const editDevice = (name) => deviceDialog(name);
