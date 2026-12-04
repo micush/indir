@@ -1,5 +1,9 @@
 # Changelog
 
+## [v160] - 2026-12-04 — More room on the Email and Webhooks tabs
+
+The Webhooks tab with no webhooks shows a dashed box for the empty state, with space around it and above the Add webhook button, and the webhook boxes have space above them; the Send test button of the Email tab has space above it. Before, the sentence and the buttons sat against the line under the heading.
+
 ## [v159] - 2026-12-04 — Alerts: tabs for Rules, Email and Webhooks, and any number of webhooks
 
 Configure ▸ Alerts is three tabs: **Rules** (with Repeat every), **Email** and **Webhooks**.

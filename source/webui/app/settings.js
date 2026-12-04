@@ -875,7 +875,7 @@ const alertsForm = (acfg) => {
   const hookBox = h("div", { class: "hooks" });
   const hooks = [];
   const hooksChanged = () => hookBox.dispatchEvent(new Event("change", { bubbles: true }));   // the page saves what changed
-  const hookEmpty = h("div", { class: "hint" }, "No webhooks yet. Add one to post alerts to a chat or ticket system.");
+  const hookEmpty = h("div", { class: "hint hooks-empty" }, "No webhooks yet. Add one to post alerts to a chat or ticket system.");
   const hookNow = (r) => ({ ...(r.name.value.trim() ? { name: r.name.value.trim() } : {}), url: r.url.value.trim(), ...(r.min.value ? { min_severity: r.min.value } : {}), ...(r.skip.checked ? { insecure: true } : {}) });
   function addHook(w) {
     const r = { name: txt(w.name, "Ops chat", "Webhook name"), url: txt(w.url, "https://hooks.example.com/…", "Webhook address"),
@@ -896,7 +896,7 @@ const alertsForm = (acfg) => {
   for (const w of (acfg.webhooks && acfg.webhooks.length ? acfg.webhooks : acfg.webhook ? [{ name: "Webhook", url: acfg.webhook }] : [])) addHook(w);
   hookEmpty.hidden = hooks.length > 0;
   const hookOut = h("span", { class: "hint" });
-  const hookBar = h("div", { class: "toolbar" },
+  const hookBar = h("div", { class: "toolbar hooks-bar" },
     h("button", { type: "button", class: "btn primary", onclick: () => addHook({}).url.focus() }, "Add webhook"),
     h("button", { type: "button", class: "btn", onclick: tester(hookOut, () => ({ target: "webhook" })) }, "Send test to the saved ones"), hookOut);
   const rulesBox = h("div", {});
@@ -976,7 +976,7 @@ const alertsForm = (acfg) => {
         h("label", { class: "f" }, "From", mail.from), h("label", { class: "f" }, "Send for", mail.min),
         h("label", { class: "f wide" }, "To", mail.to, h("span", { class: "hint" }, "One or more addresses, separated by commas.")),
         h("label", { class: "f check wide" }, mail.skip, "Do not check the server's certificate (a self-signed one)")),
-      h("div", { class: "toolbar" }, test, testOut))],
+      h("div", { class: "toolbar hooks-bar" }, test, testOut))],
     ["Webhooks", h("div", {}, h("div", { class: "grid" }, h("div", { class: "fsec" }, h("h3", {}, "Webhooks"), h("div", { class: "hint" }, "Every alert is posted to each webhook below that takes its severity, as JSON with text and content fields."))), hookBox, hookEmpty, hookBar)]];
   const panes = TABS.map(([, el]) => h("div", { role: "tabpanel" }, el));
   const buttons = TABS.map(([name], i) => h("button", { type: "button", role: "tab", class: "dtab", onclick: () => showTab(i) }, name));

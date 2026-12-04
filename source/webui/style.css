@@ -1432,3 +1432,7 @@ svg.cv text.t2 { letter-spacing: .02em; }
 /* Configure ▸ Alerts ▸ Webhooks: one box for each webhook */
 .hooks .hookrow { border: 1px solid var(--border); border-radius: 8px; padding: .85rem 1rem; margin-bottom: .85rem; }
 .hooks .hookrow .toolbar { margin-top: .75rem; }
+.hooks { margin-top: 1rem; }
+.hooks:empty { margin-top: 0; }
+.hooks-empty { margin: 1rem 0 0; padding: .9rem 1rem; border: 1px dashed var(--border); border-radius: 8px; text-align: center; }
+.hooks-bar { margin-top: 1.1rem; }
