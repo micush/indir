@@ -376,6 +376,9 @@ body.remote .topbar select { border-color: var(--amber); }
 .help-btn { position: fixed; top: .6rem; right: 1rem; z-index: 260; width: 2.1rem; height: 2.1rem; border-radius: 50%;
   border: 1px solid var(--border); background: var(--surface); color: var(--muted); font: inherit; font-weight: 700; cursor: pointer; }
 .help-btn:hover { border-color: var(--accent); color: var(--text); }
+/* in the top bar, as its last item: the bar's row holds the search, the node picker and this button */
+.topbar .help-btn { position: static; flex: none; margin-left: auto; width: 2.3rem; height: 2.3rem; }
+.topbar .tbnode ~ .help-btn, .topbar .tbfilter ~ .help-btn { margin-left: 0; }
 .help-overlay { position: fixed; inset: 0; z-index: 240; background: rgba(0,0,0,.35); }
 .help-overlay.hidden { display: none; }
 .help-panel { position: fixed; top: 0; right: 0; bottom: 0; z-index: 250; width: min(460px, 100vw); background: var(--surface);
@@ -406,7 +409,6 @@ mark.help-hit.cur { background: #ff9f1a; outline: 2px solid var(--accent); }
 .help-panel-body dl.help-fields dd { margin: .1rem 0 0; color: var(--text); }
 pre.help-cli { margin: 0; padding: .7rem .8rem; background: var(--surface-2); border-radius: 6px; overflow-x: auto; font-size: .82rem; white-space: pre; }
 /* the node picker ends where the page content ends; in a window narrow enough for the fixed help button to reach it, it drops below that button instead */
-@media (max-width: 1830px) { .topbar { padding-top: 3rem; } }
 @media (prefers-reduced-motion: reduce) { .help-panel { transition: none; } }
 
 

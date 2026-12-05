@@ -1,5 +1,10 @@
 # Changelog
 
+## [v185] - 2026-12-05 — One top bar: search, node and Help in a row
+
+- **The "?" Help button is the last item of the top bar**, after the search box and the node picker, instead of floating alone in the corner above them. The row it took by itself is gone, so every page starts one row higher, and the node picker and the Help button end where the page content ends.
+- The rule that dropped the node picker below the button in a narrow window is gone with the button's old place.
+
 ## [v184] - 2026-12-05 — Every page is as wide as the Devices page
 
 - **All pages are 1500 px wide at most, the width the Devices page had.** The others were 1150 px, with a few widened to 1600 or 1900 px (the flow tables, the MCP page, the device editor); they are all the same now, and so are the top bar and the notices above the page. The node picker drops below the Help button in a window too narrow for both, as before, at a width that fits the wider page.

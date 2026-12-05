@@ -797,6 +797,8 @@ function focusTopoFilter(gid) {
 function renderTopbar() {
   const bar = document.getElementById("topbar");
   if (!bar) return;
+  const helpBtn = document.getElementById("help-btn");   // the "?" is the last item of the bar, once it exists
+  if (helpBtn && helpBtn.parentNode !== bar) { bar.append(helpBtn); bar.classList.remove("hidden"); delete bar.dataset.sig; }
   // The nodes are asked for every few seconds; the bar is only redrawn when what it shows changed, and not at all while one of its
   // pickers has the focus (redrawing it shut an open list).
   const view = [state.tab, state.target];
@@ -808,7 +810,8 @@ function renderTopbar() {
   // the global search (search.js) is one element for the life of the page: it is kept, never drawn again, so what is typed
   // into it and its open results survive the bar being redrawn
   const gs = typeof GSearch !== "undefined" ? GSearch.el() : null;
-  for (const c of [...bar.children]) if (c !== gs) c.remove();
+  const hb = document.getElementById("help-btn");   // the "?" ends the bar: search, node picker and help are one row
+  for (const c of [...bar.children]) if (c !== gs && c !== hb) c.remove();
   if (gs && gs.parentNode !== bar) bar.prepend(gs);
   const rows = [];
   const gin = gs && gs.querySelector("input");
@@ -831,8 +834,9 @@ function renderTopbar() {
     sel.value = state.target || "";
     rows.push(h("div", { class: "tbrow tbnode" }, h("label", { for: "node-pick", class: "muted small" }, "Node"), sel));
   }
-  bar.classList.toggle("hidden", rows.length === 0 && !gs);
+  bar.classList.toggle("hidden", rows.length === 0 && !gs && !hb);
   bar.append(...rows);
+  if (hb) bar.append(hb);   // last, after the node picker
 }
 
 function setTarget(addr) {
