@@ -1,5 +1,9 @@
 # Changelog
 
+## [v182] - 2026-12-05 — Layer 2 tables: numbers left-aligned
+
+- The VLAN column of the Layer 2 tables is left-aligned, like the other columns.
+
 ## [v181] - 2026-12-05 — Layer 2 tables: the full width, equal columns
 
 - v180 made the Layer 2 tables too narrow. They are the whole width of the card again, with columns of equal width.
