@@ -1,5 +1,9 @@
 # Changelog
 
+## [v181] - 2026-12-05 — Layer 2 tables: the full width, equal columns
+
+- v180 made the Layer 2 tables too narrow. They are the whole width of the card again, with columns of equal width.
+
 ## [v180] - 2026-12-05 — Layer 2 tables: columns no longer spread across the card
 
 - The MAC address, ARP and VLAN tables on the Layer 2 tab were stretched over the whole width, leaving a wide gap between the MAC address and the VLAN. The columns are now as wide as their contents.
