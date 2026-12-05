@@ -196,7 +196,7 @@ func sensorChanges(old, nu *Snapshot) []Event {
 		} else if badState(o.State) {
 			sev = "ok"
 		}
-		what := map[string]string{"psu": "Power supply", "fan": "Fan", "temperature": "Temperature sensor"}[s.Kind]
+		what := map[string]string{"psu": "Power supply", "fan": "Fan", "temperature": "Temperature sensor", "battery": "Battery", "ups": "UPS"}[s.Kind]
 		if what == "" {
 			what = "Sensor"
 		}

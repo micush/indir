@@ -1,5 +1,12 @@
 # Changelog
 
+## [v171] - 2026-12-05 — UPS: battery, power source and load over SNMP
+
+- **A UPS added as an SNMP device now has a Health tab** with its power source, battery charge and runtime left, battery voltage and temperature, input and output voltage, input frequency and output load. It reads the standard UPS-MIB (RFC 1628, which most makers answer) and, for an APC that does not, APC's PowerNet-MIB.
+- **"On battery" is a state to be told of**: the power source goes critical when the UPS runs from its battery (APC's test and battery modes too), a low battery is a warning and a depleted or faulty one critical, and an APC that wants its battery replaced is a warning. These are events, count on the Dashboard and raise the existing "Power supply, fan or sensor failed" alert like any failed part, with no new rule to set up.
+- A chart of the battery charge and the load is on the Health tab. A UPS has no CPU or memory: they are no longer named as missing.
+- From the MIB files (RFC 1628, PowerNet); not tried on a real UPS. Other makers' own MIBs (Eaton, Vertiv, CyberPower) are not read: they answer UPS-MIB for the battery and the source.
+
 ## [v170] - 2026-12-05 — Optical transceiver power
 
 - **An Optics list and a chart on the Health tab.** A transceiver's light and temperature (SFP, SFP+, QSFP… in dBm and °C) are no longer mixed with the chassis temperatures: they are listed on their own, with a chart of the **weakest receive power** (eight lines), so a failing fibre or optic shows days before the link drops. The Health tab's temperature chart keeps only the chassis.

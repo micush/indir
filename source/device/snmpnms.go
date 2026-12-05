@@ -240,6 +240,12 @@ func (i *ios) Resources(ctx context.Context) (Resources, error) {
 	if len(r.Sensors) == 0 {
 		r.Details.Unavailable["sensors"] = "the agent has neither ENTITY-SENSOR-MIB nor CISCO-ENVMON-MIB"
 	}
+	if ups := i.upsSensors(ctx); len(ups) > 0 { // a UPS: its battery and its power are its health; it has no CPU or memory to name as missing
+		r.Sensors = append(r.Sensors, ups...)
+		delete(r.Details.Unavailable, "cpu")
+		delete(r.Details.Unavailable, "memory")
+		delete(r.Details.Unavailable, "sensors")
+	}
 	i.vendorResources(ctx, &r) // the maker's own MIB for what the standard ones left empty
 	if len(r.Details.Unavailable) == 0 {
 		r.Details.Unavailable = nil

@@ -147,3 +147,61 @@ func TestSensorKindOptic(t *testing.T) {
 		t.Error("a dBm sensor is a transceiver's")
 	}
 }
+
+func TestUPSStandardMIB(t *testing.T) {
+	r := vendorRes(t, "1.3.6.1.4.1.318.1.3.2.3",
+		vInt(oUpsOutSource, 5), vInt(oUpsBattStatus, 3), vInt(oUpsCharge, 62), vInt(oUpsMinutes, 14), vInt(oUpsBattVolt, 272), vInt(oUpsBattTemp, 29),
+		vInt(oUpsInVolt+".1", 0), vInt(oUpsInFreq+".1", 0), vInt(oUpsOutVolt+".1", 120), vInt(oUpsOutLoad+".1", 38))
+	s := sensorsByName(r)
+	if x := s["Power source"]; x.Kind != "ups" || x.State != "critical" || x.Raw["source"] != "on battery" {
+		t.Errorf("on battery must be the state to be told of: %+v", x)
+	}
+	if x := s["Battery charge"]; x.State != "warning" || x.Reading == nil || *x.Reading != 62 || x.Units != "%" {
+		t.Errorf("charge (low battery): %+v", x)
+	}
+	if x := s["Battery runtime left"]; x.Reading == nil || *x.Reading != 14 || x.Units != "min" {
+		t.Errorf("runtime: %+v", x)
+	}
+	if x := s["Battery voltage"]; x.Reading == nil || *x.Reading != 27.2 {
+		t.Errorf("voltage is in 0.1 V: %+v", x)
+	}
+	if x := s["Output load"]; x.Kind != "power" || *x.Reading != 38 || s["Output voltage"].Units != "V" {
+		t.Errorf("output: %+v", r.Sensors)
+	}
+	if r.Details.Unavailable != nil {
+		t.Errorf("a UPS has no CPU or memory to call missing: %v", r.Details.Unavailable)
+	}
+}
+
+func TestUPSAPCOwnMIB(t *testing.T) {
+	r := vendorRes(t, "1.3.6.1.4.1.318.1.3.27",
+		vInt(oApcOutStatus, 2), vInt(oApcBattStatus, 2), vGauge(oApcCapacity, 100), vTicks(oApcRuntime, 180000), vInt(oApcReplace, 2), vGauge(oApcOutLoad, 21), vGauge(oApcInVolt, 122))
+	s := sensorsByName(r)
+	if x := s["Power source"]; x.State != "ok" || x.Raw["source"] != "online" {
+		t.Errorf("online: %+v", x)
+	}
+	if x := s["Battery runtime left"]; x.Reading == nil || *x.Reading != 30 {
+		t.Errorf("runtime is in 1/100 s (180000 = 30 min): %+v", x)
+	}
+	if x := s["Battery replacement"]; x.State != "warning" {
+		t.Errorf("replace indicator: %+v", x)
+	}
+	if s["Battery charge"].State != "ok" || *s["Input voltage"].Reading != 122 {
+		t.Errorf("%+v", r.Sensors)
+	}
+	// on battery, by APC's own status
+	r = vendorRes(t, "1.3.6.1.4.1.318.1.3.27", vInt(oApcOutStatus, 3), vInt(oApcBattStatus, 2), vGauge(oApcCapacity, 80))
+	if x := sensorsByName(r)["Power source"]; x.State != "critical" || x.Raw["source"] != "on battery" {
+		t.Errorf("on battery: %+v", x)
+	}
+}
+
+// A device that is not a UPS gets none of it.
+func TestNoUPSOnARouter(t *testing.T) {
+	r := vendorRes(t, "1.3.6.1.4.1.9.1.1")
+	for _, s := range r.Sensors {
+		if s.Kind == "ups" || s.Kind == "battery" {
+			t.Errorf("a UPS sensor on a router: %+v", s)
+		}
+	}
+}
