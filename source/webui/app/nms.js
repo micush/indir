@@ -662,7 +662,7 @@ VIEWS.devices = (() => {
     if (rep.none) return [card(flows ? "Flows" : "Logs", h("div", { class: "empty" }, rep.none))];
     const what = flows ? "exporter" : "sender", ids = [...(rep.addresses || []), ...(flows ? [] : rep.names || [])];
     return rep.parts.flatMap((p) => {
-      const head = rep.parts.length > 1 ? [h("h3", { class: "dv-head" }, p.collector)] : [];
+      const head = rep.parts.length > 1 || rep.scope === "gateway" ? [h("h3", { class: "dv-head" }, p.collector)] : [];
       const err = p.error ? [h("div", { class: "notice " + (p.data ? "warn" : "bad") }, p.collector + ": " + p.error)] : [];
       if (!p.data) {
         if (p.error) return [...head, ...err];

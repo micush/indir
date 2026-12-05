@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"indir/device"
+	"indir/internal/core"
 )
 
 // A device's flows and logs (Devices ▸ a device ▸ Flows and Logs) come from the FlowDirector and LogDirector clusters of the
@@ -39,7 +40,8 @@ type CollectReply struct {
 	Addresses []string        `json:"addresses"` // what the device was looked for by
 	Names     []string        `json:"names,omitempty"`
 	Parts     []CollectorPart `json:"parts"`
-	None      string          `json:"none,omitempty"` // why there is nothing to ask (no collector of that kind in the inventory)
+	None      string          `json:"none,omitempty"`  // why there is nothing to ask (no collector of that kind in the inventory)
+	Scope     string          `json:"scope,omitempty"` // "gateway": the collectors on the device's own gateway; "other": those were down, the rest were asked too; "all": none is on its gateway, every one was asked
 }
 
 const (
@@ -239,10 +241,48 @@ func (s *Service) openCollector(d device.Device, c device.Credential) (device.Co
 	return rd, func() { drv.Close(context.Background()) }, nil
 }
 
-// collect asks every collector of the kind, at the same time, with ask.
+// onSameGateway picks the collectors that are on a gateway the device is on (a gateway lists its devices, a flowdir or logdir
+// among them).  A device with no collector on its gateways is asked of all of them: better a collector of another site than none.
+func onSameGateway(name string, cols []device.Device, groups []core.GroupConfig) (out []device.Device, same bool) {
+	mine := map[int]bool{}
+	for _, g := range groups {
+		for _, n := range g.Devices {
+			if n == name {
+				mine[g.GroupID] = true
+			}
+		}
+	}
+	for _, c := range cols {
+		if gatewayHas(groups, mine, c.Name) {
+			out = append(out, c)
+		}
+	}
+	if len(out) == 0 {
+		return cols, false
+	}
+	return out, true
+}
+
+// gatewayHas says that one of the gateways in mine lists the device.
+func gatewayHas(groups []core.GroupConfig, mine map[int]bool, name string) bool {
+	for _, g := range groups {
+		if !mine[g.GroupID] {
+			continue
+		}
+		for _, n := range g.Devices {
+			if n == name {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// collect asks the collectors of the kind on the device's own gateway (every one when none is), at the same time, with ask.
 func (s *Service) collect(ctx context.Context, name, kind string, ask func(ctx context.Context, rd device.CollectorReader, d device.Device, addrs []netip.Addr, names []string) CollectorPart) (CollectReply, error) {
 	rep := CollectReply{Device: name, Addresses: []string{}, Parts: []CollectorPart{}}
 	cols, creds := s.collectors(kind)
+	_, _, groups := s.inventory()
 	product := map[string]string{"flow": "FlowDirector (flowdir)", "log": "LogDirector (logdir)"}[kind]
 	if len(cols) == 0 {
 		rep.None = "No " + product + " is in the inventory: add it under Configure ▸ Devices (platform " + kind + "dir), with an MCP key made there as its login's token."
@@ -252,36 +292,87 @@ func (s *Service) collect(ctx context.Context, name, kind string, ask func(ctx c
 	if !ok {
 		return rep, fmt.Errorf("no device %q in the inventory", name)
 	}
-	for _, a := range addrs {
-		rep.Addresses = append(rep.Addresses, a.String())
+	own, same := onSameGateway(name, cols, groups)
+	ownSet := map[string]bool{}
+	if same {
+		for _, d := range own {
+			ownSet[d.Name] = true
+		}
 	}
-	rep.Names = names
-	rep.Parts = make([]CollectorPart, len(cols))
-	var wg sync.WaitGroup
-	for i, d := range cols {
-		wg.Add(1)
-		go func(i int, d device.Device) {
-			defer wg.Done()
-			cctx, cancel := context.WithTimeout(ctx, collectorTimeout)
-			defer cancel()
-			part := CollectorPart{Collector: d.Name, Address: d.Address, Matched: []string{}}
-			rd, done, err := s.openCollector(d, creds[d.Credential])
-			if err != nil {
-				part.Error = err.Error()
-			} else {
-				p := ask(cctx, rd, d, addrs, names)
-				done()
-				p.Collector, p.Address = part.Collector, part.Address
-				if p.Matched == nil {
-					p.Matched = []string{}
-				}
-				part = p
-			}
-			rep.Parts[i] = part
-		}(i, d)
+	// the order of asking: the collectors on the device's gateway, then the others
+	order := cols
+	if same {
+		order = append(append([]device.Device(nil), own...), without(cols, own)...)
 	}
-	wg.Wait()
+	// One at a time, the next only when the one before gave nothing: it is down (no answer, a refused key), or it is not on the
+	// device's gateway and does not know the device.  What was asked is shown, the ones that gave nothing with their error.
+	for _, d := range order {
+		if ctx.Err() != nil {
+			break
+		}
+		part := s.collectOne(ctx, d, creds[d.Credential], addrs, names, ask)
+		rep.Parts = append(rep.Parts, part)
+		if part.Error != "" && part.Data == nil {
+			continue
+		}
+		if ownSet[d.Name] || len(part.Matched) > 0 {
+			break
+		}
+	}
+	switch {
+	case !same:
+		rep.Scope = "all"
+	case len(rep.Parts) > 0 && ownSet[rep.Parts[len(rep.Parts)-1].Collector]:
+		rep.Scope = "gateway"
+	default:
+		rep.Scope = "other"
+	}
 	return rep, nil
+}
+
+// collectOne asks one collector.
+func (s *Service) collectOne(ctx context.Context, d device.Device, c device.Credential, addrs []netip.Addr, names []string,
+	ask func(ctx context.Context, rd device.CollectorReader, d device.Device, addrs []netip.Addr, names []string) CollectorPart) CollectorPart {
+	cctx, cancel := context.WithTimeout(ctx, collectorTimeout)
+	defer cancel()
+	part := CollectorPart{Collector: d.Name, Address: d.Address, Matched: []string{}}
+	rd, done, err := s.openCollector(d, c)
+	if err != nil {
+		part.Error = err.Error()
+		return part
+	}
+	p := ask(cctx, rd, d, addrs, names)
+	done()
+	p.Collector, p.Address = part.Collector, part.Address
+	if p.Matched == nil {
+		p.Matched = []string{}
+	}
+	return p
+}
+
+// allFailed says that no part gave anything: each is an error with no data (a collector that answered in part is up).
+func allFailed(parts []CollectorPart) bool {
+	for _, p := range parts {
+		if p.Error == "" || p.Data != nil {
+			return false
+		}
+	}
+	return true
+}
+
+// without is cols but for the ones in drop.
+func without(cols, drop []device.Device) []device.Device {
+	gone := map[string]bool{}
+	for _, d := range drop {
+		gone[d.Name] = true
+	}
+	var out []device.Device
+	for _, c := range cols {
+		if !gone[c.Name] {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // Flows is what the FlowDirector clusters saw this device export from..to: the traffic over time, and the biggest conversations,

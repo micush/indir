@@ -216,3 +216,98 @@ func TestMatchListNames(t *testing.T) {
 		t.Fatal("steps")
 	}
 }
+
+func TestOnSameGateway(t *testing.T) {
+	cols := []device.Device{{Name: "flowdir-a"}, {Name: "flowdir-b"}}
+	groups := []core.GroupConfig{
+		{GroupID: 1, Devices: []string{"sw-a", "flowdir-a"}},
+		{GroupID: 2, Devices: []string{"sw-b", "flowdir-b"}},
+		{GroupID: 3, Devices: []string{"sw-c"}},
+	}
+	if got, same := onSameGateway("sw-b", cols, groups); !same || len(got) != 1 || got[0].Name != "flowdir-b" {
+		t.Errorf("own gateway: %v %+v", same, got)
+	}
+	if got, same := onSameGateway("sw-c", cols, groups); same || len(got) != 2 {
+		t.Errorf("no collector on its gateway: every one is asked: %v %+v", same, got)
+	}
+	if got, same := onSameGateway("sw-x", cols, groups); same || len(got) != 2 {
+		t.Errorf("a device on no gateway: %v %+v", same, got)
+	}
+}
+
+// The collector on the device's gateway answers; when it is down, the others are asked.
+func TestFlowsCollectorFailover(t *testing.T) {
+	s, err := NewService(nil, nil, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var calls []string
+	var args []map[string]any
+	devs := []device.Device{
+		{Name: "sw1", Platform: "iosxe", Address: "10.0.0.1", Credential: "x"},
+		{Name: "flowA", Platform: "flowdir", Address: "10.5.0.1", Credential: "k"},
+		{Name: "flowB", Platform: "flowdir", Address: "10.5.0.2", Credential: "k"},
+	}
+	groups := []core.GroupConfig{{GroupID: 1, Devices: []string{"sw1", "flowA"}}, {GroupID: 2, Devices: []string{"flowB"}}}
+	s.invFn = func() ([]device.Device, map[string]device.Credential, []core.GroupConfig) {
+		return devs, map[string]device.Credential{"k": {Name: "k", Token: "t"}}, groups
+	}
+	down := map[string]bool{}
+	s.open = func(d device.Device, c device.Credential) (device.Driver, error) {
+		if down[d.Name] {
+			return nil, errors.New("connection refused")
+		}
+		return fakeCollector{kind: "flow", mu: &mu, calls: &calls, args: &args}, nil
+	}
+	listMu.Lock()
+	listCache = map[string]listEntry{}
+	listMu.Unlock()
+	rep, err := s.Flows(context.Background(), "sw1", 1000, 4600)
+	if err != nil || rep.Scope != "gateway" || len(rep.Parts) != 1 || rep.Parts[0].Collector != "flowA" {
+		t.Fatalf("its own gateway's collector only: %v %+v", err, rep)
+	}
+	down["flowA"] = true
+	rep, err = s.Flows(context.Background(), "sw1", 1000, 4600)
+	if err != nil || rep.Scope != "other" || len(rep.Parts) != 2 || rep.Parts[0].Error == "" || rep.Parts[1].Collector != "flowB" || rep.Parts[1].Error != "" && !strings.Contains(rep.Parts[1].Error, "services") {
+		t.Fatalf("the others are asked when it is down: %v %+v", err, rep)
+	}
+}
+
+// With no collector on the device's gateway they are asked one after the other, the next only when the one before gave nothing.
+func TestFlowsCollectorsOneByOne(t *testing.T) {
+	s, err := NewService(nil, nil, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var calls []string
+	var args []map[string]any
+	devs := []device.Device{
+		{Name: "sw1", Platform: "iosxe", Address: "10.0.0.1", Credential: "x"},
+		{Name: "flowA", Platform: "flowdir", Address: "10.5.0.1", Credential: "k"},
+		{Name: "flowB", Platform: "flowdir", Address: "10.5.0.2", Credential: "k"},
+		{Name: "flowC", Platform: "flowdir", Address: "10.5.0.3", Credential: "k"},
+	}
+	s.invFn = func() ([]device.Device, map[string]device.Credential, []core.GroupConfig) {
+		return devs, map[string]device.Credential{"k": {Name: "k", Token: "t"}}, nil
+	}
+	down := map[string]bool{"flowA": true}
+	opened := []string{}
+	s.open = func(d device.Device, c device.Credential) (device.Driver, error) {
+		mu.Lock()
+		opened = append(opened, d.Name)
+		mu.Unlock()
+		if down[d.Name] {
+			return nil, errors.New("connection refused")
+		}
+		return fakeCollector{kind: "flow", mu: &mu, calls: &calls, args: &args}, nil
+	}
+	listMu.Lock()
+	listCache = map[string]listEntry{}
+	listMu.Unlock()
+	rep, err := s.Flows(context.Background(), "sw1", 1000, 4600)
+	if err != nil || len(rep.Parts) != 2 || rep.Parts[0].Collector != "flowA" || rep.Parts[0].Error == "" || rep.Parts[1].Collector != "flowB" || strings.Join(opened, ",") != "flowA,flowB" {
+		t.Fatalf("A is down, B knows the device, C is never asked: %v opened %v %+v", err, opened, rep.Parts)
+	}
+}

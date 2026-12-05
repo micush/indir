@@ -1,5 +1,21 @@
 # Changelog
 
+## [v188] - 2026-12-05 — Flows and Logs: one collector at a time, the next only when needed
+
+- **The Flows and Logs tabs ask one collector at a time**, not all at once: first the ones on the gateway the device is on, then the others in name order. The next is asked only when the one before gave nothing: it is down (no answer, a refused key, a timeout), or it is on another gateway and does not know the device. A collector that answers in part counts as up, and the collector on the device's own gateway is believed even when it has no flows of the device.
+- With no collector on the gateway (or the device on none), they are asked in name order, stopping at the first that knows the device.
+- What was asked is shown: a collector that gave nothing appears with its error above the one that answered, and a collector whose gateway is the device's is named above its data.
+
+## [v187] - 2026-12-05 — Flows and Logs: another collector when the one on the gateway is down
+
+- Replaced by v188: v187 asked the collectors of the other gateways all at once, when none on the device's gateway answered.
+
+## [v186] - 2026-12-05 — A device's Flows and Logs come from the collectors on its own gateway
+
+- **The Flows and Logs tabs asked every FlowDirector and LogDirector in the inventory**, one after the other's equal, and showed what each knew of the device. They now ask the ones on a gateway the device is on (a gateway lists its devices, the collectors among them). When none of them is on the device's gateways, or the device is on no gateway, every one is asked as before.
+- The collector asked is named above its data whenever the choice was made by gateway, so the page says whose answer it is.
+- The Configs tab (ConfigDirector) is unchanged: it still asks every one in the inventory.
+
 ## [v185] - 2026-12-05 — One top bar: search, node and Help in a row
 
 - **The "?" Help button is the last item of the top bar**, after the search box and the node picker, instead of floating alone in the corner above them. The row it took by itself is gone, so every page starts one row higher, and the node picker and the Help button end where the page content ends.
