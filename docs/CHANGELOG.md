@@ -1,5 +1,20 @@
 # Changelog
 
+## [v169] - 2026-12-05 — Junos (REST) Health tab
+
+- **A Junos device read over REST now has a Health tab**: CPU (100 less idle of the master routing engine, else the busiest), memory (the routing engine's buffer use, with its DRAM size), power entry modules, fans and temperatures from the environment information, and the real file systems with their use. Each RPC (`get-route-engine-information`, `get-environment-information`, `get-system-storage`) is read on its own: one a platform does not have is named in the tab, and the others still show.
+- The answers' shape is from Junos' documented JSON (the `[{"data": …}]` wrappers, the `junos:celsius` attribute), checked against a simulated device, not a real one. The troubleshooting bundle (`indir/raw-device-answers.json`, renamed from `aoscx-raw.json`) now holds, for each Junos device, the three RPCs as the device answered them (secrets hidden), so a field named differently on your model can be fixed from one bundle.
+
+## [v168] - 2026-12-05 — SNMP: the makers' own MIBs for CPU, memory and the environment
+
+- **Health of SNMP devices that the standard MIBs leave empty.** The SNMP read asks CISCO-PROCESS, HOST-RESOURCES and ENTITY-SENSOR first. Where one of them leaves CPU, memory or the environment empty, the maker's MIB is read, chosen by the enterprise number of sysObjectID (nothing the standard read already found is read twice):
+  - **Cisco** (IOS-XR, NX-OS and others): memory pools from CISCO-ENHANCED-MEMPOOL (64-bit columns when a module has them), power supplies and fans from CISCO-ENTITY-FRU-CONTROL (on, off, failed; fan up, down, warning).
+  - **Juniper:** the busiest routing engine's CPU and buffer use, and each part's temperature and state (power entry modules, fan trays) from JUNIPER-MIB's operating table.
+  - **Fortinet:** CPU, memory (percent, KB capacity), disk (MB) and the hardware sensors with their alarm state, from FORTINET-FORTIGATE-MIB.
+  - **F5:** CPU, memory, chassis fans, power supplies and temperatures from F5-BIGIP-SYSTEM-MIB.
+- The OIDs and the meaning of each value were taken from the MIB files, and are tested against simulated agents. They have not been tried on real devices. Arista, Palo Alto and ArubaOS-CX are not added: their standard answers (ENTITY-SENSOR, HOST-RESOURCES) are what they report, and their own drivers (API) already read their health.
+- Note: a device added with the `junos` (REST) platform has no Health tab; add it as SNMP to get one.
+
 ## [v167] - 2026-12-05 — Manufacturer popup, shorter
 
 - The Manufacturer popup is titled just "Manufacturer" and shows the MAC address and the maker's name, without repeating the word.

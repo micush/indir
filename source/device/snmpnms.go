@@ -239,6 +239,7 @@ func (i *ios) Resources(ctx context.Context) (Resources, error) {
 	if len(r.Sensors) == 0 {
 		r.Details.Unavailable["sensors"] = "the agent has neither ENTITY-SENSOR-MIB nor CISCO-ENVMON-MIB"
 	}
+	i.vendorResources(ctx, &r) // the maker's own MIB for what the standard ones left empty
 	if len(r.Details.Unavailable) == 0 {
 		r.Details.Unavailable = nil
 	}

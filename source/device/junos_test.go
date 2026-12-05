@@ -83,6 +83,21 @@ func junStub(t *testing.T, st *junState) Device {
 					{"name": jd("ge-0/0/1"), "admin-status": jd("down"), "oper-status": jd("down"), "speed": jd("10Gbps")}}}}})
 			case "/rpc/get-lldp-neighbors-information":
 				send(J{"lldp-neighbors-information": []J{{"lldp-neighbor-information": []J{{"lldp-local-port-id": jd("ge-0/0/0"), "lldp-remote-system-name": jd("sw2"), "lldp-remote-port-id": jd("Gi1/0/1"), "lldp-remote-port-description": jd("to vsrx1")}}}}})
+			case "/rpc/get-route-engine-information":
+				send(J{"route-engine-information": []J{{"route-engine": []J{
+					{"slot": jd("0"), "mastership-state": jd("master"), "memory-dram-size": jd("2048 MB"), "memory-buffer-utilization": jd("43"), "cpu-user": jd("5"), "cpu-idle": jd("91"), "load-average-one": jd("0.35")},
+					{"slot": jd("1"), "mastership-state": jd("backup"), "memory-dram-size": jd("2048 MB"), "memory-buffer-utilization": jd("30"), "cpu-idle": jd("40")}}}}})
+			case "/rpc/get-environment-information":
+				send(J{"environment-information": []J{{"environment-item": []J{
+					{"name": jd("PEM 0"), "class": jd("Power"), "status": jd("OK")},
+					{"name": jd("PEM 1"), "class": jd("Power"), "status": jd("Check")},
+					{"name": jd("Fan Tray 0 Fan 1"), "class": jd("Fans"), "status": jd("OK"), "comment": jd("Spinning at normal speed")},
+					{"name": jd("Routing Engine 0"), "class": jd("Temp"), "status": jd("OK"), "temperature": []J{{"data": "40 degrees C / 104 degrees F", "attributes": J{"junos:celsius": "40"}}}}}}}})
+			case "/rpc/get-system-storage":
+				send(J{"system-storage-information": []J{{"filesystem": []J{
+					{"filesystem-name": jd("/dev/gpt/junos"), "mounted-on": jd("/.mount"), "used-percent": jd("61")},
+					{"filesystem-name": jd("devfs"), "mounted-on": jd("/dev"), "used-percent": jd("100")},
+					{"filesystem-name": jd("/dev/md0"), "mounted-on": jd("/"), "used-percent": jd("8")}}}}})
 			case "/rpc/get-route-information":
 				send(J{"route-information": []J{{"route-table": []J{{"table-name": jd("inet.0"), "snmp-community": jd("SECRETCOMM")}}}}})
 			default:
@@ -233,6 +248,36 @@ func TestJunos(t *testing.T) {
 	}
 	if _, err := Open(junStub(t, &junState{}), Credential{Token: "x"}); err == nil {
 		t.Error("a token alone was accepted")
+	}
+}
+
+func TestJunosResources(t *testing.T) {
+	drv := junOpen(t, &junState{})
+	r, err := drv.(Resourcer).Resources(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.CPU == nil || r.CPU.Now != 9 || r.CPU.OneMin != 0.35 {
+		t.Errorf("cpu (the master's, 100 less idle): %+v", r.CPU)
+	}
+	if len(r.Memory) != 1 || r.Memory[0].UsedPercent != 43 || r.Memory[0].Total != 2048<<20 || r.Memory[0].Name != "Routing Engine 0" {
+		t.Errorf("memory: %+v", r.Memory)
+	}
+	by := map[string]Sensor{}
+	for _, s := range r.Sensors {
+		by[s.Name] = s
+	}
+	if by["PEM 0"].Kind != "psu" || by["PEM 0"].State != "ok" || by["PEM 1"].State != "failed" || by["Fan Tray 0 Fan 1"].Kind != "fan" || by["Fan Tray 0 Fan 1"].State != "ok" {
+		t.Errorf("parts: %+v", r.Sensors)
+	}
+	if x := by["Routing Engine 0"]; x.Kind != "temperature" || x.Reading == nil || *x.Reading != 40 || x.Units != "°C" {
+		t.Errorf("temperature: %+v", x)
+	}
+	if len(r.Storage) != 2 || r.Storage[0].Name != "/.mount" || r.Storage[1].UsedPercent != 8 {
+		t.Errorf("storage (devfs left out): %+v", r.Storage)
+	}
+	if raw, err := drv.(RawGetter).RawGet(context.Background(), "get-route-engine-information"); err != nil || !strings.Contains(raw, "route-engine") {
+		t.Errorf("raw: %v %q", err, raw)
 	}
 }
 

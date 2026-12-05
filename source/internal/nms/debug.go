@@ -42,7 +42,7 @@ func (s *Service) Debug(ctx context.Context) map[string]any {
 	raw := map[string]map[string]string{}
 	devs, creds, _ := s.inventory()
 	for _, d := range devs {
-		if d.Platform != "aoscx" || d.Disabled {
+		if (d.Platform != "aoscx" && d.Platform != "junos") || d.Disabled {
 			continue
 		}
 		cctx, cancel := context.WithTimeout(ctx, 40*time.Second)
@@ -54,7 +54,11 @@ func (s *Service) Debug(ctx context.Context) map[string]any {
 			answers["raw"] = "this driver cannot show raw answers"
 			drv.Close(context.Background())
 		} else {
-			for _, p := range []string{"/system/vrfs?depth=1", "/system/vrfs/default/routes?depth=1", "/system/vrfs/default/bfd_sessions?depth=2", "/system/vrfs/default/bgp_routers?depth=4"} {
+			paths := []string{"/system/vrfs?depth=1", "/system/vrfs/default/routes?depth=1", "/system/vrfs/default/bfd_sessions?depth=2", "/system/vrfs/default/bgp_routers?depth=4"}
+			if d.Platform == "junos" { // the RPCs of its Health tab
+				paths = []string{"get-route-engine-information", "get-environment-information", "get-system-storage"}
+			}
+			for _, p := range paths {
 				if v, err := rg.RawGet(cctx, p); err != nil {
 					answers[p] = "error: " + err.Error()
 				} else {
@@ -67,7 +71,7 @@ func (s *Service) Debug(ctx context.Context) map[string]any {
 		raw[d.Name] = answers
 	}
 	if len(raw) > 0 {
-		out["aoscx-raw"] = raw
+		out["raw-device-answers"] = raw
 	}
 	return out
 }
