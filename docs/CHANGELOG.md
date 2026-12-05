@@ -1,5 +1,9 @@
 # Changelog
 
+## [v176] - 2026-12-05 — Fix: the Devices page failed with "middle is not defined"
+
+- v175's middle-click helper was defined outside the Devices page's own scope, so the page showed "middle is not defined" instead of the list. It is defined where the list is drawn now. Nothing else changed.
+
 ## [v175] - 2026-12-05 — Middle click opens a device in a new tab
 
 - **A middle click on a device in the Devices list (the table or the cards) opens that device in a new browser tab.** The tab's address is `#devices/<name>`, so the page can also be bookmarked or sent to a colleague; it opens on the Devices page with that device's page showing.

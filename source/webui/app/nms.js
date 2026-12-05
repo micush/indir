@@ -69,11 +69,6 @@ const NMS = (() => {
   }
   // open: Devices on one device (VIEWS.devices is made further down this file, so it is looked up when called)
   const open = (name) => VIEWS.devices.open(name);
-  // a middle click opens the device in a new browser tab (the page reads "#devices/<name>" when it starts)
-  const middle = (name) => ({
-    onmousedown: (e) => { if (e.button === 1) e.preventDefault(); },   // no auto-scroll cursor
-    onauxclick: (e) => { if (e.button !== 1) return; e.preventDefault(); window.open(location.pathname + location.search + "#devices/" + encodeURIComponent(name), "_blank", "noopener"); },
-  });
   // the device's memory in use, as the daemon reckons it (device.MemoryPercent): the fullest memory the device reports as its
   // own, else its Processor pool, else the fullest pool that is not full by design (IOS-XE's lsmpi_io, the reserve pools)
   function memPct(ms) {
@@ -129,6 +124,12 @@ VIEWS.devices = (() => {
   // right-click on a device of the list: Edit, Recheck and the network tools
   // the network tools, then Add, Edit, Delete, Recheck (a read-only session has no Add, Edit or Delete)
   const devMenu = (r) => rowMenu([...(r.address ? [...netToolMenu(r.address), "-"] : []), ...(canEdit() ? [["Add", () => deviceDialog(null)], ["Duplicate", () => deviceDialog(null, r.name)], ["Edit", () => editDevice(r.name)], ["Delete", () => deleteDevice(r.name), "danger"]] : []), ["Recheck", () => NMS.recheck(r.name)]]);
+  // a middle click opens the device in a new browser tab (the page reads "#devices/<name>" when it starts)
+  const middle = (name) => ({
+    onmousedown: (e) => { if (e.button === 1) e.preventDefault(); },   // no auto-scroll cursor
+    onauxclick: (e) => { if (e.button !== 1) return; e.preventDefault(); window.open(location.pathname + location.search + "#devices/" + encodeURIComponent(name), "_blank", "noopener"); },
+  });
+
   function drawList() {
     const rows = list.devices || [];
     const counts = { ok: 0, warn: 0, bad: 0, none: 0, orphan: 0, off: 0 };
