@@ -1,5 +1,9 @@
 # Changelog
 
+## [v183] - 2026-12-05 — Fix: a notice on the Health tab pushed a chart out of sight
+
+- When a node did not answer, the notice "Not every node answered ..." sat in the grid of charts as if it were one, and pushed the last chart (Uptime) onto a row below. The notice now has a row of its own above the charts.
+
 ## [v182] - 2026-12-05 — Layer 2 tables: numbers left-aligned
 
 - The VLAN column of the Layer 2 tables is left-aligned, like the other columns.

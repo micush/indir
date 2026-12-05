@@ -1443,3 +1443,6 @@ svg.cv text.t2 { letter-spacing: .02em; }
 /* The layer-2 tables: the whole width of the card, the columns of equal width */
 table.l2t { width: 100%; table-layout: fixed; }
 table.l2t th.num, table.l2t td.num { text-align: left; }
+
+/* a notice among the charts takes a row of its own, not a place in the grid */
+.hostcharts > .msg, .ifstrip > .msg { grid-column: 1 / -1; }
