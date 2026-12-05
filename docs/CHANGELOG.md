@@ -1,5 +1,10 @@
 # Changelog
 
+## [v189] - 2026-12-05 — A device's page no longer waits on a slow node
+
+- **A device's page showed "Loading…" for as long as the slowest node of the cluster took** (up to 20 seconds) to answer the question "what is your newest snapshot of this device", although the node that polls it had answered at once. The page now takes the answers as they come: once one node has given a snapshot, the others have two seconds to add theirs, and a node still silent then is listed as not having answered in time (the notice above the page names it). The snapshot of the node that polls the device is still preferred when it arrives in time.
+- Seen on a core switch polled from another site, when one of that site's nodes was slow (restarting for an update, or busy). The other questions the page asks (history, events) still wait for every node, as they need what each kept.
+
 ## [v188] - 2026-12-05 — Flows and Logs: one collector at a time, the next only when needed
 
 - **The Flows and Logs tabs ask one collector at a time**, not all at once: first the ones on the gateway the device is on, then the others in name order. The next is asked only when the one before gave nothing: it is down (no answer, a refused key, a timeout), or it is on another gateway and does not know the device. A collector that answers in part counts as up, and the collector on the device's own gateway is believed even when it has no flows of the device.

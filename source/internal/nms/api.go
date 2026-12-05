@@ -85,7 +85,16 @@ func (s *Service) devicesFrom(reps []queryReply, errs []NodeError) DevicesReply 
 
 // Device is the newest snapshot of one device, whichever node kept it.
 func (s *Service) Device(ctx context.Context, name string) (*Snapshot, string, []NodeError) {
-	reps, errs := s.fan(ctx, queryMsg{Op: "snap", Device: name}, queryTimeout)
+	// the node that polls the device has its newest snapshot, and so has the one that keeps a copy; once one answered with one, the
+	// others have a couple of seconds to add theirs, and the page does not wait twenty seconds on a node that is slow
+	reps, errs := s.fanSome(ctx, queryMsg{Op: "snap", Device: name}, queryTimeout, 2*time.Second, func(r []queryReply) bool {
+		for _, x := range r {
+			if x.Snap != nil && x.Snap.Device == name && x.Snap.At > 0 {
+				return true
+			}
+		}
+		return false
+	})
 	var best *Snapshot
 	bestSite, here := false, s.siteFn()
 	for _, r := range reps {

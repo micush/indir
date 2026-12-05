@@ -221,6 +221,72 @@ func (s *Service) fan(ctx context.Context, m queryMsg, to time.Duration) ([]quer
 	return reps, errs
 }
 
+// fanSome is fan for a question one node's answer can settle: it asks every node at the same time, but once an answer that is
+// enough (enough says so of what came so far) is in, the rest are given only grace to come after it, and the nodes that are
+// still silent then are named in the errors.  A page must not wait twenty seconds for one slow node when the node it needs has
+// already answered.
+func (s *Service) fanSome(ctx context.Context, m queryMsg, to, grace time.Duration, enough func([]queryReply) bool) ([]queryReply, []NodeError) {
+	if s.fanFn != nil {
+		return s.fanFn(ctx, m, to)
+	}
+	peers := s.otherPeers()
+	type res struct {
+		r    queryReply
+		addr string
+		err  error
+	}
+	ch := make(chan res, len(peers))
+	for _, p := range peers {
+		go func(p cluster.ClusterPeer) {
+			if s.cl.PeerDown(p.Addr) {
+				ch <- res{addr: p.Addr, err: errors.New("not reachable")}
+				return
+			}
+			pto := to
+			if s.peerBad(p.Addr) && pto > badPeerWait {
+				pto = badPeerWait
+			}
+			cctx, cancel := context.WithTimeout(ctx, pto)
+			defer cancel()
+			var r queryReply
+			err := s.cl.CallRetry(cctx, p, "POST", "/cluster/nms/query", m, &r, pto)
+			s.markPeer(p.Addr, err == nil)
+			r.node = p.Addr
+			ch <- res{r: r, addr: p.Addr, err: err}
+		}(p)
+	}
+	reps := []queryReply{s.answer(m)}
+	var errs []NodeError
+	pending := map[string]bool{}
+	for _, p := range peers {
+		pending[p.Addr] = true
+	}
+	var timer <-chan time.Time
+	for len(pending) > 0 {
+		select {
+		case x := <-ch:
+			delete(pending, x.addr)
+			if x.err != nil {
+				errs = append(errs, NodeError{Node: x.addr, Error: x.err.Error()})
+			} else {
+				reps = append(reps, x.r)
+			}
+		case <-timer:
+			for a := range pending {
+				errs = append(errs, NodeError{Node: a, Error: "did not answer in time"})
+			}
+			pending = nil
+		case <-ctx.Done():
+			pending = nil
+		}
+		if timer == nil && len(pending) > 0 && enough(reps) {
+			timer = time.After(grace)
+		}
+	}
+	sort.Slice(errs, func(i, j int) bool { return errs[i].Node < errs[j].Node })
+	return reps, errs
+}
+
 // fetchFromPeers is the newest snapshot of a device the other nodes kept (nil when none has one).
 func (s *Service) fetchFromPeers(ctx context.Context, dev string) *Snapshot {
 	peers := s.otherPeers()
