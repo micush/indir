@@ -360,3 +360,13 @@ func (w *WebServer) handleNMSServices(rw http.ResponseWriter, r *http.Request, s
 	}
 	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"services": l}})
 }
+
+// handleOUI answers GET /api/oui?mac=aa:bb:cc:dd:ee:ff: who made the interface (the list is built into the program).
+func (w *WebServer) handleOUI(rw http.ResponseWriter, r *http.Request, s *Session) {
+	info, ok := nms.LookupOUI(r.URL.Query().Get("mac"))
+	if !ok {
+		core.JsonError(rw, http.StatusBadRequest, "mac is a MAC address, such as aa:bb:cc:dd:ee:ff, aabb.ccdd.eeff or aa-bb-cc-dd-ee-ff")
+		return
+	}
+	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": info})
+}

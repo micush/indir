@@ -417,6 +417,7 @@ func (w *WebServer) Handler() http.Handler {
 	mux.HandleFunc("GET /api/nms/series", w.authed(w.handleNMSSeries))
 	mux.HandleFunc("GET /api/nms/events", w.authed(w.handleNMSEvents))
 	mux.HandleFunc("GET /api/nms/billing", w.authed(w.handleNMSBilling))
+	mux.HandleFunc("GET /api/oui", w.authed(w.handleOUI))
 	mux.HandleFunc("GET /api/search", w.authed(w.handleSearch))
 	mux.HandleFunc("GET /api/nms/flows", w.authed(w.handleNMSFlows))
 	mux.HandleFunc("GET /api/nms/logs", w.authed(w.handleNMSLogs))

@@ -1,5 +1,11 @@
 # Changelog
 
+## [v166] - 2026-12-05 — Manufacturer of a MAC address
+
+- **Right-click a MAC address ▸ Manufacturer** (Layer 2 tab: the MAC table, and the ARP and IPv6 neighbors, which keep Ping, Traceroute, Scan, Lookup and Whois for the IP address). It names the maker from the first three bytes. Addresses that are locally administered (the made-up ones phones and laptops use) are said to have no maker, and group addresses are called that.
+- The list is the IEEE's registry of 24-bit assignments as of early 2024, built into the program (350 KB compressed), so nothing is fetched. Assignments since, and the 28- and 36-bit blocks several makers share, are not in it and show as not found.
+- `GET /api/oui?mac=` answers the same.
+
 ## [v165] - 2026-12-05 — Interface tags; bills by tag
 
 - **Tags on interfaces.** Right-click an interface on a device's Interfaces tab ▸ **Tags…**; the tags show in a new Tags column (and the CSV). Kept with the device in the cluster's inventory (`if_tags`, also settable through the inventory change API).
