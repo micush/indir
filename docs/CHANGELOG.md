@@ -1,5 +1,10 @@
 # Changelog
 
+## [v173] - 2026-12-05 — Layer 2 tab for Cisco IOS-XE
+
+- **The Layer 2 tab was missing on an IOS-XE switch** (a C9200L, say) because that driver, read over RESTCONF, did not read the MAC and ARP tables, and the tab hides itself on a platform that cannot. It now reads the VLANs, the MAC address table (Cisco-IOS-XE-matm-oper) and the ARP table (Cisco-IOS-XE-arp-oper) every 5 minutes. IPv6 neighbors are not read over RESTCONF.
+- The entries are found by their leaf names (mac, port, address, hardware) wherever the model nests them, and a table the switch will not give is named on the tab. Not tried on a real switch; the tab appears after the next medium poll.
+
 ## [v172] - 2026-12-05 — Layer 2 tab for ArubaOS-CX
 
 - **The Layer 2 tab was empty on an ArubaOS-CX switch** ("Not read yet" for good, "no VLANs") because only the SNMP driver read the MAC, ARP and VLAN tables, and an AOS-CX switch is read over REST. It now reads them over REST every 5 minutes: the VLANs with their ports, each VLAN's MAC table (`/system/vlans/<id>/macs`) and each VRF's neighbor table (IPv4 ARP and IPv6 ND, `/system/vrfs/<vrf>/neighbors`). A table the switch will not give is named on the tab and the others still show.
