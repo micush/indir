@@ -648,6 +648,7 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
     return [["Device page", () => NMS.open(name)],
       ...(NO_WEB.includes(d.platform) || !d.address ? [] : [["Open", () => { window.open(devURL(d), "_blank", "noopener,noreferrer"); }]]),
       ["Network tools", null, "", [...netToolItems(d.address), ["Recheck", () => NMS.recheck(name)]]],
+      ["Backup", () => NMS.backupNow(name)],
       "-", ["Edit", () => deviceForm(g, name)], ["Duplicate", () => deviceForm(g, null, name)], ["Copy", () => { devClip = [name]; }], ["Paste", () => pasteDevice(g), "", null, pasteWhy(g)],
       // a device is paused for the whole cluster (no node polls it): pausing it on one node only would leave it unpolled when that node is its poller
       d.disabled ? ["Resume", () => quick(() => { delete d.disabled; })] : ["Pause", () => quick(() => { d.disabled = true; })],

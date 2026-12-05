@@ -341,6 +341,30 @@ func (w *WebServer) handleNMSRecheck(rw http.ResponseWriter, r *http.Request, s 
 	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"queued": name}})
 }
 
+// handleNMSBackup backs a device up now, in the ConfigDirector that holds it (name=).
+func (w *WebServer) handleNMSBackup(rw http.ResponseWriter, r *http.Request, s *Session) {
+	if w.ro(s) {
+		core.JsonError(rw, http.StatusForbidden, "a read-only account cannot start a backup")
+		return
+	}
+	if !w.nmsGate(rw) {
+		return
+	}
+	name := r.URL.Query().Get("name")
+	if name == "" {
+		core.JsonError(rw, http.StatusBadRequest, "name= is the device")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
+	defer cancel()
+	msg, err := nms.Svc.BackupNow(ctx, name)
+	if err != nil {
+		core.JsonError(rw, http.StatusBadGateway, err.Error())
+		return
+	}
+	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"message": msg}})
+}
+
 // handleNMSServices lists every service of a Linux or Windows device, for choosing the ones to watch (the option services).
 func (w *WebServer) handleNMSServices(rw http.ResponseWriter, r *http.Request, s *Session) {
 	if !w.nmsGate(rw) {

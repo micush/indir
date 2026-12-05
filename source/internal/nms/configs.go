@@ -2,6 +2,7 @@ package nms
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -193,4 +194,70 @@ func (s *Service) ConfigText(ctx context.Context, collector, backup, version str
 	cctx, cancel := context.WithTimeout(ctx, collectorTimeout)
 	defer cancel()
 	return rd.Read(cctx, "backup_get", map[string]any{"device": backup, "version": version, "offset": offset})
+}
+
+// BackupNow has the ConfigDirector that holds the device back it up now: the ones on its gateway first, the next only when one cannot be
+// reached.  It returns a line for the page: what was done, or why not.
+func (s *Service) BackupNow(ctx context.Context, name string) (string, error) {
+	cols, creds := s.cfgCollectors()
+	if len(cols) == 0 {
+		return "", errors.New(noCfgdir)
+	}
+	if _, _, ok := s.deviceIdentity(ctx, name); !ok {
+		return "", fmt.Errorf("no device %q in the inventory", name)
+	}
+	_, _, groups := s.inventory()
+	order, _, _ := askOrder(name, cols, groups)
+	var lastErr error
+	for _, c := range order {
+		if ctx.Err() != nil {
+			break
+		}
+		rd, done, err := s.openCollector(c, creds[c.Credential])
+		if err != nil {
+			lastErr = fmt.Errorf("%s: %w", c.Name, err)
+			continue
+		}
+		run, ok := rd.(device.BackupRunner)
+		if !ok {
+			done()
+			continue
+		}
+		v, err := run.RunBackup(ctx, []string{backupName(name)})
+		done()
+		if err != nil {
+			lastErr = fmt.Errorf("%s: %w", c.Name, err)
+			continue
+		}
+		return backupLine(c.Name, name, v), nil
+	}
+	if lastErr == nil {
+		lastErr = errors.New("no ConfigDirector could be asked")
+	}
+	return "", lastErr
+}
+
+// backupLine words backup_run's answer (a list of {device, ok, changed, err}).
+func backupLine(col, name string, v any) string {
+	var l []any
+	switch x := v.(type) {
+	case []any:
+		l = x
+	case map[string]any:
+		l, _ = x["results"].([]any)
+	}
+	for _, e := range l {
+		r, _ := e.(map[string]any)
+		if ok, _ := r["ok"].(bool); !ok {
+			if msg := str(r, "err"); msg != "" {
+				return "Backup of " + name + " failed in " + col + ": " + msg
+			}
+			continue
+		}
+		if ch, _ := r["changed"].(bool); ch {
+			return "Backed up " + name + ": a new version is stored in " + col + "."
+		}
+		return "Backed up " + name + ": no change since the last version."
+	}
+	return col + " has no device " + name + " to back up (tag it backup)."
 }

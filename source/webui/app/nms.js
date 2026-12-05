@@ -90,7 +90,13 @@ const NMS = (() => {
     try { await api("POST", "/api/nms/recheck?name=" + encodeURIComponent(name), {}); flash("Rechecking " + name + "…"); }
     catch (e) { flash(e.message || String(e), true); }
   };
-  return { recheck, bits, pct, num, perSec, ago, dur, when, statusOf, statusPill, statePill, stateClass, grid, rangeBar, eventsTable, open, memPct, localBox, useLocal };
+  // Backup: the ConfigDirector that holds the device pulls its configuration now
+  const backupNow = async (name) => {
+    flash("Backing up " + name + "…");
+    try { flash((await api("POST", "/api/nms/backup?name=" + encodeURIComponent(name), {})).data.message); }
+    catch (e) { flash(e.message || String(e), true); }
+  };
+  return { recheck, backupNow, bits, pct, num, perSec, ago, dur, when, statusOf, statusPill, statePill, stateClass, grid, rangeBar, eventsTable, open, memPct, localBox, useLocal };
 })();
 
 // ── Devices, Monitor  (API: GET /api/nms/devices, /api/nms/device, /api/nms/series, /api/nms/events) ─────
@@ -123,7 +129,7 @@ VIEWS.devices = (() => {
   try { kept.view = localStorage.getItem("indir.devices.view") || "cards"; } catch (_) { kept.view = "cards"; }
   // right-click on a device of the list: Edit, Recheck and the network tools
   // the network tools, then Add, Edit, Delete, Recheck (a read-only session has no Add, Edit or Delete)
-  const devMenu = (r) => rowMenu([...(r.address ? [...netToolMenu(r.address), "-"] : []), ...(canEdit() ? [["Add", () => deviceDialog(null)], ["Duplicate", () => deviceDialog(null, r.name)], ["Edit", () => editDevice(r.name)], ["Delete", () => deleteDevice(r.name), "danger"]] : []), ["Recheck", () => NMS.recheck(r.name)]]);
+  const devMenu = (r) => rowMenu([...(r.address ? [...netToolMenu(r.address), "-"] : []), ...(canEdit() ? [["Add", () => deviceDialog(null)], ["Duplicate", () => deviceDialog(null, r.name)], ["Edit", () => editDevice(r.name)], ["Delete", () => deleteDevice(r.name), "danger"]] : []), ...(canEdit() ? [["Backup", () => NMS.backupNow(r.name)]] : []), ["Recheck", () => NMS.recheck(r.name)]]);
   // a middle click opens the device in a new browser tab (the page reads "#devices/<name>" when it starts)
   const middle = (name) => ({
     onmousedown: (e) => { if (e.button === 1) e.preventDefault(); },   // no auto-scroll cursor
@@ -260,6 +266,7 @@ VIEWS.devices = (() => {
   };
 
   // ── changing a device from the pages of the monitor: the inventory route (validated and saved like Configure ▸ Devices) ──
+  const BACKUP_PLATFORMS = ["iosxe", "ios", "nxos", "eos", "aoscx", "junos", "fortios", "panos", "bigip"];
   const canEdit = () => !(state.session && state.session.read_only);
   const invChange = (name, set) => api("POST", "/api/nms/inventory", { op: "change", name, set });
   // Add and Edit: the fields of Configure ▸ Devices that matter (not a new login: that is Configure ▸ Devices).  name null: a new device
@@ -280,18 +287,23 @@ VIEWS.devices = (() => {
     const gws = inv.gateways || [];
     const f = {
       name: inp(d.name, "core-sw1"), platform: sel(PLATFORMS, d.platform, PLATFORM_LABEL), address: inp(d.address, "10.0.0.2"), port: inp(d.port ? String(d.port) : portDef(d.platform)),
-      opts: inp(Object.entries(d.options || {}).map(([a, b]) => a + "=" + b).join(" "), "key=value, if the platform needs one"), tags: tagPicker(d.tags || [], () => {}, () => [...new Set(["backup", ...(inv.devices || []).flatMap((x) => x.tags || [])])], "Tags"),
+      opts: inp(Object.entries(d.options || {}).filter(([a]) => !a.startsWith("backup_")).map(([a, b]) => a + "=" + b).join(" "), "key=value, if the platform needs one"), tags: tagPicker(d.tags || [], () => {}, () => [...new Set(["backup", ...(inv.devices || []).flatMap((x) => x.tags || [])])], "Tags"),
       cert: sel(["skip check", "check"], d.insecure ? "skip check" : "check"), every: inp(d.poll_s ? String(d.poll_s) : ""),
       pin: sel([ANY, ...nodeNames], d.poll_node || ANY), login: sel(["", ...(inv.logins || []), NEWLOGIN], d.credential || (adding && ((inv.logins || [])[0] || NEWLOGIN)) || "", { "": "(none)" }),
       lname: inp("", "defaults to the device's name"), luser: inp("", "user name"), lpass: h("input", { type: "password", autocomplete: "new-password", value: "" }), ltoken: h("input", { type: "password", autocomplete: "new-password", value: "" }),
       off: h("input", { type: "checkbox", checked: !!d.disabled }),
+      bkp: sel(["", ...BACKUP_PLATFORMS], (d.options || {}).backup_platform || "", { "": "(not backed up this way)", ios: "Cisco IOS (SSH)", iosxe: "Cisco IOS XE (SSH)", nxos: "Cisco NX-OS", eos: "Arista EOS", aoscx: "Aruba CX", junos: "Juniper Junos", fortios: "FortiOS", panos: "PAN-OS", bigip: "F5 BIG-IP" }), bkl: sel(["", ...(inv.logins || [])], (d.options || {}).backup_login || "", { "": "(none)" }),
       gw: h("select", { multiple: true, size: String(Math.min(Math.max(gws.length, 2), 6)) }, gws.map((g, i) => h("option", { value: String(g.id), selected: src ? (src.gateways || []).includes(g.id) : i === 0 }, g.name || "gateway " + g.id))),
     };
     // a new login is made here too: its fields show while "＋ new login" is picked (and the platform takes a login)
     const lrows = [];
     const showLogin = () => { const on = f.login.value === NEWLOGIN && !NO_LOGIN.has(f.platform.value); for (const r of lrows) r.hidden = !on; f.login.parentNode.hidden = NO_LOGIN.has(f.platform.value); };
+    // an SNMP device (platform ios) cannot be backed up over SNMP: it may say how else (another platform and login for the same address)
+    const bkRows = [];
+    const showBk = () => { for (const r of bkRows) r.hidden = f.platform.value !== "ios"; };
     f.login.addEventListener("change", showLogin);
     f.platform.addEventListener("change", showLogin);
+    f.platform.addEventListener("change", showBk);
     f.platform.addEventListener("change", () => {
       if (!f.port.value.trim() || adding) f.port.value = portDef(f.platform.value);
       // a cloud service has its own address (Meraki: api.meraki.com): filled in unless you typed another
@@ -316,6 +328,7 @@ VIEWS.devices = (() => {
         if (!m) { errorBox(err, "Options are key=value pairs, separated by spaces, e.g. snmp_version=3 or services=sshd,nginx."); return; }
         opts[m[1]] = m[2];
       }
+      if (v("platform") === "ios" && v("bkp")) { opts.backup_platform = v("bkp"); if (v("bkl")) opts.backup_login = v("bkl"); }
       const tags = v("tags").split(/[\s,]+/).filter(Boolean);
       const ev = v("every").replace(/\s*s$/i, "");
       if (ev && !(/^\d+$/.test(ev) && Number(ev) >= 30 && Number(ev) <= 3600)) { errorBox(err, "Poll every is 30 to 3600 seconds, or empty for the cluster's interval."); return; }
@@ -359,9 +372,10 @@ VIEWS.devices = (() => {
       ...(adding ? [h("label", { class: "f wide" }, "Gateways", f.gw, h("span", { class: "hint" }, "The nodes of these gateways poll it (Ctrl-click for more than one)."))] : []),
       row("Options (optional)", f.opts, "key=value, spaces between; services=a,b"), h("div", { class: "f" }, h("span", {}, "Tags (optional)"), f.tags, h("span", { class: "hint" }, "Space or Enter adds a tag.")), row("Certificate", f.cert), row("Poll every", f.every, "Seconds. Empty: the cluster's interval."),
       row("Poll from", f.pin), row("Login", f.login, "Pick ＋ new login to make one here (or Configure ▸ Devices)."),
+      ...[["Back up over", f.bkp, "SNMP cannot read a configuration. With the tag backup, ConfigDirector logs in with this platform instead."], ["Backup login", f.bkl, "A login made in Configure ▸ Devices: user name and password for SSH or the API."]].map(([l, el, hint]) => { const r = row(l, el, hint); bkRows.push(r); return r; }),
       ...[["Login name", f.lname, "Empty: the device's name."], ["User name", f.luser], ["Password", f.lpass], ["Token", f.ltoken, "Or a token instead; for SNMP v2c, the community."]].map(([l, el, hint]) => { const r = row(l, el, hint); lrows.push(r); return r; }), h("label", { class: "f check wide" }, f.off, "Off (not polled)")),
     err, h("div", { class: "toolbar" }, h("button", { class: "btn primary", type: "submit" }, adding ? "Add device" : "Save"), h("button", { class: "btn", type: "button", onclick: close }, "Cancel")))]);
-    showLogin();
+    showLogin(); showBk();
     f.name.focus();
   }
   const editDevice = (name) => deviceDialog(name);

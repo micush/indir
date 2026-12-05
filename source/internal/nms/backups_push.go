@@ -37,14 +37,33 @@ type bkPush struct {
 	busy    bool
 }
 
+// backupPlatforms are the platforms ConfigDirector backs up over a CLI or an API: the ones an SNMP device may name in its option backup_platform.
+var backupPlatforms = map[string]bool{"iosxe": true, "ios": true, "nxos": true, "eos": true, "aoscx": true, "junos": true, "fortios": true, "panos": true, "bigip": true}
+
+// backupAs says how a device is backed up: its own platform and login, or, for an SNMP device (platform ios here, whose login is a
+// community), the platform and login that its options backup_platform and backup_login name.  ok is false when it cannot be.
+func backupAs(d device.Device) (platform, cred string, ok bool) {
+	if !strings.EqualFold(d.Platform, "ios") {
+		return d.Platform, d.Credential, true
+	}
+	p := strings.ToLower(strings.TrimSpace(d.Options["backup_platform"]))
+	return p, strings.TrimSpace(d.Options["backup_login"]), backupPlatforms[p]
+}
+
 // backupPayload is what is sent: the devices that have the tag, and the logins they use.
 func backupPayload(devs []device.Device, creds map[string]device.Credential) map[string]any {
 	var out []map[string]any
 	used := map[string]bool{}
 	for _, d := range devs {
-		// "ios" here is the SNMP driver (any vendor), whose login is a community: not something to log in to over SSH
-		if d.Disabled || strings.HasSuffix(strings.ToLower(d.Platform), "dir") || strings.EqualFold(d.Platform, "ios") || d.Address == "" {
+		// "ios" here is the SNMP driver (any vendor), whose login is a community: not something to log in to over SSH.  It is backed up when
+		// it says how (the options backup_platform and backup_login: another platform and login for the same address).
+		plat, cred, ok := backupAs(d)
+		if d.Disabled || strings.HasSuffix(strings.ToLower(d.Platform), "dir") || !ok || d.Address == "" {
 			continue
+		}
+		port := d.Port
+		if strings.EqualFold(d.Platform, "ios") {
+			port = 0 // d.Port is the SNMP port
 		}
 		tagged := false
 		for _, t := range d.Tags {
@@ -53,9 +72,9 @@ func backupPayload(devs []device.Device, creds map[string]device.Credential) map
 		if !tagged {
 			continue
 		}
-		out = append(out, map[string]any{"name": d.Name, "platform": d.Platform, "address": d.Address, "port": d.Port, "credential": d.Credential, "insecure": d.Insecure})
-		if d.Credential != "" {
-			used[d.Credential] = true
+		out = append(out, map[string]any{"name": d.Name, "platform": plat, "address": d.Address, "port": port, "credential": cred, "insecure": d.Insecure})
+		if cred != "" {
+			used[cred] = true
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i]["name"].(string) < out[j]["name"].(string) })

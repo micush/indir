@@ -68,3 +68,17 @@ func (c *cfgdirDev) SyncBackups(ctx context.Context, args map[string]any) error 
 	_, err := c.m.callPlain(ctx, "backup_sync", args)
 	return err
 }
+
+// BackupRunner is the other thing a ConfigDirector does for indir: back a device up now (the tool backup_run, a read-write MCP key).
+type BackupRunner interface {
+	RunBackup(ctx context.Context, devices []string) (any, error)
+}
+
+// RunBackup backs the named devices up now and returns what ConfigDirector said for each.
+func (c *cfgdirDev) RunBackup(ctx context.Context, devices []string) (any, error) {
+	l := make([]any, len(devices))
+	for i, d := range devices {
+		l[i] = d
+	}
+	return c.m.callPlain(ctx, "backup_run", map[string]any{"devices": l})
+}

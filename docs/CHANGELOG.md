@@ -1,5 +1,17 @@
 # Changelog
 
+## [v196] - 2026-12-05 — v195, formatted
+
+- No change in behavior: one test file of v195 was not formatted.
+
+## [v195] - 2026-12-05 — an SNMP device can be backed up over SSH
+
+- **Add or Edit device, for an SNMP device (platform `ios`): "Back up over" and "Backup login".** SNMP cannot read a configuration, so the device says how else: a ConfigDirector platform (Cisco IOS or IOS XE over SSH, NX-OS, EOS, Aruba CX, Junos, FortiOS, PAN-OS, BIG-IP) and a login made in Configure ▸ Devices. With the tag `backup`, the device is polled over SNMP as before and sent to ConfigDirector as that platform, with that login, on the same address (the SNMP port and community are not sent). They are kept as the options `backup_platform` and `backup_login`.
+
+## [v194] - 2026-12-05 — Backup in the device menu
+
+- **Right-click a device ▸ Backup** (Devices, the table and the cards, and the Topology map) has the ConfigDirector that holds the device back it up now, and says what came of it: a new version stored, no change, or why it failed. The ConfigDirector on the device's gateway is asked first. Not offered to a read-only account; the MCP key of the ConfigDirector's login must be read-write, as for the tag `backup`.
+
 ## [v193] - 2026-12-05 — the Configs tab lists the last five backups
 
 - **Device ▸ Configs** lists the last five backups of the device. Click one to read it; Ctrl or Shift click several and right-click ▸ **Diff** to see what changed between them, oldest to newest. The tick boxes, the View buttons and the time stamp and context options are gone (time stamps and counters are hidden, three lines of context).
