@@ -36,6 +36,7 @@ const (
 
 // Service is this node's poller and store.  Svc is the one the daemon runs (nil when it runs none).
 type Service struct {
+	bk    bkPush // what ConfigDirectors were last told to back up (backups_push.go)
 	sup   *core.Supervisor
 	cl    *cluster.Cluster
 	Store *Store
@@ -137,6 +138,7 @@ func (s *Service) Start() {
 		lastTidy := time.Time{}
 		for {
 			s.Round(ctx)
+			go s.pushBackups(ctx)
 			s.rollMaybe()
 			if s.now().Sub(lastTidy) >= tidyEvery {
 				lastTidy = s.now()

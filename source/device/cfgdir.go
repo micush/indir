@@ -56,3 +56,15 @@ func (c *cfgdirDev) Read(ctx context.Context, tool string, args map[string]any) 
 func (c *cfgdirDev) RawChange(_ context.Context, _ Raw, dry bool) (RawResult, error) {
 	return RawResult{DryRun: dry}, errors.New("ConfigDirector is read here: backups are run and its settings changed in its own GUI")
 }
+
+// BackupSyncer is what a ConfigDirector offers indir for the other direction: indir tells it which devices to back up and the logins to
+// reach them with (the tool backup_sync, which needs a read-write MCP key), so that adding the ConfigDirector to indir is all that is set up.
+type BackupSyncer interface {
+	SyncBackups(ctx context.Context, args map[string]any) error
+}
+
+// SyncBackups sends the devices and logins.
+func (c *cfgdirDev) SyncBackups(ctx context.Context, args map[string]any) error {
+	_, err := c.m.callPlain(ctx, "backup_sync", args)
+	return err
+}

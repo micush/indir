@@ -1,5 +1,11 @@
 # Changelog
 
+## [v191] - 2026-12-05 — ConfigDirector backs up the devices tagged `backup`, with nothing set up in it
+
+- **Every ConfigDirector in the inventory (platform `cfgdir`) is told which devices to back up: the enabled devices that have the tag `backup`**, with the logins they use (user, password, key or token, under the names they have here). It is sent when the ConfigDirector is added, within ten minutes of a change to a device, its tag or its login, and again every hour. Nothing has to be added in ConfigDirector: no devices, no indir address, no key for indir. Devices of the director platforms (`cfgdir`, `flowdir`, `logdir` and the like) are never sent.
+- The MCP key in the ConfigDirector device's login must be a **read-write** one (it was enough for it to read before): the list is sent with the tool `backup_sync`, which ConfigDirector v19 has. An older ConfigDirector, or a read-only key, answers with an error and nothing is changed there.
+- The node that polls the ConfigDirector sends, so a cluster sends once. Logins go over the connection that carries the key, TLS, and ConfigDirector keeps them sealed with the backups.
+
 ## [v190] - 2026-12-05 — Configs: the ConfigDirector on the device's gateway first
 
 - **The Configs tab asks the ConfigDirectors one at a time, the one on the device's gateway first**, as the Flows and Logs tabs do since v188, and not every one at once. The next is asked only when the one before gave nothing: it is down, or it is on another gateway and holds no version of the device. The ConfigDirector on the device's own gateway is believed even when it holds none yet ("not stored there yet" is its answer). With none on the gateway, they are asked in name order, stopping at the first that holds a version.
