@@ -1,5 +1,10 @@
 # Changelog
 
+## [v184] - 2026-12-05 — Every page is as wide as the Devices page
+
+- **All pages are 1500 px wide at most, the width the Devices page had.** The others were 1150 px, with a few widened to 1600 or 1900 px (the flow tables, the MCP page, the device editor); they are all the same now, and so are the top bar and the notices above the page. The node picker drops below the Help button in a window too narrow for both, as before, at a width that fits the wider page.
+- The flow pages' tables and the device editor, which had their own wider limits, scroll sideways inside their card where they need more than 1500 px.
+
 ## [v183] - 2026-12-05 — Fix: a notice on the Health tab pushed a chart out of sight
 
 - When a node did not answer, the notice "Not every node answered ..." sat in the grid of charts as if it were one, and pushed the last chart (Uptime) onto a row below. The notice now has a row of its own above the charts.

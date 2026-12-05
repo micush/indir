@@ -128,7 +128,7 @@ nav.side .mark { padding: 0 .5rem; margin-bottom: 1.3rem; }
   color: var(--muted); padding: 0 .6rem; text-decoration: underline; text-decoration-color: transparent;
 }
 .nav-signout:hover { color: var(--text); text-decoration-color: currentColor; }
-main { max-width: 1150px; margin: 0 auto; padding: 1.25rem; }
+main { max-width: 1500px; margin: 0 auto; padding: 1.25rem; }
 @media (max-width: 760px) {
   .shell { grid-template-columns: 1fr; height: auto; overflow: visible; }
   .content { height: auto; overflow: visible; }
@@ -260,7 +260,7 @@ pre.help { margin: 0; padding: 1rem; overflow-x: auto; white-space: pre; line-he
 
 /* ── v5: versions, certificate, cluster, updates ── */
 .banner:empty { display: none; }
-.banner { max-width: 1150px; margin: 1rem auto 0; padding: 0 1.25rem; }
+.banner { max-width: 1500px; margin: 1rem auto 0; padding: 0 1.25rem; }
 .banner .notice { margin-bottom: .5rem; }
 .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1rem; }
 .actions:not(td) { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; margin-top: .75rem; }
@@ -357,7 +357,7 @@ dialog.cv-dialog .dlg-x:hover { color: var(--text); background: var(--info-bg); 
 svg.cv text.ip { font-family: var(--mono); font-weight: 600; font-size: 12px; }
 
 /* ── v22: node picker ── */
-.topbar { display: flex; justify-content: space-between; align-items: center; gap: .6rem; max-width: 1150px; margin: 0 auto; padding: .6rem 1.25rem 0; }
+.topbar { display: flex; justify-content: space-between; align-items: center; gap: .6rem; max-width: 1500px; margin: 0 auto; padding: .6rem 1.25rem 0; }
 /* The picker stays where it is when the page scrolls (zooming the drawing in scrolls it), as the "?" does.  The bar's
    own empty space lets clicks through to what is under it. */
 .topbar { position: sticky; top: 0; z-index: 20; pointer-events: none; }
@@ -406,7 +406,7 @@ mark.help-hit.cur { background: #ff9f1a; outline: 2px solid var(--accent); }
 .help-panel-body dl.help-fields dd { margin: .1rem 0 0; color: var(--text); }
 pre.help-cli { margin: 0; padding: .7rem .8rem; background: var(--surface-2); border-radius: 6px; overflow-x: auto; font-size: .82rem; white-space: pre; }
 /* the node picker ends where the page content ends; in a window narrow enough for the fixed help button to reach it, it drops below that button instead */
-@media (max-width: 1480px) { .topbar { padding-top: 3rem; } }
+@media (max-width: 1830px) { .topbar { padding-top: 3rem; } }
 @media (prefers-reduced-motion: reduce) { .help-panel { transition: none; } }
 
 
@@ -553,8 +553,6 @@ table.qflows td.qnamec .qaddr .qlink, table.qflows td.qnamec .qaddr .qname2 { di
 /* a conversation is two addresses: on a window too narrow for both side by side, the second goes under the first instead of the list scrolling */
 .qconv { display: flex; flex-wrap: wrap; align-items: flex-start; column-gap: .4rem; row-gap: .15rem; }
 .qconv > .muted { white-space: pre; }
-main:has(.flowwide) { max-width: 1900px; }
-body:has(.flowwide) .banner { max-width: 1900px; }   /* the top bar keeps the width of every other page, so the node picker has the same room beside the Help button */
 
 /* ── Settings tabs ── */
 .tabbar { display: flex; flex-wrap: wrap; gap: .25rem; border-bottom: 1px solid var(--border); margin-bottom: 1rem; }
@@ -857,7 +855,6 @@ table.policy td .devpick input[type=text] { flex: 1 1 7rem; width: auto; min-wid
 .btn.csv svg { width: 1rem; height: 1rem; display: block; }
 
 /* Configure ▸ MCP: a wider card than the other pages (the two tables have a notes column), and its tables use all of it */
-main:has(.card.mcpcard:not([hidden])) { max-width: 1600px; }
 .mcpcard .policy-box.rows.wide { max-width: none; }
 .mcpcard table.policy.rows td input[aria-label=Notes], .mcpcard table.policy.rows td input[aria-label^="Notes for"] { min-width: 14rem; }
 .mcpcard table.policy.rows:not(.mcpkeytab) th:nth-child(7) { width: 24rem; }   /* the notes of the allowed sources */
@@ -886,7 +883,6 @@ table.tagtable td:nth-child(2) input { width: 100%; min-width: 14rem; }
 /* the devices table: each column as wide as what it holds (a platform's name, "skip check"), the options take what is left
   (mostly empty); below that the table scrolls sideways rather than cutting every cell short.  Headers wrap at their spaces. */
 .policy-box.rows.wide:has(table.t-devices) { max-width: none; }
-main:has(table.t-devices) { max-width: 1600px; }   /* twelve columns to edit: the page widens for them as it does for the MCP tables */
 table.policy.rows.t-devices { min-width: 78rem; }
 table.policy.rows.t-devices th { white-space: normal; vertical-align: bottom; line-height: 1.25; }
 table.policy.rows.t-devices th:nth-child(2) { width: 7.5rem; }   /* Name */
@@ -1235,8 +1231,6 @@ button.linklike:hover { text-decoration: underline; }
 /* A device's pages (Devices ▸ a device) use a wide window: the Interfaces table has ten columns.  Its columns sit
    closer, and the description takes the room the others leave, cut with an ellipsis (the whole of it is in the cell's tooltip), so the table fits
    without scrolling sideways; the scroll stays for a narrow window. */
-main:has(.nmsdevwide) { max-width: 1500px; }
-body:has(.nmsdevwide) .banner { max-width: 1500px; }
 table.nmsports td.trunc { max-width: 0; width: 100%; min-width: 6rem; overflow: hidden; text-overflow: ellipsis; }   /* the description takes what the other columns leave */
 table.nmsports th, table.nmsports td { padding-left: .6rem; padding-right: .6rem; }
 
