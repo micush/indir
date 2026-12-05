@@ -421,3 +421,31 @@ func TestAOSCXL2(t *testing.T) {
 		t.Errorf("%+v", l2.ARP[1])
 	}
 }
+
+// The ports, neighbors, VLANs and layer-2 readers of one poll share one read of the interface table.
+func TestAOSCXInterfaceTableShared(t *testing.T) {
+	dev, st := cxStub(t, map[string]any{
+		"/system/interfaces?depth=2&selector=status":        J{"1%2F1%2F1": J{"admin_state": "up", "link_state": "up"}},
+		"/system/interfaces?depth=2&selector=configuration": J{"1%2F1%2F1": J{"description": "x"}},
+		"/system/vlans?depth=2":                             J{"10": J{"id": 10, "name": "u"}},
+	})
+	d, err := newAOSCX(dev, Credential{Username: "admin", Password: "s3cret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	_, _ = d.(*aoscx).Interfaces(ctx)
+	_, _ = d.(*aoscx).VLANs(ctx)
+	_, _ = d.(*aoscx).Neighbors(ctx)
+	n := 0
+	st.mu.Lock()
+	for _, r := range st.reqs {
+		if strings.Contains(r, "/system/interfaces?depth=2&selector=") {
+			n++
+		}
+	}
+	st.mu.Unlock()
+	if n != 2 {
+		t.Errorf("the interface table was read %d times for one poll's readers (status once, configuration once): %v", n, st.reqs)
+	}
+}

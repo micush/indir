@@ -1,5 +1,11 @@
 # Changelog
 
+## [v179] - 2026-12-05 — Less load on an ArubaOS-CX switch
+
+- **A poll read the whole interface table of an AOS-CX switch five or six times** (the ports' status and configuration and their counters, then the neighbors, the VLANs and now the layer-2 tables each asked for the status and configuration again). That is a heavy request for the switch's REST service, and a core switch showed CPU peaks that followed the polls. The readers of one poll now share one read of the status and one of the configuration (what was read in the last 20 seconds is used again); the counters are always read afresh, and so is anything a change reads or writes.
+- The layer-2 read skips VLANs that are down (no port of them is up, so they have no MAC addresses) and asks for the MAC table of at most 256 VLANs, one request each.
+- Not measured on a real switch. If the peaks remain, the next things to look at are the polling interval of the device (Edit ▸ the interval) and which of the medium-poll reads (routes, BFD, neighbors per port) the peaks line up with: the Health graph's peaks against the "Last poll" time and the 5-minute marks will show it.
+
 ## [v178] - 2026-12-05 — Fix: the Layer 2 tab stayed hidden after the update
 
 - **The Layer 2 tab stayed missing on devices that got their read in v172-v176** (an IOS-XE switch, an AOS-CX switch). v172 marked every platform without the read as "unsupported" and a poll does not ask again about what is marked, so the mark outlived the update that gave the driver the read.

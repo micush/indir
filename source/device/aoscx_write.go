@@ -26,6 +26,7 @@ var cxNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9/._-]{0,39}$`)
 type cxStore struct{ a *aoscx }
 
 func (s cxStore) read(ctx context.Context) (map[string]portState, error) {
+	s.a.dropTables()
 	m, err := s.a.ifaceMaps(ctx, "configuration")
 	if err != nil {
 		return nil, err
@@ -73,6 +74,7 @@ func (s cxStore) write(ctx context.Context, plan []portPlan) error {
 		if err != nil {
 			return err
 		}
+		s.a.dropTables()
 		if _, err := s.a.api.do(ctx, http.MethodPatch, path, b, http.Header{"Content-Type": {"application/json"}, "Accept": {"*/*"}}); err != nil {
 			return fmt.Errorf("port %s: %w", p.Port, err)
 		}

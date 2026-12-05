@@ -38,7 +38,19 @@ type aoscx struct {
 	pass   string
 	ver    string
 	loaded bool // logged in
+
+	tabMu sync.Mutex
+	tabs  map[string]cxTable // interface tables read a moment ago, by selector
 }
+
+// cxTable is an interface table read lately.
+type cxTable struct {
+	at time.Time
+	m  map[string]map[string]any
+}
+
+// cxTableFor is how long one read of the interface table serves the others of the same poll.
+const cxTableFor = 20 * time.Second
 
 func newAOSCX(d Device, c Credential) (Driver, error) {
 	if c.Username == "" || c.Password == "" {
@@ -312,6 +324,36 @@ func (a *aoscx) Facts(ctx context.Context) (Facts, error) {
 
 // interfaces reads the interfaces by selector: status (state, speed, MAC), configuration (description, addresses, VLANs) and,
 // for ports, statistics.
+// ifaceTable is ifaceMaps for the readers of one poll (the ports, the neighbors, the VLANs, the layer-2 tables): the whole
+// interface table is a heavy request for the switch, and a poll asked it for the same thing five or six times.  What was read
+// in the last few seconds is used again.  The counters (statistics) and the writers use ifaceMaps, which always asks.
+func (a *aoscx) ifaceTable(ctx context.Context, sel string) (map[string]map[string]any, error) {
+	a.tabMu.Lock()
+	if c, ok := a.tabs[sel]; ok && time.Since(c.at) < cxTableFor {
+		a.tabMu.Unlock()
+		return c.m, nil
+	}
+	a.tabMu.Unlock()
+	m, err := a.ifaceMaps(ctx, sel)
+	if err != nil {
+		return nil, err
+	}
+	a.tabMu.Lock()
+	if a.tabs == nil {
+		a.tabs = map[string]cxTable{}
+	}
+	a.tabs[sel] = cxTable{at: time.Now(), m: m}
+	a.tabMu.Unlock()
+	return m, nil
+}
+
+// dropTables forgets the interface tables read lately.
+func (a *aoscx) dropTables() {
+	a.tabMu.Lock()
+	a.tabs = nil
+	a.tabMu.Unlock()
+}
+
 func (a *aoscx) ifaceMaps(ctx context.Context, sel string) (map[string]map[string]any, error) {
 	v, err := a.get(ctx, "/system/interfaces?depth=2&selector="+sel)
 	if err != nil {
@@ -325,11 +367,11 @@ func (a *aoscx) ifaceMaps(ctx context.Context, sel string) (map[string]map[strin
 }
 
 func (a *aoscx) ifaces(ctx context.Context) ([]Interface, map[string]map[string]any, map[string]map[string]any, error) {
-	st, err := a.ifaceMaps(ctx, "status")
+	st, err := a.ifaceTable(ctx, "status")
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	cf, err := a.ifaceMaps(ctx, "configuration")
+	cf, err := a.ifaceTable(ctx, "configuration")
 	if err != nil {
 		if !isDeviceRefusal(err) {
 			return nil, nil, nil, err
@@ -383,6 +425,7 @@ func (a *aoscx) ifaces(ctx context.Context) ([]Interface, map[string]map[string]
 }
 
 func (a *aoscx) Interfaces(ctx context.Context) ([]Interface, error) {
+	a.dropTables() // asked for by itself (a change checks the address the gateway uses): always read afresh
 	out, _, _, err := a.ifaces(ctx)
 	return out, err
 }
@@ -691,7 +734,7 @@ func (a *aoscx) VLANs(ctx context.Context) ([]VLAN, error) {
 	if err != nil {
 		return nil, err
 	}
-	cf, err := a.ifaceMaps(ctx, "configuration")
+	cf, err := a.ifaceTable(ctx, "configuration")
 	if err != nil {
 		if !isDeviceRefusal(err) {
 			return nil, err

@@ -13,7 +13,7 @@ import (
 // Not tried against a real switch: the key names (mac_addr, port, from; ip_address, mac, port, state) follow Aruba's REST
 // reference.  A table the switch will not give is named in Unavailable, not an error, and the other tables still show.
 
-const cxMaxMACVLANs = 512 // VLANs whose MAC table is asked for, one request each
+const cxMaxMACVLANs = 256 // VLANs whose MAC table is asked for, one request each
 
 func (a *aoscx) L2(ctx context.Context) (L2, error) {
 	out := L2{Unavailable: map[string]string{}}
@@ -31,6 +31,9 @@ func (a *aoscx) L2(ctx context.Context) (L2, error) {
 	for _, v := range vl {
 		if asked >= cxMaxMACVLANs || ctx.Err() != nil {
 			break
+		}
+		if strings.EqualFold(v.Status, "down") { // no port of it is up: it has no addresses, and each VLAN is a request to the switch
+			continue
 		}
 		asked++
 		r, err := a.get(ctx, "/system/vlans/"+strconv.FormatInt(v.ID, 10)+"/macs?depth=2")
