@@ -360,6 +360,7 @@ type snmpUSM struct {
 	authPass string
 	priv     string // "", "aes" or "des"
 	privPass string
+	ctx      string // the context name of the next request ("" or "vlan-N")
 
 	engineID []byte
 	boots    int64
@@ -502,6 +503,7 @@ type snmpConn struct {
 	comm    string
 	usm     *snmpUSM
 
+	vlan    int // when set, the request is made in that VLAN's context ("community@vlan" for v2c, context "vlan-N" for v3): Cisco's per-VLAN bridge tables
 	conn    net.Conn
 	reqID   int64
 	timeout time.Duration
@@ -559,7 +561,11 @@ func (s *snmpConn) request(ctx context.Context, tag byte, a, b int64, oids []str
 		return snmpPDU{}, err
 	}
 	if s.version != 3 {
-		msg := tlv(tagSeq, berInt(1), tlv(tagOctets, []byte(s.comm)), pdu)
+		comm := s.comm
+		if s.vlan > 0 {
+			comm += "@" + strconv.Itoa(s.vlan)
+		}
+		msg := tlv(tagSeq, berInt(1), tlv(tagOctets, []byte(comm)), pdu)
 		raw, err := s.exchange(ctx, msg)
 		if err != nil {
 			return snmpPDU{}, err
@@ -589,6 +595,10 @@ func decodeV2(raw []byte) (snmpPDU, error) {
 
 func (s *snmpConn) requestV3(ctx context.Context, pdu []byte, reqID int64) (snmpPDU, error) {
 	u := s.usm
+	u.ctx = ""
+	if s.vlan > 0 {
+		u.ctx = "vlan-" + strconv.Itoa(s.vlan)
+	}
 	if u.engineID == nil { // discovery: an empty request the agent answers with its engine ID
 		if err := s.discover(ctx); err != nil {
 			return snmpPDU{}, err
@@ -628,6 +638,7 @@ func (s *snmpConn) requestV3(ctx context.Context, pdu []byte, reqID int64) (snmp
 
 func (s *snmpConn) discover(ctx context.Context) error {
 	u := s.usm
+	u.ctx = ""
 	saved := u.user
 	savedAuth, savedPriv := u.authKey, u.privKey
 	u.user, u.authKey, u.privKey, u.engineID = "", nil, nil, nil
@@ -650,7 +661,7 @@ func (s *snmpConn) discover(ctx context.Context) error {
 
 // build makes a v3 message with the PDU, signed and encrypted as the user's level says.
 func (u *snmpUSM) build(msgID int64, pdu []byte) []byte {
-	scoped := tlv(tagSeq, tlv(tagOctets, u.engineID), tlv(tagOctets, nil), pdu)
+	scoped := tlv(tagSeq, tlv(tagOctets, u.engineID), tlv(tagOctets, []byte(u.ctx)), pdu)
 	header := tlv(tagSeq, berInt(msgID&0x7fffffff), berInt(65000), tlv(tagOctets, []byte{u.flags(true)}), berInt(3))
 	var data, salt []byte
 	if u.privKey != nil {

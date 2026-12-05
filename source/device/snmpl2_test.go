@@ -127,3 +127,38 @@ func TestNtpIndex(t *testing.T) {
 		}
 	}
 }
+
+// A Cisco switch answers no bridge table in the default context: each VLAN has its own, behind community@vlan.
+func TestSNMPL2CiscoPerVLAN(t *testing.T) {
+	m := iosMIB()
+	m = append(m,
+		vInt(oBasePortIf+".5", 1),
+		vStr(oVtpVlName+".1.10", "users"), vStr(oVtpVlName+".1.20", "voice"), vStr(oVtpVlName+".1.1002", "fddi-default"),
+	)
+	v10 := []snmpVar{vInt(oBasePortIf+".7", 2), vInt(oDot1dFdbPrt+".170.187.204.0.0.1", 7), vInt(oDot1dFdbSt+".170.187.204.0.0.1", 3)}
+	v20 := []snmpVar{vInt(oBasePortIf+".5", 1), vInt(oDot1dFdbPrt+".170.187.204.0.0.2", 5), vInt(oDot1dFdbSt+".170.187.204.0.0.2", 3)}
+	sort.Slice(m, func(i, j int) bool { return oidLess(m[i].OID, m[j].OID) })
+	sort.Slice(v10, func(i, j int) bool { return oidLess(v10[i].OID, v10[j].OID) })
+	sort.Slice(v20, func(i, j int) bool { return oidLess(v20[i].OID, v20[j].OID) })
+	a := &testAgent{mib: m, comm: "ro-comm-7q2x", vlanMIB: map[string][]snmpVar{"10": v10, "20": v20}}
+	drv, err := Open(iosDevice(startAgent(t, a)), Credential{Name: "x", Token: "ro-comm-7q2x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { drv.Close(context.Background()) })
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	l2, err := drv.(L2er).L2(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(l2.MACs) != 2 || l2.Unavailable["mac"] != "" {
+		t.Fatalf("%+v", l2)
+	}
+	if e := l2.MACs[0]; e.VLAN != 10 || e.MAC != "aa:bb:cc:00:00:01" || e.Port != "Vl10" {
+		t.Errorf("%+v", e)
+	}
+	if e := l2.MACs[1]; e.VLAN != 20 || e.Port != "Gi1/0/1" {
+		t.Errorf("%+v", e)
+	}
+}

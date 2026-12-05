@@ -94,7 +94,8 @@ type Snapshot struct {
 	RoutesErr    string              `json:"routes_err,omitempty"`  // why the last read of the routes failed (kept until one succeeds)
 	L2           *device.L2          `json:"l2,omitempty"`          // the MAC, ARP and VLAN tables
 	L2At         int64               `json:"l2_at,omitempty"`
-	L2Err        string              `json:"l2_err,omitempty"` // why the last read of them failed (kept until one succeeds)
+	L2Tried      int64               `json:"l2_tried,omitempty"` // when the device last said it has no layer-2 MIBs
+	L2Err        string              `json:"l2_err,omitempty"`   // why the last read of them failed (kept until one succeeds)
 	Inventory    []device.Component  `json:"inventory,omitempty"`
 	InventoryAt  int64               `json:"inventory_at,omitempty"`
 	Errors       map[string]string   `json:"errors,omitempty"`

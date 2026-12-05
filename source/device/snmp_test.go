@@ -56,7 +56,8 @@ func encResponse(tag byte, id, status int64, vars []snmpVar) []byte {
 type testAgent struct {
 	mib      []snmpVar
 	comm     string
-	usm      *snmpUSM // the agent's own view of its user; nil for v2c only
+	vlanMIB  map[string][]snmpVar // answers for "comm@<vlan>" (a Cisco switch's per-VLAN bridge tables); other communities with an @ are refused
+	usm      *snmpUSM             // the agent's own view of its user; nil for v2c only
 	engineID []byte
 	conn     net.PacketConn
 }
@@ -128,7 +129,8 @@ func (a *testAgent) handle(t *testing.T, raw []byte) []byte {
 	ver := parseInt(vb)
 	if ver == 1 {
 		_, comm, c, _ := next(c)
-		if string(comm) != a.comm {
+		base, vl, hasVL := strings.Cut(string(comm), "@")
+		if base != a.comm || (hasVL && a.vlanMIB[vl] == nil) {
 			return nil
 		}
 		pt, pc, _, _ := next(c)
@@ -136,7 +138,12 @@ func (a *testAgent) handle(t *testing.T, raw []byte) []byte {
 		if err != nil {
 			return nil
 		}
+		saved := a.mib
+		if hasVL {
+			a.mib = a.vlanMIB[vl]
+		}
 		r := a.answer(p)
+		a.mib = saved
 		return tlv(tagSeq, berInt(1), tlv(tagOctets, comm), encResponse(pduResponse, r.ReqID, 0, r.Vars))
 	}
 	// v3: a message with no engine ID asks for discovery and gets a report with ours

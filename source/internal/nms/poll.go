@@ -755,25 +755,33 @@ func (s *Service) read(ctx context.Context, d device.Device, c device.Credential
 	}
 	// The MAC, ARP and VLAN tables come with the medium polls.  A failed read is shown on the tab but does not make the device
 	// amber: a switch that will not hand over its bridge table is still answering.
-	if _, ok := drv.(device.L2er); !ok {
+	// "l2_nodriver" is worked out afresh at every poll (a driver gains the read in a new release); "l2" is the device's own answer
+	// that it has no such MIBs, asked again after six hours.
+	if l, ok := drv.(device.L2er); !ok {
 		if nu.Unsupported == nil {
 			nu.Unsupported = map[string]bool{}
 		}
-		nu.Unsupported["l2"] = true
-	} else if l := drv.(device.L2er); !nu.Unsupported["l2"] && ctx.Err() == nil {
-		lctx, lcancel := context.WithTimeout(s.baseCtx(), 2*time.Minute)
-		t, err := l.L2(lctx)
-		lcancel()
-		switch {
-		case err == nil:
-			nu.L2, nu.L2At, nu.L2Err = keepL2(t), now, ""
-		case errors.Is(err, device.ErrUnsupported):
-			if nu.Unsupported == nil {
-				nu.Unsupported = map[string]bool{}
+		nu.Unsupported["l2_nodriver"] = true
+	} else {
+		delete(nu.Unsupported, "l2_nodriver")
+		if nu.Unsupported["l2"] && nu.At-nu.L2Tried > 6*3600 {
+			delete(nu.Unsupported, "l2")
+		}
+		if !nu.Unsupported["l2"] && ctx.Err() == nil {
+			lctx, lcancel := context.WithTimeout(s.baseCtx(), 2*time.Minute)
+			t, err := l.L2(lctx)
+			lcancel()
+			switch {
+			case err == nil:
+				nu.L2, nu.L2At, nu.L2Err = keepL2(t), now, ""
+			case errors.Is(err, device.ErrUnsupported):
+				if nu.Unsupported == nil {
+					nu.Unsupported = map[string]bool{}
+				}
+				nu.Unsupported["l2"], nu.L2Tried = true, nu.At
+			default:
+				nu.L2Err = strings.TrimPrefix(err.Error(), "l2: ")
 			}
-			nu.Unsupported["l2"] = true
-		default:
-			nu.L2Err = strings.TrimPrefix(err.Error(), "l2: ")
 		}
 	}
 	if _, derived := drv.(device.PeerDeriver); derived && !nu.Unsupported["routing"] {

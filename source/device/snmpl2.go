@@ -253,6 +253,28 @@ func (i *ios) L2(ctx context.Context) (L2, error) {
 			}
 		}
 	}
+	// A Cisco switch keeps its bridge table once per VLAN, behind the VLAN's context, and answers neither Q-BRIDGE nor the plain
+	// BRIDGE-MIB without it: ask each VLAN in its own context.
+	if len(out.MACs) == 0 && len(names) > 0 {
+		ids := make([]int, 0, len(names))
+		for id := range names {
+			if id > 0 && id < 4095 && (id < 1002 || id > 1005) { // 1002-1005 are the legacy FDDI and Token Ring VLANs
+				ids = append(ids, id)
+			}
+		}
+		sort.Ints(ids)
+		if macs := i.vlanMACs(ctx, ids, ifName); len(macs) > 0 {
+			sort.Slice(macs, func(a, b int) bool {
+				if macs[a].VLAN != macs[b].VLAN {
+					return macs[a].VLAN < macs[b].VLAN
+				}
+				return macs[a].MAC < macs[b].MAC
+			})
+			out.MACs = macs
+			out.MACCount = len(macs)
+			delete(out.Unavailable, "mac")
+		}
+	}
 	ports := map[int][]string{}
 	pv, _ := i.c.column(ctx, oDot1qPvid)
 	for k, v := range pv {
@@ -340,4 +362,50 @@ func unavailableWhy(err error) string {
 		return err.Error()
 	}
 	return "the device has no such table"
+}
+
+// vlanMACs reads the BRIDGE-MIB forwarding table of each VLAN in that VLAN's context (Cisco: community@vlan, or the v3 context
+// vlan-N).  It stops at once when the device does not answer in a context (a timeout), rather than wait for every VLAN.
+func (i *ios) vlanMACs(ctx context.Context, ids []int, ifName func(int64) string) []MACEntry {
+	if len(ids) > 1024 {
+		ids = ids[:1024]
+	}
+	defer func() { i.c.vlan = 0 }()
+	var out []MACEntry
+	failed := 0
+	for _, id := range ids {
+		if ctx.Err() != nil {
+			break
+		}
+		i.c.vlan = id
+		d, err := i.c.column(ctx, oDot1dFdbPrt)
+		if err != nil && len(d) == 0 {
+			if failed++; failed >= 2 && len(out) == 0 {
+				break
+			}
+			continue
+		}
+		if len(d) == 0 {
+			continue
+		}
+		bp, _ := i.c.column(ctx, oBasePortIf)
+		st, _ := i.c.column(ctx, oDot1dFdbSt)
+		for k, v := range d {
+			mac := macOf(strings.Split(k, "."))
+			s := fdbStatus[st[k].Int]
+			if mac == "" || s == "invalid" {
+				continue
+			}
+			port := ""
+			if v.Int > 0 {
+				idx := v.Int
+				if b, ok := bp[strconv.FormatInt(v.Int, 10)]; ok && b.Int > 0 {
+					idx = b.Int
+				}
+				port = ifName(idx)
+			}
+			out = append(out, MACEntry{MAC: mac, VLAN: id, Port: port, Status: s})
+		}
+	}
+	return out
 }

@@ -1,5 +1,17 @@
 # Changelog
 
+## [v178] - 2026-12-05 — Fix: the Layer 2 tab stayed hidden after the update
+
+- **The Layer 2 tab stayed missing on devices that got their read in v172-v176** (an IOS-XE switch, an AOS-CX switch). v172 marked every platform without the read as "unsupported" and a poll does not ask again about what is marked, so the mark outlived the update that gave the driver the read.
+- "No driver for it" is now worked out again at every poll and kept apart from a device's own answer that it has no such MIBs; that answer is asked again after six hours instead of for good. The old marks clear at the first poll after the update.
+- A restart is not needed; the tab appears after the next medium poll of the device.
+
+## [v177] - 2026-12-05 — MAC table of a Cisco switch read over SNMP
+
+- **A Cisco switch read over SNMP showed "The device has no bridge table to read."** (a C9300L, with its ARP table fine). A Cisco switch answers neither Q-BRIDGE-MIB nor the plain BRIDGE-MIB in the default context: it keeps one bridge table per VLAN, behind the community `community@<vlan>` (SNMPv2c) or the context `vlan-<id>` (SNMPv3). When the ordinary tables are empty, indir now reads each VLAN (from the VTP VLAN names, without the legacy 1002-1005) in its own context and joins the tables, the bridge ports mapped to interface names within that VLAN's context.
+- A switch that does not answer in a VLAN context costs two timeouts, not one per VLAN: the read stops after the second failure.
+- The VLAN contexts must be allowed on the switch: for v3 the user needs access to the `vlan-<id>` contexts (`snmp-server group ... context vlan- match prefix`), and for v2c the community needs no change. Tested against a simulated agent, not a real switch; the table fills after the next medium poll.
+
 ## [v176] - 2026-12-05 — Fix: the Devices page failed with "middle is not defined"
 
 - v175's middle-click helper was defined outside the Devices page's own scope, so the page showed "middle is not defined" instead of the list. It is defined where the list is drawn now. Nothing else changed.
