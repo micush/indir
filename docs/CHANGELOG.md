@@ -1,5 +1,9 @@
 # Changelog
 
+## [v193] - 2026-12-05 — the Configs tab lists the last five backups
+
+- **Device ▸ Configs** lists the last five backups of the device. Click one to read it; Ctrl or Shift click several and right-click ▸ **Diff** to see what changed between them, oldest to newest. The tick boxes, the View buttons and the time stamp and context options are gone (time stamps and counters are hidden, three lines of context).
+
 ## [v192] - 2026-12-05 — tags are pills
 
 - **The Tags box of the device dialog (Edit, Duplicate, Add; and the form on the Topology page) is a row of pills**: type a tag and press a space, a comma or Enter, the × on a pill takes it away, Backspace in the empty box takes the last one back. The tags already in use are offered while typing, and `backup` always is.

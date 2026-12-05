@@ -1119,73 +1119,89 @@ VIEWS.devices = (() => {
     }
   }
   // ── Configs: the backed-up configurations of this device that ConfigDirector (cfgdir) holds (internal/nms/configs.go) ──
-  // Tick two versions to see what changed between them (the two newest to start with), or open one.  cfgdir hides the secrets.
-  const cfgSel = {};   // per collector: the two versions ticked, oldest first
+  // The last five.  Click one to read it; Ctrl or Shift click several and right-click ▸ Diff to see what changed between them (oldest to newest).
+  const cfgSel = {};   // per collector: the ids selected
+  const cfgAnchor = {};
+  const CFG_SHOWN = 5;
   function configsView(rep, fresh) {
     const card = (...kids) => h("div", { class: "card" }, h("header", { class: "bar" }, h("h2", {}, tc("Configs"))), ...kids);
     if (rep.none) return [card(h("div", { class: "body" }, h("div", { class: "empty" }, rep.none)))];
     return rep.parts.map((p) => {
       if (p.error) return card(h("div", { class: "body" }, h("div", { class: "msg bad" }, p.collector + ": " + p.error)));
-      const vs = ((p.data && p.data.versions) || []).slice().reverse();   // newest first
+      const all = ((p.data && p.data.versions) || []).slice().reverse();   // newest first
+      const vs = all.slice(0, CFG_SHOWN);
       const stt = (p.data && p.data.status) || {};
       if (!vs.length) return card(h("div", { class: "body" }, h("div", { class: "empty" }, "No configuration of " + dev + " is stored in " + p.collector + " yet" + (stt.err ? ": " + stt.err : ". Tag the device backup here and let cfgdir run a backup."))));
       const ids = vs.map((v) => v.id);
-      let sel = (cfgSel[p.collector] || []).filter((id) => ids.includes(id));
-      if (sel.length !== 2) sel = vs.length > 1 ? [ids[1], ids[0]] : [];
-      cfgSel[p.collector] = sel;
-      const opts = { noise: true, ctx: 3 };
-      const diffBox = h("div", { class: "body" }), textBox = h("div", {}), rows = h("tbody", {});
+      cfgSel[p.collector] = (cfgSel[p.collector] || []).filter((id) => ids.includes(id));
+      const out = h("div", {}), rows = h("tbody", {});
       const q = (o) => Object.entries(o).map(([k, v]) => k + "=" + encodeURIComponent(v)).join("&");
       const at = (t) => new Date(t * 1000).toLocaleString();
-      const pick = (id, on) => {
-        let s2 = cfgSel[p.collector].filter((x) => x !== id);
-        if (on) s2.push(id);
-        cfgSel[p.collector] = s2.slice(-2).sort();   // ids begin with the time: oldest first
-        paintRows(); showDiff();
+      const sel = () => cfgSel[p.collector];
+      const byId = (id) => vs.find((v) => v.id === id);
+      let shown = 0;   // what the box below belongs to, so an answer that arrives late is dropped
+      const trs = vs.map((v, i) => h("tr", { class: "click", style: "user-select:none", onclick: (e) => click(e, v), oncontextmenu: (e) => menu(e, v) },
+        h("td", {}, at(v.at), i === 0 ? h("span", { class: "pill tiny" }, "current") : null), h("td", { class: "mono" }, v.hash)));
+      rows.append(...trs);
+      const paintRows = () => trs.forEach((tr, i) => { const on = sel().includes(vs[i].id); tr.classList.toggle("sel", on); tr.setAttribute("aria-selected", String(on)); });
+      const click = (e, v) => {
+        let s2;
+        if (e.shiftKey && cfgAnchor[p.collector]) {
+          const x = ids.indexOf(cfgAnchor[p.collector]), y = ids.indexOf(v.id);
+          s2 = ids.slice(Math.min(x, y), Math.max(x, y) + 1);
+        } else if (e.ctrlKey || e.metaKey) {
+          s2 = sel().includes(v.id) ? sel().filter((id) => id !== v.id) : [...sel(), v.id];
+          cfgAnchor[p.collector] = v.id;
+        } else { s2 = [v.id]; cfgAnchor[p.collector] = v.id; }
+        cfgSel[p.collector] = s2;
+        paintRows(); update();
       };
-      const paintRows = () => {
-        const s2 = cfgSel[p.collector];
-        clear(rows).append(...vs.map((v, i) => h("tr", {},
-          h("td", {}, h("input", { type: "checkbox", "aria-label": "Compare " + at(v.at), checked: s2.includes(v.id), onchange: (e) => pick(v.id, e.target.checked) })),
-          h("td", {}, at(v.at), i === 0 ? h("span", { class: "pill tiny" }, "current") : null), h("td", { class: "mono" }, v.hash),
-          h("td", {}, h("button", { type: "button", class: "btn small", onclick: () => showText(v, 0) }, "View")))));
+      const menu = (e, v) => {
+        if (!sel().includes(v.id)) { cfgSel[p.collector] = [v.id]; cfgAnchor[p.collector] = v.id; paintRows(); update(); }
+        const list = sel();
+        rowMenu(list.length > 1 ? [["Diff", () => showDiff()]] : [["View", () => showText(byId(list[0]), 0)]])(e);
+      };
+      const update = () => {
+        shown++;
+        const s2 = sel();
+        if (s2.length === 1) showText(byId(s2[0]), 0); else clear(out).append(...(s2.length ? [h("div", { class: "empty" }, "Right-click ▸ Diff to compare the " + s2.length + " selected.")] : []));
       };
       const showDiff = async () => {
-        const s2 = cfgSel[p.collector];
-        if (s2.length !== 2) { clear(diffBox).append(h("div", { class: "empty" }, vs.length > 1 ? "Tick two versions to compare." : "Only one version is stored: nothing to compare yet.")); return; }
-        clear(diffBox).append(h("div", { class: "empty" }, "Comparing…"));
+        const my = ++shown, s2 = sel().slice().sort();   // ids begin with the time: oldest first
+        clear(out).append(h("div", { class: "empty" }, "Comparing…"));
+        const parts = [];
         try {
-          const d = (await api("GET", "/api/nms/configs/diff?" + q({ collector: p.collector, backup: p.backup, from: s2[0], to: s2[1], noise: opts.noise ? 1 : 0, context: opts.ctx }))).data;
-          if (!fresh()) return;
-          const df = d.diff || {}, trs = [];
-          (df.hunks || []).forEach((hk, i) => {
-            if (i) trs.push(h("tr", { class: "dl skip" }, h("td", { colspan: 4 }, "⋯")));
-            for (const l of hk.lines) trs.push(h("tr", { class: "dl " + (l.t === "+" ? "add" : l.t === "-" ? "del" : "") }, h("td", { class: "ln" }, l.a || ""), h("td", { class: "ln" }, l.b || ""), h("td", { class: "op" }, l.t === " " ? "" : l.t), h("td", {}, l.s)));
-          });
-          clear(diffBox).append(h("p", {}, at(parseInt(s2[0], 10)) + "  →  " + at(parseInt(s2[1], 10)) + "  ",
-            df.same ? h("span", { class: "pill tiny" }, "no change") : h("span", {}, h("span", { class: "pill tiny ok" }, "+" + df.added), " ", h("span", { class: "pill tiny bad" }, "−" + df.removed)),
-            df.coarse ? h("span", { class: "pill tiny warn" }, "rewritten") : null, d.truncated ? h("span", { class: "pill tiny warn" }, "cut: very long") : null),
-            trs.length ? h("div", { class: "scroll" }, h("table", { class: "diff" }, h("tbody", {}, trs))) : null);
-        } catch (e) { if (fresh()) fail(clear(diffBox))(e); }
+          for (let i = 1; i < s2.length; i++) {
+            const d = (await api("GET", "/api/nms/configs/diff?" + q({ collector: p.collector, backup: p.backup, from: s2[i - 1], to: s2[i], noise: 1, context: 3 }))).data;
+            if (!fresh() || my !== shown) return;
+            const df = d.diff || {}, trs = [];
+            (df.hunks || []).forEach((hk, k) => {
+              if (k) trs.push(h("tr", { class: "dl skip" }, h("td", { colspan: 4 }, "⋯")));
+              for (const l of hk.lines) trs.push(h("tr", { class: "dl " + (l.t === "+" ? "add" : l.t === "-" ? "del" : "") }, h("td", { class: "ln" }, l.a || ""), h("td", { class: "ln" }, l.b || ""), h("td", { class: "op" }, l.t === " " ? "" : l.t), h("td", {}, l.s)));
+            });
+            parts.push(h("div", { class: "body" }, h("p", {}, at(parseInt(s2[i - 1], 10)) + "  →  " + at(parseInt(s2[i], 10)) + "  ",
+              df.same ? h("span", { class: "pill tiny" }, "no change") : h("span", {}, h("span", { class: "pill tiny ok" }, "+" + df.added), " ", h("span", { class: "pill tiny bad" }, "−" + df.removed)),
+              df.coarse ? h("span", { class: "pill tiny warn" }, "rewritten") : null, d.truncated ? h("span", { class: "pill tiny warn" }, "cut: very long") : null),
+              trs.length ? h("div", { class: "scroll" }, h("table", { class: "diff" }, h("tbody", {}, trs))) : null));
+          }
+          clear(out).append(...parts);
+        } catch (e) { if (fresh() && my === shown) fail(clear(out))(e); }
       };
       const showText = async (v, off) => {
-        if (!off) clear(textBox).append(h("div", { class: "body" }, h("div", { class: "empty" }, "Loading…")));
+        const my = off ? shown : ++shown;
+        if (!off) clear(out).append(h("div", { class: "body" }, h("div", { class: "empty" }, "Loading…")));
         try {
           const d = (await api("GET", "/api/nms/configs/text?" + q({ collector: p.collector, backup: p.backup, version: v.id, offset: off }))).data;
-          if (!fresh()) return;
-          let pre = off ? textBox.querySelector("pre") : null;
-          if (pre) { pre.textContent += d.text; const m = textBox.querySelector("button.more"); if (m) m.remove(); }
-          else { pre = h("pre", { class: "mono wrapall" }, d.text); clear(textBox).append(h("div", { class: "body" }, h("h3", {}, dev + " · " + at(v.at)), pre)); }
+          if (!fresh() || my !== shown) return;
+          let pre = off ? out.querySelector("pre") : null;
+          if (pre) { pre.textContent += d.text; const m = out.querySelector("button.more"); if (m) m.remove(); }
+          else { pre = h("pre", { class: "mono wrapall" }, d.text); clear(out).append(h("div", { class: "body" }, h("h3", {}, dev + " · " + at(v.at)), pre)); }
           if (d.more) pre.parentNode.append(h("button", { type: "button", class: "btn small more", onclick: () => showText(v, d.next_offset) }, "Load more"));
-        } catch (e) { if (fresh()) fail(clear(textBox))(e); }
+        } catch (e) { if (fresh() && my === shown) fail(clear(out))(e); }
       };
-      paintRows();
-      const bar = h("div", { class: "body" }, h("div", { class: "toolbar" },
-        h("label", { class: "check" }, h("input", { type: "checkbox", checked: true, onchange: (e) => { opts.noise = e.target.checked; showDiff(); } }), " Hide time stamps and counters"),
-        h("select", { "aria-label": "Lines of context", onchange: (e) => { opts.ctx = Number(e.target.value); showDiff(); } }, [3, 10, 20].map((n) => h("option", { value: n }, n + " lines of context"))),
-        h("span", { class: "grow" }), h("span", { class: "muted" }, p.collector + " · secrets hidden · " + vs.length + " version" + (vs.length === 1 ? "" : "s"))));
-      showDiff();
-      return card(h("div", { class: "body flush" }, h("div", { class: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, ["", "First seen", "Hash", ""].map((c) => h("th", {}, c)))), rows))), bar, diffBox, textBox);
+      paintRows(); update();
+      return card(h("div", { class: "body flush" }, h("div", { class: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, ["First seen", "Hash"].map((c) => h("th", {}, c)))), rows))),
+        h("div", { class: "body" }, h("span", { class: "muted" }, p.collector + " · the last " + vs.length + (all.length > vs.length ? " of " + all.length : "") + " · click to read, Ctrl or Shift click several and right-click ▸ Diff")), out);
     });
   }
   function draw() { if (dev) drawDevice(); else if (list) drawList(); }
