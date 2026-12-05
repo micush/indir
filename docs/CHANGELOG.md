@@ -1,5 +1,12 @@
 # Changelog
 
+## [v170] - 2026-12-05 — Optical transceiver power
+
+- **An Optics list and a chart on the Health tab.** A transceiver's light and temperature (SFP, SFP+, QSFP… in dBm and °C) are no longer mixed with the chassis temperatures: they are listed on their own, with a chart of the **weakest receive power** (eight lines), so a failing fibre or optic shows days before the link drops. The Health tab's temperature chart keeps only the chassis.
+- **Where the readings come from (SNMP):** ENTITY-SENSOR-MIB (dBm sensors now have their unit, and any sensor whose name says transceiver, optic, SFP, QSFP, DOM, lane, Rx or Tx power is an optic), and for **Juniper** JUNIPER-DOM-MIB: Rx and Tx power and temperature for every transceiver and lane, each with a state from the limits the transceiver reports itself (below the low alarm or above the high alarm: critical; past a warning limit: warning). An empty cage is left out.
+- Not yet: Cisco's per-sensor thresholds (CISCO-ENTITY-SENSOR) give no state, so a Cisco optic shows its readings as "ok" while the sensor says so; the API platforms (IOS-XE, EOS, NX-OS, FortiOS) list transceivers in Inventory only, not their light.
+- The readings are kept like the other sensors, so a switch with many optics has more to store.
+
 ## [v169] - 2026-12-05 — Junos (REST) Health tab
 
 - **A Junos device read over REST now has a Health tab**: CPU (100 less idle of the master routing engine, else the busiest), memory (the routing engine's buffer use, with its DRAM size), power entry modules, fans and temperatures from the environment information, and the real file systems with their use. Each RPC (`get-route-engine-information`, `get-environment-information`, `get-system-storage`) is read on its own: one a platform does not have is named in the tab, and the others still show.

@@ -3,6 +3,7 @@ package device
 import (
 	"context"
 	"net"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -132,7 +133,7 @@ const (
 var entClasses = map[int64]string{1: "other", 2: "unknown", 3: "chassis", 4: "backplane", 5: "container", 6: "psu", 7: "fan", 8: "sensor", 9: "module", 10: "port", 11: "stack", 12: "cpu", 13: "energy", 14: "battery", 15: "storage"}
 
 // entPhySensorType: 3 voltsAC 4 voltsDC 5 amperes 6 watts 7 hertz 8 celsius 9 percentRH 10 rpm 11 cmm 12 truthvalue
-var sensorUnits = map[int64]string{3: "V AC", 4: "V DC", 5: "A", 6: "W", 7: "Hz", 8: "°C", 9: "%RH", 10: "rpm", 11: "cmm"}
+var sensorUnits = map[int64]string{3: "V AC", 4: "V DC", 5: "A", 6: "W", 7: "Hz", 8: "°C", 9: "%RH", 10: "rpm", 11: "cmm", 14: "dBm"}
 
 // entPhySensorOperStatus 1 ok 2 unavailable 3 nonoperational; CISCO-ENVMON states 1 normal 2 warning 3 critical 4 shutdown 5 notPresent 6 notFunctioning
 var sensorOper = map[int64]string{1: "ok", 2: "unavailable", 3: "failed"}
@@ -331,9 +332,13 @@ func sensorScale(s int64) float64 {
 	return f
 }
 
+var opticNameRE = regexp.MustCompile(`(?i)transceiver|optic|\b(?:sfp|xfp|qsfp|osfp|cfp|dom)\b|sfp\+|qsfp|\blane\b|rx power|tx power|receive power|transmit power|laser`)
+
 func snmpSensorKind(name string, t, class int64) string {
 	n := strings.ToLower(name)
 	switch {
+	case t != 12 && (t == 14 || opticNameRE.MatchString(name)): // the light of a transceiver and its own temperature and current: the Optics list, not the chassis temperatures
+		return "optic"
 	case t == 8 || strings.Contains(n, "temp"):
 		return "temperature"
 	case t == 10 || class == 7 || strings.Contains(n, "fan"):

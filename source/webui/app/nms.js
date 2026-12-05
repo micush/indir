@@ -739,8 +739,11 @@ VIEWS.devices = (() => {
       const res = sn.resources;
       if (!res) { clear(el).append(card("Health", h("div", { class: "empty" }, unsupported("resources") ? "This platform's driver does not read the device's health." : "Not read yet."))); return; }
       const charts = h("div", { class: "hostcharts" });
-      const sens = res.sensors || [];
+      const allSens = res.sensors || [];
+      const optics = allSens.filter((s) => s.kind === "optic");   // a transceiver's light and temperature: a list and a chart of their own
+      const sens = allSens.filter((s) => s.kind !== "optic");
       const order = { psu: 0, fan: 1, temperature: 2 };
+      optics.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
       sens.sort((a, b) => (order[a.kind] ?? 9) - (order[b.kind] ?? 9) || a.name.localeCompare(b.name, undefined, { numeric: true }));
       const why = DATAVIEW.notReported(res.details && res.details.unavailable);
       const mems = [...(res.memory || [])].sort((a, b) => !!a.pool - !!b.pool);
@@ -761,6 +764,8 @@ VIEWS.devices = (() => {
         ...(disks.length ? [h("div", { class: "hostcharts" }, diskCard, diskChart)] : [diskCard]),
         tableCard("Power, fans and sensors", ["Kind", "Name", "State", "Reading"], sens.map((s) => h("tr", {}, h("td", {}, s.kind), h("td", {}, s.name), h("td", {}, NMS.statePill(s.state)), h("td", { class: "num" }, sensorReading(s)))),
           () => [["Kind", "Name", "State", "Reading", "Units"], ...sens.map((s) => [s.kind, s.name, s.state || "", s.reading ?? "", s.units || ""])], [3]),
+        ...(optics.length ? [tableCard("Optics", ["Name", "State", "Reading"], optics.map((s) => h("tr", {}, h("td", {}, s.name), h("td", {}, NMS.statePill(s.state)), h("td", { class: "num" }, sensorReading(s)))),
+          () => [["Name", "State", "Reading", "Units"], ...optics.map((s) => [s.name, s.state || "", s.reading ?? "", s.units || ""])], [2])] : []),
         ...(why ? [why] : []));
       // one line per memory (or file system), in the table's order; click a name in the legend to see that one alone
       const useChart = (box, title, ser, names, none) => {
@@ -788,6 +793,12 @@ VIEWS.devices = (() => {
         if (gs && temps.length) {
           const cls = ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8"];
           charts.append(QCHARTS.lineChart("Temperatures", gs.d, temps.slice(0, 8).map((n, k) => { const v = gs.col(n); return { label: n, cls: cls[k], values: v, text: (i) => NMS.num(v[i]) + " °C" }; }), { unit: "°C", floor: 40, axis: (v) => Math.round(v) + " °C", legend: true, legendBelow: true }));
+        }
+        // the light of the transceivers: the weakest receivers first (a fibre or an optic that is failing shows here before the link drops)
+        const lights = optics.filter((s) => s.units === "dBm" && s.reading != null && /rx|receive/i.test(s.name)).sort((a, b) => a.reading - b.reading).map((s) => s.name);
+        if (gs && lights.length) {
+          const cls = ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8"];
+          charts.append(QCHARTS.lineChart("Receive power, the weakest", gs.d, lights.slice(0, 8).map((n, k) => { const v = gs.col(n, (x) => Math.max(0, x + 60)); return { label: n.replace(/ Rx power$/i, ""), cls: cls[k], values: v, text: (i) => NMS.num(v[i] - 60, 2) + " dBm" }; }), { unit: "dBm", floor: 60, axis: (v) => NMS.num(v - 60, 0) }));   // the chart draws from 0 and takes no negative value: dBm is drawn 60 up
         }
         const gu = NMS.grid(us, pollS);
         if (gu && gu.col("uptime").some((v) => v >= 0)) {   // a drop is a restart

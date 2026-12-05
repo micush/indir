@@ -1,6 +1,9 @@
 package device
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func vendorRes(t *testing.T, sysOID string, extra ...snmpVar) Resources {
 	t.Helper()
@@ -105,5 +108,42 @@ func TestVendorLeavesStandardAnswers(t *testing.T) {
 	r := vendorRes(t, "1.3.6.1.4.1.99999.1", vGauge(oFgCPU, 77))
 	if r.CPU != nil || r.Details.Unavailable["cpu"] == "" {
 		t.Errorf("an unknown maker's device got a Fortinet figure: %+v %v", r.CPU, r.Details.Unavailable)
+	}
+}
+
+func TestVendorJuniperOptics(t *testing.T) {
+	r := vendorRes(t, "1.3.6.1.4.1.2636.1.1.1.2.21",
+		vStr(oIfName+".5", "et-0/0/1"), vStr(oIfName+".6", "et-0/0/2"), vStr(oIfName+".7", "et-0/0/3"),
+		// 1: good light, 2: receive power below the low alarm limit, 3: an empty cage
+		vInt(oJdRx+".5.0", -250), vInt(oJdTx+".5.0", -180), vInt(oJdTemp+".5.0", 38), vInt(oJdRxLoAl+".5.0", -1500), vInt(oJdRxLoWn+".5.0", -1200), vInt(oJdRxHiAl+".5.0", 300),
+		vInt(oJdRx+".6.0", -1650), vInt(oJdTx+".6.0", -200), vInt(oJdTemp+".6.0", 41), vInt(oJdRxLoAl+".6.0", -1500), vInt(oJdRxLoWn+".6.0", -1200),
+		vInt(oJdRx+".7.0", -4000), vInt(oJdTx+".7.0", -4000), vInt(oJdTemp+".7.0", 0))
+	s := sensorsByName(r)
+	if x := s["et-0/0/1 Rx power"]; x.Kind != "optic" || x.Units != "dBm" || x.Reading == nil || *x.Reading != -2.5 || x.State != "ok" {
+		t.Errorf("good light: %+v", x)
+	}
+	if x := s["et-0/0/2 Rx power"]; x.State != "critical" || *x.Reading != -16.5 {
+		t.Errorf("below the low alarm: %+v", x)
+	}
+	if s["et-0/0/2 Tx power"].State != "ok" || s["et-0/0/1 temperature"].Units != "°C" {
+		t.Errorf("tx, temperature: %+v", r.Sensors)
+	}
+	for n := range s {
+		if strings.HasPrefix(n, "et-0/0/3") {
+			t.Errorf("an empty cage listed: %s", n)
+		}
+	}
+}
+
+func TestSensorKindOptic(t *testing.T) {
+	for name, want := range map[string]string{
+		"TenGigabitEthernet1/0/1 Transceiver Receive Power Sensor": "optic", "Ethernet1/1 DOM Rx Power sensor": "optic", "Gi1/0/49 SFP+ temperature": "optic",
+		"Switch 1 - Inlet Temperature Sensor": "temperature", "Switch 1 FAN 1": "fan", "Power Supply 1": "psu"} {
+		if got := snmpSensorKind(name, 0, 0); got != want {
+			t.Errorf("%s: %s, want %s", name, got, want)
+		}
+	}
+	if snmpSensorKind("anything", 14, 0) != "optic" {
+		t.Error("a dBm sensor is a transceiver's")
 	}
 }

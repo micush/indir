@@ -26,6 +26,18 @@ const (
 	oJnxTemp   = "1.3.6.1.4.1.2636.3.1.13.1.7"
 	oJnxCPU    = "1.3.6.1.4.1.2636.3.1.13.1.8"
 	oJnxBuffer = "1.3.6.1.4.1.2636.3.1.13.1.11"
+	// JUNIPER-DOM-MIB jnxDomCurrentTable, by ifIndex (and lane): power in 0.01 dBm, temperature in °C, with the transceiver's own alarm and warning limits
+	oJdRx     = "1.3.6.1.4.1.2636.3.60.1.1.1.1.5"
+	oJdTx     = "1.3.6.1.4.1.2636.3.60.1.1.1.1.7"
+	oJdTemp   = "1.3.6.1.4.1.2636.3.60.1.1.1.1.8"
+	oJdRxHiAl = "1.3.6.1.4.1.2636.3.60.1.1.1.1.9"
+	oJdRxLoAl = "1.3.6.1.4.1.2636.3.60.1.1.1.1.10"
+	oJdRxHiWn = "1.3.6.1.4.1.2636.3.60.1.1.1.1.11"
+	oJdRxLoWn = "1.3.6.1.4.1.2636.3.60.1.1.1.1.12"
+	oJdTxHiAl = "1.3.6.1.4.1.2636.3.60.1.1.1.1.17"
+	oJdTxLoAl = "1.3.6.1.4.1.2636.3.60.1.1.1.1.18"
+	oJdTxHiWn = "1.3.6.1.4.1.2636.3.60.1.1.1.1.19"
+	oJdTxLoWn = "1.3.6.1.4.1.2636.3.60.1.1.1.1.20"
 	// FORTINET-FORTIGATE-MIB: fgSystemInfo (memory in %, KB; disk in MB) and the hardware sensors
 	oFgCPU      = "1.3.6.1.4.1.12356.101.4.1.3.0"
 	oFgMem      = "1.3.6.1.4.1.12356.101.4.1.4.0"
@@ -109,9 +121,12 @@ func (i *ios) vendorResources(ctx context.Context, r *Resources) {
 			}
 		}
 	case "2636": // Juniper: the routing engines' CPU and buffer use, the temperature and state of every part
+		if !has("optic") {
+			r.Sensors = append(r.Sensors, i.juniperOptics(ctx)...)
+		}
 		descr := col(oJnxDescr)
 		if len(descr) == 0 {
-			return
+			break
 		}
 		state, temp, cpu, buf := col(oJnxState), col(oJnxTemp), col(oJnxCPU), col(oJnxBuffer)
 		var best, memPct float64
@@ -237,4 +252,45 @@ func firstNonEmpty(a, b string) string {
 		return a
 	}
 	return b
+}
+
+// juniperOptics reads JUNIPER-DOM-MIB: for each transceiver (and lane) its receive and transmit power and its temperature, each with a
+// state from the limits the transceiver itself reports (below the low alarm or above the high alarm: critical; past a warning limit:
+// warning).  A row with no light and no temperature is an empty cage.
+func (i *ios) juniperOptics(ctx context.Context) []Sensor {
+	col := func(o string) map[string]snmpVar { m, _ := i.c.column(ctx, o); return m }
+	rx, tx, temp := col(oJdRx), col(oJdTx), col(oJdTemp)
+	if len(rx)+len(tx)+len(temp) == 0 {
+		return nil
+	}
+	rxHA, rxLA, rxHW, rxLW := col(oJdRxHiAl), col(oJdRxLoAl), col(oJdRxHiWn), col(oJdRxLoWn)
+	txHA, txLA, txHW, txLW := col(oJdTxHiAl), col(oJdTxLoAl), col(oJdTxHiWn), col(oJdTxLoWn)
+	labels := i.ifLabels(ctx)
+	state := func(v int64, ha, la, hw, lw map[string]snmpVar, k string) string {
+		switch {
+		case la[k].Int != 0 && v <= la[k].Int || ha[k].Int != 0 && v >= ha[k].Int:
+			return "critical"
+		case lw[k].Int != 0 && v <= lw[k].Int || hw[k].Int != 0 && v >= hw[k].Int:
+			return "warning"
+		}
+		return "ok"
+	}
+	var out []Sensor
+	for _, k := range snmpKeys(rx) {
+		if rx[k].Int <= -4000 && tx[k].Int <= -4000 && temp[k].Int == 0 { // no transceiver in the cage
+			continue
+		}
+		ifx, lane, _ := strings.Cut(k, ".")
+		name := firstNonEmpty(labels[ifx], "interface "+ifx)
+		if lane != "" && lane != "0" {
+			name += " lane " + lane
+		}
+		out = append(out,
+			Sensor{Name: name + " Rx power", Kind: "optic", Units: "dBm", Reading: f64(float64(rx[k].Int) / 100), State: state(rx[k].Int, rxHA, rxLA, rxHW, rxLW, k)},
+			Sensor{Name: name + " Tx power", Kind: "optic", Units: "dBm", Reading: f64(float64(tx[k].Int) / 100), State: state(tx[k].Int, txHA, txLA, txHW, txLW, k)})
+		if t := temp[k].Int; t != 0 {
+			out = append(out, Sensor{Name: name + " temperature", Kind: "optic", Units: "°C", Reading: f64(float64(t)), State: "ok"})
+		}
+	}
+	return out
 }
