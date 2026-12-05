@@ -1,5 +1,10 @@
 # Changelog
 
+## [v175] - 2026-12-05 — Middle click opens a device in a new tab
+
+- **A middle click on a device in the Devices list (the table or the cards) opens that device in a new browser tab.** The tab's address is `#devices/<name>`, so the page can also be bookmarked or sent to a colleague; it opens on the Devices page with that device's page showing.
+- An ordinary click is unchanged, and the middle button no longer starts the browser's scroll cursor on a row.
+
 ## [v174] - 2026-12-05 — Layer 2 tab for NX-OS, EOS, Junos, FortiOS, PAN-OS and BIG-IP
 
 - **Every driver that reads over an API now reads the Layer 2 tables**, so the tab no longer hides on them (IOS-XE and ArubaOS-CX came in v172 and v173; the SNMP platforms, IOS-XR among them, always had it). Each table is read every 5 minutes:

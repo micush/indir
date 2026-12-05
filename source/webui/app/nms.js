@@ -69,6 +69,11 @@ const NMS = (() => {
   }
   // open: Devices on one device (VIEWS.devices is made further down this file, so it is looked up when called)
   const open = (name) => VIEWS.devices.open(name);
+  // a middle click opens the device in a new browser tab (the page reads "#devices/<name>" when it starts)
+  const middle = (name) => ({
+    onmousedown: (e) => { if (e.button === 1) e.preventDefault(); },   // no auto-scroll cursor
+    onauxclick: (e) => { if (e.button !== 1) return; e.preventDefault(); window.open(location.pathname + location.search + "#devices/" + encodeURIComponent(name), "_blank", "noopener"); },
+  });
   // the device's memory in use, as the daemon reckons it (device.MemoryPercent): the fullest memory the device reports as its
   // own, else its Processor pool, else the fullest pool that is not full by design (IOS-XE's lsmpi_io, the reserve pools)
   function memPct(ms) {
@@ -198,7 +203,7 @@ VIEWS.devices = (() => {
           const sn = r.snap || {}, res = sn.resources || {}, cpu = res.cpu ? res.cpu.now_percent : null, mem = NMS.memPct(res.memory), st = NMS.statusOf(r);
           return h("button", { type: "button", class: "devcard st-" + (st === "ok" && nal(r) ? "warn" : DEV_CLS[st]), style: listDrawn ? null : "animation-delay:" + Math.min(500, i * 20) + "ms",
             title: [r.name + " — " + platformName(r.platform), DEV_WORD[st] + (sn.detail ? ": " + sn.detail : ""), r.pin ? "pinned to " + r.pin : "", r.copy ? "backup node: " + nodeName(r.copy) : ""].filter(Boolean).join("\n"),
-            onclick: () => open(r.name), oncontextmenu: devMenu(r) },
+            onclick: () => open(r.name), ...middle(r.name), oncontextmenu: devMenu(r) },
             h("div", { class: "dc-head" }, h("span", { class: "dd-dot" }), h("span", { class: "dc-name" }, r.name), alertPill(r)),
             h("div", { class: "dc-sub" }, platformName(r.platform), r.address ? h("span", { class: "mono" }, r.address) : null),
             bar("CPU", cpu), bar("Mem", mem),
@@ -209,7 +214,7 @@ VIEWS.devices = (() => {
       } else {
         clear(tbody).append(...sorted.map((r) => {
           const sn = r.snap || {}, st = NMS.statusOf(r);
-          return h("tr", { class: "click" + (r.disabled ? " muted" : ""), tabindex: "0", onclick: () => open(r.name), onkeydown: (e) => { if (e.key === "Enter") open(r.name); },
+          return h("tr", { class: "click" + (r.disabled ? " muted" : ""), tabindex: "0", onclick: () => open(r.name), ...middle(r.name), onkeydown: (e) => { if (e.key === "Enter") open(r.name); },
             oncontextmenu: devMenu(r) },
           h("td", {}, (() => { const p = NMS.statusPill(st, sn.detail || null); if (st === "ok" && nal(r)) p.className = "pill warn"; return p; })()),   // answering, but with an open alert: amber
           h("td", {}, h("strong", {}, r.name)),
