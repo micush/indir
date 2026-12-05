@@ -451,7 +451,7 @@ VIEWS.devices = (() => {
     dev = name; devData = null; shownDev = null; kept.ifSel = null; kept.probeSel = null; kept.portSel = null; draw(); load(); }
   function back() { dev = null; devData = null; shownDev = null; draw(); load(); }
   // Configs hold what the network keeps secret: only a read/write account is offered the tab (the server refuses a read-only one too)
-  const TABS = ["Interfaces", "Health", "Services", "Ports", "Neighbors", "SLA", "Inventory", "Routing", "Wireless", "Flows", "Logs", "Events", "Alerts"].concat(state.session && state.session.read_only ? [] : ["Configs"]);
+  const TABS = ["Interfaces", "Health", "Services", "Ports", "Neighbors", "Layer 2", "SLA", "Inventory", "Routing", "Wireless", "Flows", "Logs", "Events", "Alerts"].concat(state.session && state.session.read_only ? [] : ["Configs"]);
   // The page of a device is refreshed every 30 s.  That must not cost the reader the place: the scroll position, what was typed
   // in a filter box and where the cursor was are taken before the refresh and put back after it.
   function saveView() {
@@ -483,7 +483,7 @@ VIEWS.devices = (() => {
         fact("Polled every", d.poll_s ? d.poll_s + " s" + (d.cluster_poll_s && d.poll_s !== d.cluster_poll_s ? " (its own; the cluster's is " + d.cluster_poll_s + " s)" : " (the cluster's interval)") : "–"),
         ...(sn.detail ? [h("div", { class: "nmsfact wide" }, h("span", { class: "muted" }, "Detail"), h("span", { class: sn.status === "bad" ? "bad" : "warn" }, sn.detail))] : [])));
     // Wireless is for a controller; Flows, Logs and Configs are there only when the inventory has a FlowDirector, LogDirector or ConfigDirector
-    const col = d.collectors || {}, hidden = (t) => (t === "Wireless" && !sn.wireless) || (t === "Flows" && !col.flow) || (t === "Logs" && !col.log) || (t === "Configs" && !col.cfg) || (t === "Services" && !["linux", "windows", "winrm"].includes(d.platform)) || (d.platform === "ping" && ["Interfaces", "Health", "Neighbors", "Inventory", "Routing", "Wireless"].includes(t));   // a ping device has only its latency
+    const col = d.collectors || {}, hidden = (t) => (t === "Wireless" && !sn.wireless) || (t === "Layer 2" && !sn.l2 && sn.unsupported && sn.unsupported.l2) || (t === "Flows" && !col.flow) || (t === "Logs" && !col.log) || (t === "Configs" && !col.cfg) || (t === "Services" && !["linux", "windows", "winrm"].includes(d.platform)) || (d.platform === "ping" && ["Interfaces", "Health", "Neighbors", "Layer 2", "Inventory", "Routing", "Wireless"].includes(t));   // a ping device has only its latency
     if (hidden(TABS[kept.tab])) kept.tab = TABS.findIndex((t) => !hidden(t));
     const buttons = TABS.map((t, i) => hidden(t) ? null : h("button", { type: "button", role: "tab", class: "dtab" + (i === kept.tab ? " on" : ""), "aria-selected": i === kept.tab ? "true" : "false", onclick: () => { kept.tab = i; drawDevice(); } }, t === "SLA" && d.platform === "ping" ? "Latency" : t)).filter(Boolean);
     const tabsRow = h("div", { class: "dtabs nmsdevwide", role: "tablist", "aria-label": "Device parts" }, buttons), next = h("div", {});
@@ -888,6 +888,28 @@ VIEWS.devices = (() => {
         ns.map((n) => h("tr", { oncontextmenu: n.remote_addr ? rowMenu(netToolMenu(n.remote_addr)) : null }, h("td", {}, (n.protocol || "").toUpperCase()), h("td", {}, n.local_port), h("td", {}, h("strong", {}, n.remote_name || "–")), h("td", {}, n.remote_port || "–"), h("td", { class: "mono" }, n.remote_addr || "–"), h("td", { class: "trunc", title: n.remote_desc || "" }, n.remote_desc || ""))),
         () => [["Protocol", "Local port", "Neighbor", "Its port", "Address", "Description"], ...ns.map((n) => [n.protocol, n.local_port, n.remote_name, n.remote_port, n.remote_addr, n.remote_desc])]),
       h("p", { class: "hint" }, "Read every 5 minutes" + (sn.neighbors_at ? ", last " + NMS.ago(sn.neighbors_at) : "") + ". BGP, OSPF, OSPFv3 and BFD sessions are under Routing."));
+      return;
+    }
+    case "Layer 2": {
+      const l2 = sn.l2 || {}, macs = l2.macs || [], arp = l2.arp || [], vlans = l2.vlans || [];
+      const why = DATAVIEW.notReported(l2.unavailable);
+      const counted = (name, shown, whole) => name + (whole ? " (" + whole.toLocaleString() + (whole > shown ? ", first " + shown.toLocaleString() + " kept" : "") + ")" : "");
+      const STATUS = { learned: "", self: "the device's own", static: "static", other: "other" };
+      clear(el).append(
+        tableCard(counted("MAC address table", macs.length, l2.mac_count), ["MAC address", "VLAN", "Port", "Status"],
+          macs.map((m) => h("tr", {}, h("td", { class: "mono" }, m.mac), h("td", { class: "num" }, m.vlan || "–"), h("td", {}, m.port || "–"), h("td", {}, STATUS[m.status] != null ? STATUS[m.status] || "learned" : m.status || ""))),
+          () => [["MAC address", "VLAN", "Port", "Status"], ...macs.map((m) => [m.mac, m.vlan || "", m.port, m.status])], [1], "", true, null,
+          sn.l2_err ? "" : l2.unavailable && l2.unavailable.mac ? "The device has no bridge table to read." : !sn.l2_at ? "Not read yet: the tables are read every 5 minutes." : "The device lists no MAC addresses."),
+        tableCard(counted("ARP and IPv6 neighbors", arp.length, l2.arp_count), ["IP address", "MAC address", "Interface", "Type", "State"],
+          arp.map((a) => h("tr", { oncontextmenu: rowMenu(netToolMenu(a.ip)) }, h("td", { class: "mono" }, a.ip), h("td", { class: "mono" }, a.mac), h("td", {}, a.interface || "–"), h("td", {}, a.type || "–"), h("td", {}, a.state || "–"))),
+          () => [["IP address", "MAC address", "Interface", "Type", "State"], ...arp.map((a) => [a.ip, a.mac, a.interface, a.type, a.state])], [], "", true, null,
+          l2.unavailable && l2.unavailable.arp ? "The device has no ARP table to read." : !sn.l2_at ? "Not read yet: the tables are read every 5 minutes." : "The device lists no neighbors."),
+        tableCard("VLANs", ["VLAN", "Name", "Ports (native VLAN)"],
+          vlans.map((v) => h("tr", {}, h("td", { class: "num" }, v.id), h("td", {}, v.name || "–"), h("td", {}, (v.ports || []).length > 12 ? v.ports.slice(0, 12).join(", ") + " … +" + (v.ports.length - 12) : (v.ports || []).join(", ") || "–"))),
+          () => [["VLAN", "Name", "Ports"], ...vlans.map((v) => [v.id, v.name, (v.ports || []).join(" ")])], [0], "", false, null, "The device lists no VLANs."),
+        h("p", { class: "hint" + (sn.l2_err ? " bad" : "") }, sn.l2_err ? "The tables could not be read: " + sn.l2_err + (sn.l2_at ? " (the last good read, " + NMS.ago(sn.l2_at) + ", is shown)." : ".")
+          : "Read over SNMP every 5 minutes" + (sn.l2_at ? ", last " + NMS.ago(sn.l2_at) : "") + ": Q-BRIDGE-MIB or BRIDGE-MIB for the MAC addresses, IP-MIB for ARP and IPv6 neighbors. The search box finds a MAC address in any common form (aabb.ccdd.eeff, aa-bb-cc-dd-ee-ff)."),
+        ...(why ? [why] : []));
       return;
     }
     case "SLA": {

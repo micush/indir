@@ -1,5 +1,14 @@
 # Changelog
 
+## [v163] - 2026-12-05 — Layer 2: MAC address, ARP and VLAN tables
+
+- **A Layer 2 tab on a device** (SNMP platforms): the bridge forwarding table (MAC address, VLAN, port, whether it was learned, static or the device's own), the ARP and IPv6 neighbor table (IP address, MAC address, interface, type, state) and the VLANs with their names and the ports that have each as their native VLAN. Each table has a filter, pages and a CSV download.
+- Read from Q-BRIDGE-MIB (BRIDGE-MIB on a device that only has the older one), IP-MIB's ipNetToPhysicalTable for IPv4 and IPv6 (ipNetToMediaTable on an older agent) and the VLAN names of Q-BRIDGE-MIB or Cisco's VTP MIB. Bridge port numbers are turned into interface names through dot1dBasePortIfIndex.
+- Read with the medium polls (every few minutes), at most 5000 MAC and 5000 ARP entries kept per device; the tab says how many the whole table has. A failed read is shown on the tab and keeps the last good tables, but does not turn the device amber. A device with none of these MIBs does not get the tab and is not asked again.
+- **Search** finds a MAC address in any form (`aa:bb:cc:dd:ee:ff`, `aabb.ccdd.eeff`, `aa-bb-cc-dd-ee-ff`, or a part of one), the IP address behind it, the VLAN by name, and the MAC address behind an IP address, on every device that has it.
+- **Assistant (MCP):** `nms_device` has a new part `l2`, with `l2_filter` (words that must all be in a row) and `max_l2`.
+- Not tried against a real device: the OIDs follow the MIBs and the tests use an agent written from them. API-based platforms (IOS-XE, NX-OS, EOS, ...) do not have the tab yet. Cisco's per-VLAN BRIDGE-MIB (`community@vlan`) is not read.
+
 ## [v162] - 2026-12-04 — re-issue of v161 so the retrying updater can be tested
 
 - No code changes from v161. Upgrading v161 → v162 is the first update built by the updater that retries a killed Go toolchain.

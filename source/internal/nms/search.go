@@ -24,6 +24,7 @@ import (
 //	routing    every value of the routing protocols as the device answered them        (Routing)
 //	inventory  component name, description, model, serial, vendor, revisions            (Inventory)
 //	probe      SLA probe ID, tag, type, target                                           (SLA)
+//	mac, arp   the MAC table (MAC address, VLAN, port), the ARP and neighbor table (IP, MAC, interface), and VLANs (Layer 2)
 //	event      what changed, the last 7 days                                              (Events)
 //
 // A query is words that must all be found in the same thing, case ignored.  An address (10.1.2.3) also finds the interfaces
@@ -86,6 +87,31 @@ func ParseQuery(q string) Query {
 		}
 	}
 	return out
+}
+
+// macDigits is the query as the hex digits of a MAC address (any of aa:bb:cc:dd:ee:ff, aabb.ccdd.eeff, aa-bb-cc, or twelve
+// digits), lower case without separators; "" when the query is not one.  Four digits are enough when a separator shows it is one.
+func (q Query) macDigits() string {
+	if len(q.Words) != 1 {
+		return ""
+	}
+	w, sep := q.Words[0], false
+	var b strings.Builder
+	for _, c := range w {
+		switch {
+		case c == ':' || c == '.' || c == '-':
+			sep = true
+		case (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'):
+			b.WriteRune(c)
+		default:
+			return ""
+		}
+	}
+	d := b.String()
+	if (sep && len(d) >= 4 && len(d) <= 12) || len(d) == 12 {
+		return d
+	}
+	return ""
 }
 
 // Empty is a query too short to search with.
@@ -291,6 +317,42 @@ func SearchSnapshot(sn *Snapshot, q Query) []Hit {
 			add(Hit{Kind: "inventory", Tab: "Inventory", Title: joinNon(" ", c.Name, ifNon(c.Name == "", c.Descr)), Text: joinNon(" · ", c.Model, ifNon(c.Serial != "", "serial "+c.Serial), c.Descr), Find: find, Score: sc})
 		}
 	}
+	if sn.L2 != nil {
+		hexq := q.macDigits()
+		macScore := func(mac string, fields ...string) int {
+			sc := q.score(append([]string{mac}, fields...)...)
+			if hexq != "" {
+				d := strings.ReplaceAll(mac, ":", "")
+				switch {
+				case d == hexq:
+					return 100
+				case strings.Contains(d, hexq) && sc < 60:
+					return 60
+				}
+			}
+			return sc
+		}
+		for _, m := range sn.L2.MACs {
+			vlan := ifNon(m.VLAN > 0, "VLAN "+strconv.Itoa(m.VLAN))
+			if sc := macScore(m.MAC, m.Port, vlan, m.Status); sc > 0 {
+				add(Hit{Kind: "mac", Tab: "Layer 2", Title: m.MAC, Text: joinNon(" · ", vlan, ifNon(m.Port != "", "port "+m.Port), m.Status), Find: m.MAC, Score: sc})
+			}
+		}
+		for _, a := range sn.L2.ARP {
+			sc := macScore(a.MAC, a.IP, a.Interface, a.Type, a.State)
+			if s := q.addrMatch(a.IP); s > sc {
+				sc = s
+			}
+			if sc > 0 {
+				add(Hit{Kind: "arp", Tab: "Layer 2", Title: a.IP, Text: joinNon(" · ", a.MAC, a.Interface, a.Type, a.State), Find: a.IP, Score: sc})
+			}
+		}
+		for _, v := range sn.L2.VLANs {
+			if sc := q.score("vlan "+strconv.FormatInt(v.ID, 10), v.Name); sc > 0 && v.Name != "" {
+				add(Hit{Kind: "vlan", Tab: "Layer 2", Title: "VLAN " + strconv.FormatInt(v.ID, 10), Text: joinNon(" · ", v.Name, ifNon(len(v.Ports) > 0, strconv.Itoa(len(v.Ports))+" port(s)")), Find: strconv.FormatInt(v.ID, 10), Score: sc})
+			}
+		}
+	}
 	for _, p := range sn.Probes {
 		sc := q.score(p.ID, p.Tag, p.Type, p.Target, p.State)
 		if s := q.addrMatch(p.Target); s > sc {
@@ -360,7 +422,7 @@ func (s *Service) Search(ctx context.Context, raw string) ([]Hit, []NodeError) {
 }
 
 // kindRank: which kind comes first among hits that score the same.
-var kindRank = map[string]int{"device": 0, "gateway": 1, "node": 2, "interface": 3, "peer": 4, "neighbor": 5, "route": 6, "inventory": 7, "probe": 8, "routing": 9, "setting": 10, "event": 11}
+var kindRank = map[string]int{"device": 0, "gateway": 1, "node": 2, "interface": 3, "peer": 4, "neighbor": 5, "route": 6, "mac": 6, "arp": 6, "vlan": 6, "inventory": 7, "probe": 8, "routing": 9, "setting": 10, "event": 11}
 
 // SortHits puts the best first: score, then kind, then device and title (numbers as numbers would be nicer; this is stable).
 func SortHits(hs []Hit) {

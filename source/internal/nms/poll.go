@@ -751,6 +751,24 @@ func (s *Service) read(ctx context.Context, d device.Device, c device.Credential
 			nu.Wireless, nu.WirelessAt = &wl, now
 		}
 	}
+	// The MAC, ARP and VLAN tables come with the medium polls.  A failed read is shown on the tab but does not make the device
+	// amber: a switch that will not hand over its bridge table is still answering.
+	if l, ok := drv.(device.L2er); ok && !nu.Unsupported["l2"] && ctx.Err() == nil {
+		lctx, lcancel := context.WithTimeout(s.baseCtx(), 2*time.Minute)
+		t, err := l.L2(lctx)
+		lcancel()
+		switch {
+		case err == nil:
+			nu.L2, nu.L2At, nu.L2Err = keepL2(t), now, ""
+		case errors.Is(err, device.ErrUnsupported):
+			if nu.Unsupported == nil {
+				nu.Unsupported = map[string]bool{}
+			}
+			nu.Unsupported["l2"] = true
+		default:
+			nu.L2Err = strings.TrimPrefix(err.Error(), "l2: ")
+		}
+	}
 	if _, derived := drv.(device.PeerDeriver); derived && !nu.Unsupported["routing"] {
 		// taken above from the routing protocols' answer (kept from the last poll when that read failed)
 	} else if pl, ok := drv.(device.PeerLister); ok && !nu.Unsupported["peers"] {
@@ -817,6 +835,23 @@ func (s *Service) read(ctx context.Context, d device.Device, c device.Credential
 		}
 	}
 	return
+}
+
+// keepL2 trims the MAC and ARP tables to what a snapshot keeps (the counts stay those of the whole tables).
+func keepL2(t device.L2) *device.L2 {
+	if t.MACCount == 0 {
+		t.MACCount = len(t.MACs)
+	}
+	if t.ARPCount == 0 {
+		t.ARPCount = len(t.ARP)
+	}
+	if len(t.MACs) > maxL2Kept {
+		t.MACs = t.MACs[:maxL2Kept]
+	}
+	if len(t.ARP) > maxL2Kept {
+		t.ARP = t.ARP[:maxL2Kept]
+	}
+	return &t
 }
 
 // Owner says which node polls a device now ("" when none), and whether that is this node.

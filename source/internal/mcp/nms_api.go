@@ -16,7 +16,7 @@ import (
 
 var nmsRanges = []string{"15m", "1h", "6h", "1d", "7d", "30d", "90d"}
 
-var nmsParts = []string{"interfaces", "health", "neighbors", "peers", "sla", "inventory", "routes", "routing"}
+var nmsParts = []string{"interfaces", "health", "neighbors", "peers", "sla", "inventory", "routes", "routing", "l2"}
 
 func nmsMCPTools() []mcpTool {
 	return []mcpTool{
@@ -31,11 +31,14 @@ func nmsMCPTools() []mcpTool {
 			desc: "What a device answered at its last poll. Facts (host name, vendor, model, serial, software, uptime) and status always; then the parts asked for (all but routes and routing by default): " +
 				"interfaces (state, speed, description, addresses and the traffic now: bits and packets a second, use %, errors and discards a second), health (CPU, memory pools, storage, power supplies, fans, temperatures and other sensors with their state), " +
 				"neighbors (LLDP and CDP), peers (BGP, OSPF, OSPFv3 and BFD sessions: state, AS, uptime, accepted prefixes, interface, VRF), sla (the device's own IP SLA / RPM probes: RTT, jitter, loss, MOS), " +
-				"inventory (components with serial numbers), routes (the routing table, the first `max_routes`), routing (the routing protocols as the device answered them, API platforms only). Each part has the time it was read (…_at).",
+				"inventory (components with serial numbers), routes (the routing table, the first `max_routes`), routing (the routing protocols as the device answered them, API platforms only), " +
+				"l2 (the MAC table: address, VLAN, port; the ARP and IPv6 neighbor table: IP, MAC, interface; and the VLANs; narrow with `l2_filter`, at most `max_l2` rows of each; SNMP platforms). Each part has the time it was read (…_at).",
 			props: []core.McpProp{{Name: "device", Typ: "string", Desc: "The device's name (nms_devices lists them).", Required: true},
 				{Name: "parts", Typ: "string", Desc: "Comma-separated: " + strings.Join(nmsParts, ", ") + ". Default: interfaces, health, neighbors, peers, sla, inventory."},
 				{Name: "interface", Typ: "string", Desc: "Only interfaces whose name contains this (case does not matter)."},
-				{Name: "max_routes", Typ: "integer", Desc: "Routes at most (default 200, up to 5000)."}},
+				{Name: "max_routes", Typ: "integer", Desc: "Routes at most (default 200, up to 5000)."},
+				{Name: "l2_filter", Typ: "string", Desc: "Part l2: only MAC and ARP rows holding all of these words (a MAC address, an IP address, a port, a VLAN number), case ignored."},
+				{Name: "max_l2", Typ: "integer", Desc: "Part l2: MAC rows and ARP rows at most (default 200, up to 5000)."}},
 			run: nmsDeviceRun},
 		{name: "nms_history", title: "A device's history", noNode: true,
 			desc: "A device's figures over a range, from the samples every node kept: kind if (one interface: in/out bits per second, packets per second, errors and discards per second, use %), " +
@@ -233,7 +236,54 @@ func nmsDeviceRun(c *mcpCtx) (any, error) {
 		}
 		out["routes"], out["route_count"], out["routes_at"] = rs, sn["route_count"], sn["routes_at"]
 	}
+	if parts["l2"] {
+		out["l2"], out["l2_at"] = nmsL2(sn["l2"], c.str("l2_filter"), c.num("max_l2", 200)), sn["l2_at"]
+		if e, ok := sn["l2_err"]; ok {
+			out["l2_err"] = e
+		}
+	}
 	return out, nil
+}
+
+// nmsL2 narrows the MAC and ARP tables of a device to the rows that hold every word of the filter, and to max rows each.
+func nmsL2(v any, filter string, max int) any {
+	l2, ok := v.(map[string]any)
+	if !ok {
+		return nil
+	}
+	if max < 1 || max > 5000 {
+		max = 200
+	}
+	words := strings.Fields(strings.ToLower(filter))
+	out := map[string]any{}
+	for k, x := range l2 {
+		out[k] = x
+	}
+	for _, k := range []string{"macs", "arp"} {
+		rows, _ := l2[k].([]any)
+		var keep []any
+		for _, r := range rows {
+			if len(keep) >= max {
+				break
+			}
+			b, _ := json.Marshal(r)
+			low := strings.ToLower(string(b))
+			all := true
+			for _, w := range words {
+				if !strings.Contains(low, w) {
+					all = false
+					break
+				}
+			}
+			if all {
+				keep = append(keep, r)
+			}
+		}
+		if rows != nil {
+			out[k] = keep
+		}
+	}
+	return out
 }
 
 func nmsHistoryRun(c *mcpCtx) (any, error) {

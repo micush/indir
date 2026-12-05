@@ -92,6 +92,9 @@ type Snapshot struct {
 	RoutesAt     int64               `json:"routes_at,omitempty"`
 	RoutesMore   bool                `json:"routes_more,omitempty"` // some routes still lack their next hops: read again at the next medium poll
 	RoutesErr    string              `json:"routes_err,omitempty"`  // why the last read of the routes failed (kept until one succeeds)
+	L2           *device.L2          `json:"l2,omitempty"`          // the MAC, ARP and VLAN tables
+	L2At         int64               `json:"l2_at,omitempty"`
+	L2Err        string              `json:"l2_err,omitempty"` // why the last read of them failed (kept until one succeeds)
 	Inventory    []device.Component  `json:"inventory,omitempty"`
 	InventoryAt  int64               `json:"inventory_at,omitempty"`
 	Errors       map[string]string   `json:"errors,omitempty"`
@@ -115,6 +118,7 @@ type Event struct {
 const (
 	eventsMaxBytes = 32 << 20
 	maxRoutesKept  = 5000 // the routes kept in a snapshot (the count is always the whole table's)
+	maxL2Kept      = 5000 // the MAC and the ARP entries kept in a snapshot (each count is always the whole table's)
 )
 
 // Store keeps one node's samples, snapshots and events on disk.

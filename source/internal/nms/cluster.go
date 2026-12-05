@@ -76,7 +76,7 @@ func handleQuery(rw http.ResponseWriter, r *http.Request, caller cluster.Cluster
 // light is a snapshot without its long parts, for lists.
 func light(sn *Snapshot) *Snapshot {
 	cp := *sn
-	cp.Ports, cp.Routes, cp.Inventory, cp.Routing, cp.Neighbors, cp.Wireless = nil, nil, nil, nil, nil, nil
+	cp.Ports, cp.Routes, cp.Inventory, cp.Routing, cp.Neighbors, cp.Wireless, cp.L2 = nil, nil, nil, nil, nil, nil, nil
 	if sn.Peers != nil {
 		for _, p := range sn.Peers.Peers {
 			switch {

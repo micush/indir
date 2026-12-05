@@ -57,7 +57,7 @@ The **Topology** view draws each gateway, the nodes that serve it and a square f
 
 ![Topology: one gateway, the node serving it and the devices it polls](snaps/topology.png)
 
-A **device page** has a tab for what it can report: Interfaces, Health (CPU, memory, storage, uptime and sensors, each with a chart), Services, Neighbors, SLA, Inventory, Routing, Flows, Logs, Configs and Events. Click an interface or a service and its charts open right under it. A device that stops answering shows as a gap in its charts rather than a line that just ends.
+A **device page** has a tab for what it can report: Interfaces, Health (CPU, memory, storage, uptime and sensors, each with a chart), Services, Neighbors, Layer 2 (the MAC address table, ARP and IPv6 neighbors, and VLANs of an SNMP switch or router; the search box finds a MAC address in any common form), SLA, Inventory, Routing, Flows, Logs, Configs and Events. Click an interface or a service and its charts open right under it. A device that stops answering shows as a gap in its charts rather than a line that just ends.
 
 **Monitor ▸ Alerts** lists the alerts of the whole cluster, no matter which node raised them, and **Monitor ▸ Events** is the log of everything the polls noticed changing. Both show times in your browser's time zone, or in UTC if you untick *Local time*.
 
