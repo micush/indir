@@ -23,7 +23,8 @@ func TestBackupsPushedToConfigDirector(t *testing.T) {
 	devs := []device.Device{
 		{Name: "sw1", Platform: "iosxe", Address: "10.0.0.1", Credential: "ssh", Tags: []string{"site=a", "Backup"}},
 		{Name: "fw1", Platform: "panos", Address: "10.0.0.2", Credential: "pan", Tags: []string{"backup"}, Insecure: true},
-		{Name: "sw2", Platform: "eos", Address: "10.0.0.3", Credential: "ssh"}, // no tag
+		{Name: "snmp1", Platform: "ios", Address: "10.0.0.5", Credential: "ssh", Tags: []string{"backup"}}, // SNMP, not Cisco IOS over SSH
+		{Name: "sw2", Platform: "eos", Address: "10.0.0.3", Credential: "ssh"},                             // no tag
 		{Name: "off", Platform: "eos", Address: "10.0.0.4", Credential: "ssh", Tags: []string{"backup"}, Disabled: true},
 		{Name: "cfg1", Platform: "cfgdir", Address: "10.7.0.1", Credential: "k", Tags: []string{"backup"}}, // a director is never backed up
 	}

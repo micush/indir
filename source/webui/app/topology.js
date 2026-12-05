@@ -462,7 +462,9 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
   function form(title, fields, onOk, okLabel, noSave) {
     const els = {}, hints = {};
     const grid = h("div", { class: "grid" }, fields.map((f) => {
-      els[f.k] = f.check
+      els[f.k] = f.pills
+        ? tagPicker(String(f.v || "").split(/\s+/), () => {}, f.pills, f.l)   // tags as pills
+        : f.check
         ? h("input", { type: "checkbox", checked: !!f.v })
         : f.multi
         ? h("select", { multiple: true, size: String(Math.min(Math.max(f.options.length, 3), 10)) }, f.options.map((o) => h("option", { value: o, selected: o === f.v }, o)))   // Shift-click and Ctrl-click pick several
@@ -489,7 +491,7 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
         els[f.k]._picked = () => { for (const o of sel.options) { if (o.selected) chosen.add(o.value); else chosen.delete(o.value); } return all.filter((o) => chosen.has(o)); };
         flt = h("div", { class: "listfilterbox" }, fin, count);
       }
-      return h("label", { class: "f" + (fields.length === 1 || f.wide ? " wide" : "") }, f.l, els[f.k], flt, f.hint || f.on ? hints[f.k] : null);
+      return h(f.pills ? "div" : "label", { class: "f" + (fields.length === 1 || f.wide ? " wide" : "") }, f.pills ? h("span", {}, f.l) : f.l, els[f.k], flt, f.hint || f.on ? hints[f.k] : null);
     }));
     for (const f of fields) if (f.on && f.initOn) f.on(els, () => {});
     const err = h("div", { "aria-live": "polite" });
@@ -693,13 +695,13 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
     const show = (els) => {
       const fresh = !els.pick || els.pick.value === NEW_DEV, newLogin = els.login.value === NEW_LOGIN;
       const bare = NO_LOGIN.has(els.platform.value);   // ping: an address is all it takes, no port, options, certificate or login
-      for (const k of ["many", "enable"]) if (els[k]) els[k].closest("label").style.display = fresh ? "none" : "";
-      for (const k of ["name", "platform", "address", "tags", "pin", "every"]) els[k].closest("label").style.display = fresh ? "" : "none";
-      for (const k of ["port", "opts", "cert", "login"]) els[k].closest("label").style.display = fresh && !bare ? "" : "none";
-      for (const k of ["user", "pass", "token"]) els[k].closest("label").style.display = fresh && !bare && newLogin ? "" : "none";
+      for (const k of ["many", "enable"]) if (els[k]) els[k].closest(".f").style.display = fresh ? "none" : "";
+      for (const k of ["name", "platform", "address", "tags", "pin", "every"]) els[k].closest(".f").style.display = fresh ? "" : "none";
+      for (const k of ["port", "opts", "cert", "login"]) els[k].closest(".f").style.display = fresh && !bare ? "" : "none";
+      for (const k of ["user", "pass", "token"]) els[k].closest(".f").style.display = fresh && !bare && newLogin ? "" : "none";
       const lh = LOGIN_HINTS[els.platform.value] || LOGIN_HINT_DEF;
       ["user", "pass", "token"].forEach((k, i) => {
-        const hint = els[k].closest("label").querySelector(".hint");
+        const hint = els[k].closest(".f").querySelector(".hint");
         if (hint) { hint.textContent = lh[i]; hint.title = lh[i]; }
       });
     };
@@ -725,7 +727,8 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
       } },
       { k: "port", l: "Port (optional)", v: pre && pre.port ? String(pre.port) : portDef(pre ? pre.platform : firstPlat), ph: "443" },
       { k: "opts", l: "Options (optional)", v: pre ? Object.entries(pre.options || {}).map(([a, b]) => a + "=" + b).join(" ") : "", ph: "snmp_version=3 auth=sha256 priv=aes" },
-      { k: "tags", l: "Tags (optional)", v: pre ? (pre.tags || []).join(" ") : "", ph: "site=dc1 role=core", hint: "Separated by spaces." },
+      { k: "tags", l: "Tags (optional)", v: pre ? (pre.tags || []).join(" ") : "", pills: () => [...new Set(["backup", ...((cv.cfg.settings && cv.cfg.settings.devices) || []).flatMap((x) => x.tags || [])])],
+        hint: "Space or Enter adds a tag." },
       { k: "cert", l: "Certificate", options: ["skip check", "check"], v: pre && !pre.insecure ? "check" : "skip check", hint: "Skip allows self-signed API certificates." },
       { k: "every", l: "Poll every", v: pre && pre.poll_s ? String(pre.poll_s) : "", ph: "cluster: " + ((cv.cfg.settings || {}).poll_s || 60) + " s",
         hint: "Seconds. Empty: the cluster's interval." },

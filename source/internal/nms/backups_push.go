@@ -42,7 +42,8 @@ func backupPayload(devs []device.Device, creds map[string]device.Credential) map
 	var out []map[string]any
 	used := map[string]bool{}
 	for _, d := range devs {
-		if d.Disabled || strings.HasSuffix(strings.ToLower(d.Platform), "dir") || d.Address == "" {
+		// "ios" here is the SNMP driver (any vendor), whose login is a community: not something to log in to over SSH
+		if d.Disabled || strings.HasSuffix(strings.ToLower(d.Platform), "dir") || strings.EqualFold(d.Platform, "ios") || d.Address == "" {
 			continue
 		}
 		tagged := false

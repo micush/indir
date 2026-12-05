@@ -1,5 +1,10 @@
 # Changelog
 
+## [v192] - 2026-12-05 — tags are pills
+
+- **The Tags box of the device dialog (Edit, Duplicate, Add; and the form on the Topology page) is a row of pills**: type a tag and press a space, a comma or Enter, the × on a pill takes it away, Backspace in the empty box takes the last one back. The tags already in use are offered while typing, and `backup` always is.
+- **A device of platform `ios` is not sent to ConfigDirector** (v191) even when it has the tag `backup`: in indir that platform is the SNMP driver for any vendor, whose login is a community, and ConfigDirector's `ios` is Cisco IOS over SSH. Back these devices up by adding them with the platform of their CLI or API (`iosxe`, `nxos`, `eos`, …) and a login that is a user and a password.
+
 ## [v191] - 2026-12-05 — ConfigDirector backs up the devices tagged `backup`, with nothing set up in it
 
 - **Every ConfigDirector in the inventory (platform `cfgdir`) is told which devices to back up: the enabled devices that have the tag `backup`**, with the logins they use (user, password, key or token, under the names they have here). It is sent when the ConfigDirector is added, within ten minutes of a change to a device, its tag or its login, and again every hour. Nothing has to be added in ConfigDirector: no devices, no indir address, no key for indir. Devices of the director platforms (`cfgdir`, `flowdir`, `logdir` and the like) are never sent.

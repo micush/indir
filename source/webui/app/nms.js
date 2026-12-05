@@ -280,7 +280,7 @@ VIEWS.devices = (() => {
     const gws = inv.gateways || [];
     const f = {
       name: inp(d.name, "core-sw1"), platform: sel(PLATFORMS, d.platform, PLATFORM_LABEL), address: inp(d.address, "10.0.0.2"), port: inp(d.port ? String(d.port) : portDef(d.platform)),
-      opts: inp(Object.entries(d.options || {}).map(([a, b]) => a + "=" + b).join(" "), "key=value, if the platform needs one"), tags: inp((d.tags || []).join(" "), "site=dc1 role=core"),
+      opts: inp(Object.entries(d.options || {}).map(([a, b]) => a + "=" + b).join(" "), "key=value, if the platform needs one"), tags: tagPicker(d.tags || [], () => {}, () => [...new Set(["backup", ...(inv.devices || []).flatMap((x) => x.tags || [])])], "Tags"),
       cert: sel(["skip check", "check"], d.insecure ? "skip check" : "check"), every: inp(d.poll_s ? String(d.poll_s) : ""),
       pin: sel([ANY, ...nodeNames], d.poll_node || ANY), login: sel(["", ...(inv.logins || []), NEWLOGIN], d.credential || (adding && ((inv.logins || [])[0] || NEWLOGIN)) || "", { "": "(none)" }),
       lname: inp("", "defaults to the device's name"), luser: inp("", "user name"), lpass: h("input", { type: "password", autocomplete: "new-password", value: "" }), ltoken: h("input", { type: "password", autocomplete: "new-password", value: "" }),
@@ -357,7 +357,7 @@ VIEWS.devices = (() => {
     } },
     h("div", { class: "grid" }, row("Name", f.name, adding ? (copyOf ? "A new name; everything else is copied from " + copyOf + "." : "") : "Renaming keeps the history under the old name."), row("Platform", f.platform), row("Address", f.address), row("Port (optional)", f.port),
       ...(adding ? [h("label", { class: "f wide" }, "Gateways", f.gw, h("span", { class: "hint" }, "The nodes of these gateways poll it (Ctrl-click for more than one)."))] : []),
-      row("Options (optional)", f.opts, "key=value, spaces between; services=a,b"), row("Tags (optional)", f.tags, "Separated by spaces."), row("Certificate", f.cert), row("Poll every", f.every, "Seconds. Empty: the cluster's interval."),
+      row("Options (optional)", f.opts, "key=value, spaces between; services=a,b"), h("div", { class: "f" }, h("span", {}, "Tags (optional)"), f.tags, h("span", { class: "hint" }, "Space or Enter adds a tag.")), row("Certificate", f.cert), row("Poll every", f.every, "Seconds. Empty: the cluster's interval."),
       row("Poll from", f.pin), row("Login", f.login, "Pick ＋ new login to make one here (or Configure ▸ Devices)."),
       ...[["Login name", f.lname, "Empty: the device's name."], ["User name", f.luser], ["Password", f.lpass], ["Token", f.ltoken, "Or a token instead; for SNMP v2c, the community."]].map(([l, el, hint]) => { const r = row(l, el, hint); lrows.push(r); return r; }), h("label", { class: "f check wide" }, f.off, "Off (not polled)")),
     err, h("div", { class: "toolbar" }, h("button", { class: "btn primary", type: "submit" }, adding ? "Add device" : "Save"), h("button", { class: "btn", type: "button", onclick: close }, "Cancel")))]);
