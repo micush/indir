@@ -1020,7 +1020,7 @@ function netToolDialog(kind, target) {
         say(r.found ? (r.kind === "name" ? target + " is " + r.name : target + " is " + r.addr) : r.error || "nothing found");
       } else if (kind === "oui") {
         const o = (await api("GET", "/api/oui?mac=" + q)).data;
-        say(o.mac + "\n" + (o.vendor ? "Manufacturer  " + o.vendor : o.random ? "A locally administered (made-up) address: phones and laptops use these, so no manufacturer is behind it." : o.multicast ? "A group (multicast) address." : "Not in the built-in list of the IEEE's registered manufacturers (early 2024)."));
+        say(o.mac + "\n" + (o.vendor ? o.vendor : o.random ? "A locally administered (made-up) address: phones and laptops use these, so no manufacturer is behind it." : o.multicast ? "A group (multicast) address." : "Not in the built-in list of the IEEE's registered manufacturers (early 2024)."));
       } else {
         const w = (await api("GET", "/api/whois?lookup=" + q)).data;
         const rows = whoisRows(w);
@@ -1028,7 +1028,7 @@ function netToolDialog(kind, target) {
       }
     } catch (e) { say("Error: " + e.message); }
   })();
-  const d = dialog((netToolTitles[kind] || "Manufacturer of") + " " + target, (close) => {
+  const d = dialog(kind === "oui" ? "Manufacturer" : netToolTitles[kind] + " " + target, (close) => {
     const end = () => { stop = true; clearTimeout(timer); close(); };
     return [hops, kind === "trace" ? raw : out, h("div", { class: "toolbar nettool-bar" }, h("button", { class: "btn", type: "button", autofocus: true, onclick: end }, "Close"))];
   });

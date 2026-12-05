@@ -1,5 +1,9 @@
 # Changelog
 
+## [v167] - 2026-12-05 — Manufacturer popup, shorter
+
+- The Manufacturer popup is titled just "Manufacturer" and shows the MAC address and the maker's name, without repeating the word.
+
 ## [v166] - 2026-12-05 — Manufacturer of a MAC address
 
 - **Right-click a MAC address ▸ Manufacturer** (Layer 2 tab: the MAC table, and the ARP and IPv6 neighbors, which keep Ping, Traceroute, Scan, Lookup and Whois for the IP address). It names the maker from the first three bytes. Addresses that are locally administered (the made-up ones phones and laptops use) are said to have no maker, and group addresses are called that.
