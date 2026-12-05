@@ -32,20 +32,22 @@ type queryMsg struct {
 	To     int64  `json:"to,omitempty"`
 	Max    int    `json:"max,omitempty"`
 	Query  string `json:"query,omitempty"` // search: what was typed
+	Bill   string `json:"bill,omitempty"`  // billing: one bill (empty: all of them)
 }
 
 type queryReply struct {
-	Snap    *Snapshot          `json:"snap,omitempty"`
-	Snaps   []*Snapshot        `json:"snaps,omitempty"`
-	Samples []Sample           `json:"samples,omitempty"`
-	Events  []Event            `json:"events,omitempty"`
-	Costs   map[string]float64 `json:"costs,omitempty"` // costs: the seconds a poll takes, of the devices this node polls
-	Done    bool               `json:"done,omitempty"`  // recheck: this node polls the device and has queued it
-	Owner   string             `json:"owner,omitempty"` // who this node thinks polls the device (snap)
-	Dash    []dashPart         `json:"dash,omitempty"`  // dash: the Dashboard's figures of the devices this node keeps
-	Hits    []Hit              `json:"hits,omitempty"`  // search: what this node found (search.go)
-	Svcs    []device.Service   `json:"svcs,omitempty"`  // services: every service of the host, listed by the node that polls it
-	Err     string             `json:"err,omitempty"`   // services: why it could not be listed
+	Snap    *Snapshot              `json:"snap,omitempty"`
+	Snaps   []*Snapshot            `json:"snaps,omitempty"`
+	Samples []Sample               `json:"samples,omitempty"`
+	Events  []Event                `json:"events,omitempty"`
+	Costs   map[string]float64     `json:"costs,omitempty"` // costs: the seconds a poll takes, of the devices this node polls
+	Done    bool                   `json:"done,omitempty"`  // recheck: this node polls the device and has queued it
+	Owner   string                 `json:"owner,omitempty"` // who this node thinks polls the device (snap)
+	Dash    []dashPart             `json:"dash,omitempty"`  // dash: the Dashboard's figures of the devices this node keeps
+	Hits    []Hit                  `json:"hits,omitempty"`  // search: what this node found (search.go)
+	Roll    map[string][]RollPoint `json:"roll,omitempty"`  // billing: the five-minute rollups of every billed interface, by bill|interface
+	Svcs    []device.Service       `json:"svcs,omitempty"`  // services: every service of the host, listed by the node that polls it
+	Err     string                 `json:"err,omitempty"`   // services: why it could not be listed
 	node    string
 }
 
@@ -143,6 +145,8 @@ func (s *Service) answer(m queryMsg) queryReply {
 		}
 	case "samples":
 		r.Samples = s.Store.Samples(m.Device, m.From, m.To)
+	case "billing":
+		r.Roll = s.answerBilling(m)
 	case "events":
 		r.Events = s.Store.Events(m.Device, m.From, m.To, m.Max)
 	case "dash":

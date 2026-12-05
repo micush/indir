@@ -1436,3 +1436,6 @@ svg.cv text.t2 { letter-spacing: .02em; }
 .hooks:empty { margin-top: 0; }
 .hooks-empty { margin: 1rem 0 0; padding: .9rem 1rem; border: 1px dashed var(--border); border-radius: 8px; text-align: center; }
 .hooks-bar { margin-top: 1.1rem; }
+.billmember { display: grid; grid-template-columns: 1fr 1fr auto; gap: .75rem; align-items: end; margin-bottom: .7rem; }
+.billmember .btn { height: 2.3rem; }
+@media (max-width: 640px) { .billmember { grid-template-columns: 1fr; } }

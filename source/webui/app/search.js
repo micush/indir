@@ -9,9 +9,9 @@
 const GSearch = (() => {
   const DEBOUNCE_MS = 250, FIRST = 60;
   const KIND = { device: "Device", gateway: "Gateway", node: "Node", interface: "Interface", peer: "Routing neighbor", neighbor: "LLDP/CDP",
-    route: "Route", routing: "Routing", inventory: "Inventory", probe: "SLA probe", event: "Event", setting: "Setting" };
+    route: "Route", routing: "Routing", inventory: "Inventory", probe: "SLA probe", mac: "MAC address", arp: "ARP / neighbor", vlan: "VLAN", event: "Event", setting: "Setting" };
   const PAGE = { cfg_general: "Configure ▸ Settings", cfg_groups: "Configure ▸ Gateways", cfg_mcp: "Configure ▸ MCP", cfg_privacy: "Configure ▸ Privacy",
-    cfg_devices: "Configure ▸ Devices", cfg_web: "Configure ▸ Web GUI", cfg_monitoring: "Configure ▸ Monitoring", cfg_alerts: "Configure ▸ Alerts",
+    cfg_devices: "Configure ▸ Devices", cfg_web: "Configure ▸ Web GUI", cfg_monitoring: "Configure ▸ Monitoring", cfg_alerts: "Configure ▸ Alerts", cfg_billing: "Configure ▸ Billing",
     cfg_backup: "Configure ▸ Backup", anycast: "Configure ▸ Anycast", nodes: "Monitor ▸ Cluster", topology: "Topology" };
   let root = null, input, list, seq = 0, timer = 0, hits = [], cur = -1, showAll = false, lastQ = "", info = "";
 

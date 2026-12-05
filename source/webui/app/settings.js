@@ -1012,6 +1012,85 @@ const alertsForm = (acfg) => {
   };
 };
 
+// Configure ▸ Billing: the bills, one card each.  A bill is the interfaces whose traffic is added up, how it is charged (the 95th
+// percentile of the five-minute averages, or the data moved) and what the fee is.  The report is Monitor ▸ Billing.
+const billingForm = (bcfg, deviceNames) => {
+  const bills = [];
+  const box = h("div", { class: "hooks" });
+  const changed = () => box.dispatchEvent(new Event("change", { bubbles: true }));   // the page saves what changed
+  const empty = h("div", { class: "hint hooks-empty" }, "No bills yet. A bill adds up the traffic of one or more interfaces and charges for it by the 95th percentile or by the data moved.");
+  const txt = (v, ph, label, type) => h("input", { type: type || "text", value: v == null ? "" : String(v), placeholder: ph || "", spellcheck: "false", autocomplete: "off", "aria-label": label, ...(type === "number" ? { min: "0", step: "any" } : {}) });
+  const sel = (opts, v, label) => h("select", { "aria-label": label }, opts.map(([k, l]) => h("option", { value: k, selected: k === v }, l)));
+  const names = (deviceNames || []).slice().sort();
+  function addBill(b) {
+    const r = { id: b.id || "", members: [] };
+    r.tag = txt(b.tag, "e.g. acme", "Tag");
+    r.name = txt(b.name, "ACME transit", "Bill name"); r.customer = txt(b.customer, "optional", "Customer");
+    r.kind = sel([["95th", "95th percentile"], ["transfer", "Data moved"]], b.kind || "95th", "How it is charged");
+    r.method = sel([["max", "The greater of in and out"], ["sum", "In plus out"], ["in", "In only"], ["out", "Out only"]], b.method || (b.kind === "transfer" ? "sum" : "max"), "What counts");
+    r.commit = txt(b.commit_mbps || "", "0", "Commit (Mb/s)", "number"); r.quota = txt(b.quota_gb || "", "0", "Quota (GB)", "number");
+    r.fee = txt(b.fee || "", "0", "Fee each period", "number"); r.perMbps = txt(b.per_mbps || "", "0", "Price for each Mb/s over the commit", "number"); r.perGB = txt(b.per_gb || "", "0", "Price for each GB over the quota", "number");
+    r.cur = txt(b.currency, "optional", "Currency"); const ord = (n) => n + ([11, 12, 13].includes(n) ? "th" : ({ 1: "st", 2: "nd", 3: "rd" })[n % 10] || "th");
+    r.day = sel(Array.from({ length: 28 }, (_, i) => [String(i + 1), i === 0 ? "the 1st (calendar month)" : "the " + ord(i + 1)]), String(b.period_day || 1), "A period starts on");
+    const kindBoxes = { commit: h("label", { class: "f" }, "Commit (Mb/s)", r.commit, h("span", { class: "hint" }, "what the fee pays for")), perMbps: h("label", { class: "f" }, "Price per Mb/s over", r.perMbps),
+      quota: h("label", { class: "f" }, "Quota (GB)", r.quota, h("span", { class: "hint" }, "what the fee pays for")), perGB: h("label", { class: "f" }, "Price per GB over", r.perGB) };
+    const sync = () => { const t = r.kind.value === "transfer"; kindBoxes.commit.hidden = kindBoxes.perMbps.hidden = t; kindBoxes.quota.hidden = kindBoxes.perGB.hidden = !t; };
+    r.kind.addEventListener("change", () => { if (r.kind.value === "transfer" && r.method.value === "max") r.method.value = "sum"; sync(); });
+    sync();
+    const memBox = h("div", { class: "billmembers" });
+    const addMember = (m) => {
+      const mr = { dev: names.length ? sel([["", "Device…"], ...names.map((n) => [n, n])].concat(m.device && !names.includes(m.device) ? [[m.device, m.device]] : []), m.device || "", "Device") : txt(m.device, "edge1", "Device"),
+        ifn: txt(m.interface, "Te0/0/1", "Interface") };
+      const dl = h("datalist", { id: "bm" + Math.random().toString(36).slice(2) });
+      mr.ifn.setAttribute("list", dl.id);
+      const load = async () => {
+        if (!mr.dev.value) return;
+        try { const d = (await api("GET", "/api/nms/device?name=" + encodeURIComponent(mr.dev.value))).data; clear(dl).append(...((d.snap && d.snap.ports) || []).map((p) => h("option", { value: p.name }))); } catch (_) { /* no list: the name is typed */ }
+      };
+      mr.dev.addEventListener("change", load); load();
+      mr.el = h("div", { class: "billmember" }, h("label", { class: "f" }, "Device", mr.dev), h("label", { class: "f" }, "Interface", mr.ifn, dl),
+        h("button", { type: "button", class: "btn danger", "aria-label": "Remove this interface", onclick: () => { r.members.splice(r.members.indexOf(mr), 1); mr.el.remove(); changed(); } }, "Remove"));
+      r.members.push(mr); memBox.append(mr.el);
+      return mr;
+    };
+    (b.members || []).forEach(addMember);
+    if (!(b.members || []).length && !b.tag) addMember({});
+    r.el = h("div", { class: "hookrow" },
+      h("div", { class: "grid" }, h("label", { class: "f" }, "Name", r.name), h("label", { class: "f" }, "Customer", r.customer),
+        h("label", { class: "f" }, "Charged by", r.kind), h("label", { class: "f" }, "What counts", r.method),
+        h("div", { class: "fsec" }, h("h3", {}, "Interfaces"), h("div", { class: "hint" }, "Their traffic is added up. Every five minutes counts as one slot.")),
+        h("label", { class: "f" }, "Every interface tagged", r.tag, h("span", { class: "hint" }, "tag an interface on its device’s Interfaces tab (right-click ▸ Tags…); it counts here from its next poll")),
+        h("div", { class: "f wide" }, memBox, h("div", { class: "toolbar" }, h("button", { type: "button", class: "btn", onclick: () => addMember({}) }, "Add an interface"))),
+        h("div", { class: "fsec" }, h("h3", {}, "Price")),
+        h("label", { class: "f" }, "Fee each period", r.fee), kindBoxes.commit, kindBoxes.quota, kindBoxes.perMbps, kindBoxes.perGB,
+        h("label", { class: "f" }, "Currency", r.cur, h("span", { class: "hint" }, "shown, never converted")), h("label", { class: "f" }, "A period starts on", r.day, h("span", { class: "hint" }, "UTC"))),
+      h("div", { class: "toolbar" }, h("button", { type: "button", class: "btn danger", onclick: () => { bills.splice(bills.indexOf(r), 1); r.el.remove(); empty.hidden = bills.length > 0; changed(); } }, "Remove this bill")));
+    bills.push(r); box.append(r.el); empty.hidden = bills.length > 0;
+    return r;
+  }
+  for (const b of (bcfg && bcfg.bills) || []) addBill(b);
+  empty.hidden = bills.length > 0;
+  const bar = h("div", { class: "toolbar hooks-bar" }, h("button", { type: "button", class: "btn primary", onclick: () => addBill({}).name.focus() }, "Add a bill"),
+    h("button", { type: "button", class: "btn", onclick: () => selectTab("billing") }, "Open the report"));
+  const num = (el) => { const v = Number(el.value); return Number.isFinite(v) && v > 0 ? v : 0; };
+  return {
+    el: h("div", {}, h("div", { class: "hint" }, "Charges interfaces by the 95th percentile of their five-minute averages (the way transit is sold) or by the data moved. Each node keeps the five-minute averages of what it polls for 800 days, so a bill has its history even after the raw samples are gone; a bill shows from the time it is added (as far back as the samples go)."),
+      box, empty, bar),
+    get() {
+      const out = bills.map((r) => {
+        const members = r.members.map((m) => ({ device: m.dev.value.trim(), interface: m.ifn.value.trim() })).filter((m) => m.device || m.interface);
+        const t = r.kind.value === "transfer";
+        return { ...(r.id ? { id: r.id } : {}), name: r.name.value.trim(), ...(r.tag.value.trim() ? { tag: r.tag.value.trim() } : {}), ...(r.customer.value.trim() ? { customer: r.customer.value.trim() } : {}), members,
+          ...(t ? { kind: "transfer" } : {}), ...(r.method.value !== (t ? "sum" : "max") ? { method: r.method.value } : {}),
+          ...(!t && num(r.commit) ? { commit_mbps: num(r.commit) } : {}), ...(t && num(r.quota) ? { quota_gb: num(r.quota) } : {}),
+          ...(num(r.fee) ? { fee: num(r.fee) } : {}), ...(!t && num(r.perMbps) ? { per_mbps: num(r.perMbps) } : {}), ...(t && num(r.perGB) ? { per_gb: num(r.perGB) } : {}),
+          ...(r.cur.value.trim() ? { currency: r.cur.value.trim() } : {}), ...(Number(r.day.value) > 1 ? { period_day: Number(r.day.value) } : {}) };
+      }).filter((b) => b.name || b.members.length || b.customer || b.tag);
+      return out.length ? { bills: out } : undefined;
+    },
+  };
+};
+
 // Configure ▸ Backup: three cards.  The servers are the shared settings (the settings.backup block); when backups run is a
 // Scheduler task (action "backup"), shown and created from the first card.  There is no archive password (since v188):
 // an old one in the settings is kept as it is, to open the archives it made.  The status and the restore
@@ -1435,6 +1514,8 @@ const makeConfigView = (only) => {
     }, 3000);
     const alerts = alertsForm(set.alerts);
     const alertsShared = () => { const a = alerts.get(); return a ? { alerts: a } : {}; };
+    const billing = billingForm(set.billing, (set.devices || []).map((d) => d.name));
+    const billingShared = () => { const b = billing.get(); return b ? { billing: b } : {}; };
     const backup = backupForm(set.backup, (sch) => { set.schedule = sch; if (state.cfg && state.cfg.settings) state.cfg.settings.schedule = sch; });
     const backupShared = () => { const b = backup.get(); return b ? { backup: b } : {}; };
     // what snmpd is doing, under the form (refreshed after every save)
@@ -1471,7 +1552,7 @@ const makeConfigView = (only) => {
       ...logs.get(),
       // keep what this form has no fields for (pauses, removed nodes, the order of the nodes, anycast addresses)
       groups: groups.map((g) => ({ ...(g.orig.paused ? { paused: true } : {}), ...(g.orig.paused_all ? { paused_all: true } : {}), ...(g.orig.excluded_nodes ? { excluded_nodes: g.orig.excluded_nodes } : {}), ...(g.orig.node_order ? { node_order: g.orig.node_order } : {}), ...(g.orig.paused_vips ? { paused_vips: g.orig.paused_vips } : {}), ...(g.orig.paused_vips_here ? { paused_vips_here: g.orig.paused_vips_here } : {}), ...(g.orig.extra_vips ? { extra_vips: g.orig.extra_vips } : {}), ...gwDevices(g.orig, devs.devices || []), ...g.fs.get() })),
-      settings: { ...(set.schedule ? { schedule: set.schedule } : {}), ...devs, ...devcreds.get(), ...devcheckShared(), ...snmpShared(), ...lldpShared(), ...topoShared(), ...privShared(), ...alertsShared(), ...backupShared() },
+      settings: { ...(set.schedule ? { schedule: set.schedule } : {}), ...devs, ...devcreds.get(), ...devcheckShared(), ...snmpShared(), ...lldpShared(), ...topoShared(), ...privShared(), ...alertsShared(), ...billingShared(), ...backupShared() },
       // the certificate is managed under Web GUI; keep any file paths already in the config
       web: { cert_file: cfg.web.cert_file || "", key_file: cfg.web.key_file || "", ...web.get(), ...sso.get(), ...ldap.get() },
       cluster: cluster.get(),
@@ -1672,6 +1753,7 @@ const makeConfigView = (only) => {
       ["privacy", "Privacy", priv.el],
       ["monitoring", "Monitoring", monitoringTabs()],
       ["alerts", "Alerts", section("Alerts", alerts.el)],
+      ["billing", "Billing", section("Billing", billing.el)],
       ["backup", "Backup", backup.el],
     ];
     for (const [pid, , el] of panels) el.hidden = pid !== tab;
@@ -1745,4 +1827,4 @@ const makeConfigView = (only) => {
     },
   };
 };
-for (const id of ["general", "groups", "mcp", "privacy", "devices", "web", "sso", "ldap", "monitoring", "alerts", "backup"]) VIEWS["cfg_" + id] = makeConfigView(id);
+for (const id of ["general", "groups", "mcp", "privacy", "devices", "web", "sso", "ldap", "monitoring", "alerts", "billing", "backup"]) VIEWS["cfg_" + id] = makeConfigView(id);

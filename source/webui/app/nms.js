@@ -417,6 +417,20 @@ VIEWS.devices = (() => {
     h("div", { class: "toolbar" }, h("button", { class: "btn primary", type: "submit" }, "Save"), h("button", { class: "btn", type: "button", onclick: close }, "Cancel")))]);
   }
 
+  // Tags on an interface: what a bill (Configure ▸ Billing) can take every interface with a tag by
+  function ifTagsDialog(name, port, cur) {
+    const err = h("div"), box = h("input", { type: "text", value: (cur || []).join(" "), placeholder: "transit acme", spellcheck: "false" });
+    dialog("Tags of " + port.name + " on " + name, (close) => [h("form", { onsubmit: async (e) => {
+      e.preventDefault();
+      const tags = [...new Set(box.value.split(/[\s,;]+/).filter(Boolean))];
+      if (tags.some((t) => t.length > 40)) { errorBox(err, "A tag is 40 characters at most."); return; }
+      try { await invChange(name, { if_tags: { [port.name]: tags } }); close(); load(); } catch (ex) { errorBox(err, ex.message); }
+    } },
+    h("p", {}, "Words that label this interface, separated by spaces. A bill can charge every interface that has a tag, on any device."),
+    h("label", { class: "f" }, "Tags", box), err,
+    h("div", { class: "toolbar" }, h("button", { class: "btn primary", type: "submit" }, "Save"), h("button", { class: "btn", type: "button", onclick: close }, "Cancel")))]);
+  }
+
   // Ports tab: the TCP ports the polling node tries to connect to on the device's address, every poll
   const portText = (l) => (l || []).map((p) => p.port).join(" ");
   // how: "all" (the whole list), "add" (more ports, added to it) or a port number (that one is replaced by what is typed)
@@ -663,19 +677,21 @@ VIEWS.devices = (() => {
     case "Interfaces": {
       const rates = devData.rates || {};
       const lrates = devData.link_rates || {};
+      const itags = devData.if_tags || {};
       const ports = sn.ports || [];
       const rateTxt = (m) => (m >= 1000 ? m / 1000 + " Gb/s" : m + " Mb/s");
       // A click on an interface opens its charts in a row of their own just under it, small and side by side; a click on it
       // again closes them.  Pointing at a chart shows it large over the page until the pointer leaves it.
-      const COLS = 11;   // (right-click an interface: Set provider rate…)
+      const COLS = 12;   // (right-click an interface: Set provider rate…)
       // an interface's addresses, one a line; IPv6 link-local ones (fe80::) dimmed
       const addrCell = (l) => h("td", { class: "addrs" }, ...(l && l.length ? l.flatMap((a, k) => [...(k ? [h("br")] : []), h("span", { class: /^fe80:/i.test(a) ? "muted" : "" }, a)]) : ["–"]));
       const charts = h("div", { class: "ifstrip" });
       const rows = ports.flatMap((p) => {
         const r = rates[p.name], admin = p.admin_up === false, oper = p.oper_up, on = kept.ifSel === p.name;
         const lr = lrates[p.name];
-        const tr = h("tr", { class: "click" + (on ? " sel" : "") + (admin ? " muted" : ""), oncontextmenu: canEdit() ? rowMenu([["Set provider rate…", () => linkRateDialog(dev, p, lr)]]) : null, "aria-expanded": on ? "true" : "false", onclick: () => { kept.ifSel = on ? null : p.name; drawTab(); } },
-          h("td", {}, h("strong", {}, p.name)), h("td", { class: "trunc", title: p.description || "" }, p.description || ""), addrCell(p.addresses),
+        const tr = h("tr", { class: "click" + (on ? " sel" : "") + (admin ? " muted" : ""), oncontextmenu: canEdit() ? rowMenu([["Set provider rate…", () => linkRateDialog(dev, p, lr)], ["Tags…", () => ifTagsDialog(dev, p, itags[p.name])]]) : null, "aria-expanded": on ? "true" : "false", onclick: () => { kept.ifSel = on ? null : p.name; drawTab(); } },
+          h("td", {}, h("strong", {}, p.name)), h("td", { class: "trunc", title: p.description || "" }, p.description || ""),
+          h("td", {}, ...(itags[p.name] || []).map((t) => h("span", { class: "pill" }, t))), addrCell(p.addresses),
           h("td", {}, admin ? h("span", { class: "pill" }, "admin down") : oper == null ? "–" : h("span", { class: "pill " + (oper ? "ok" : "bad") }, oper ? "up" : "down")),
           h("td", { class: "num", title: lr ? "port " + (p.speed_mbps ? rateTxt(p.speed_mbps) : "speed unknown") + "; the provider's rate is used for In use / Out use (right-click to change)" : "" },
             lr ? h("span", {}, (lr.in_mbps ? rateTxt(lr.in_mbps) : "port") + " ↓ / " + (lr.out_mbps ? rateTxt(lr.out_mbps) : "port") + " ↑") : p.speed_mbps ? rateTxt(p.speed_mbps) : "–"),
@@ -685,9 +701,9 @@ VIEWS.devices = (() => {
           h("td", { class: "num" + (r && (r.in_disc || r.out_disc) ? " warn" : "") }, r ? NMS.perSec(r.in_disc + r.out_disc) : "–"));
         return on ? [tr, h("tr", { class: "ifchartsrow" }, h("td", { colspan: COLS }, charts))] : [tr];
       });
-      clear(el).append(tableCard("Interfaces", ["Name", "Description", "Addresses", "State", "Speed", "In", "Out", "In use", "Out use", "Errors", "Discards"], rows,
-        () => [["Name", "Description", "Addresses", "Admin up", "Oper up", "Speed (Mb/s)", "In (b/s)", "Out (b/s)", "Errors (/s)", "Discards (/s)"], ...ports.map((p) => { const r = rates[p.name] || {}; return [p.name, p.description || "", (p.addresses || []).join(" "), p.admin_up, p.oper_up, p.speed_mbps || "", r.in_bps ?? "", r.out_bps ?? "", r.in_err + r.out_err || "", r.in_disc + r.out_disc || ""]; })], [4, 5, 6, 7, 8, 9, 10], "tight nmsports"),
-        ...(kept.ifSel ? [] : [h("p", { class: "hint" }, "Click an interface to see its traffic over time under it; point at a chart to enlarge it. Right-click one to set the rate your provider sells on it.")]));
+      clear(el).append(tableCard("Interfaces", ["Name", "Description", "Tags", "Addresses", "State", "Speed", "In", "Out", "In use", "Out use", "Errors", "Discards"], rows,
+        () => [["Name", "Description", "Tags", "Addresses", "Admin up", "Oper up", "Speed (Mb/s)", "In (b/s)", "Out (b/s)", "Errors (/s)", "Discards (/s)"], ...ports.map((p) => { const r = rates[p.name] || {}; return [p.name, p.description || "", (itags[p.name] || []).join(" "), (p.addresses || []).join(" "), p.admin_up, p.oper_up, p.speed_mbps || "", r.in_bps ?? "", r.out_bps ?? "", r.in_err + r.out_err || "", r.in_disc + r.out_disc || ""]; })], [5, 6, 7, 8, 9, 10, 11], "tight nmsports"),
+        ...(kept.ifSel ? [] : [h("p", { class: "hint" }, "Click an interface to see its traffic over time under it; point at a chart to enlarge it. Right-click one to set the rate your provider sells on it or to tag it (a bill can charge every interface with a tag).")]));
       if (!kept.ifSel) return;
       charts.append(h("div", { class: "empty" }, "Loading…"));
       try {
@@ -1243,5 +1259,101 @@ VIEWS.events = (() => {
       load();
     },
     async poll() { if (Date.now() - lastAt >= 15000) await load(); },
+  };
+})();
+
+// ── Monitor ▸ Billing  (API: GET /api/nms/billing) ─────
+// The bills for a period: what each interface group carried, its 95th percentile (or the data moved) and what is owed.  A row opens the bill:
+// a chart of its five-minute slots with the billable rate drawn across, and what each interface carried.
+VIEWS.billing = (() => {
+  let bad, body, lastAt = 0, seq = 0, list = null, detail = null;
+  const kept = { ago: 0, bill: "" };
+  const money = (b, v) => (b.currency ? b.currency + " " : "") + Number(v || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const day = (t) => new Date(t * 1000).toISOString().slice(0, 10);
+  const span = (b) => day(b.from) + " → " + day(b.to - 1) + (b.open ? " (so far)" : "");
+  const mbps = (v) => NMS.bits(v);
+  const gb = (v) => (v / 1e9).toLocaleString(undefined, { maximumFractionDigits: 2 }) + " GB";
+  const kindWord = (b) => (b.kind === "transfer" ? "Data moved" : "95th percentile");
+  const methodWord = (b) => ({ max: "the greater of in and out", sum: "in plus out", in: "in only", out: "out only" })[b.method] || b.method;
+  const covPill = (b) => h("span", { class: "pill " + (b.coverage >= 99 ? "ok" : b.coverage >= 90 ? "warn" : "bad"), title: b.slots.toLocaleString() + " of " + b.expected.toLocaleString() + " five-minute slots" }, b.expected ? b.coverage.toFixed(1) + "%" : "–");
+  const billed = (b) => (b.kind === "transfer" ? gb(b.total_bytes) : mbps(b.billable_bps));
+  const included = (b) => (b.kind === "transfer" ? (b.quota_gb ? b.quota_gb.toLocaleString() + " GB" : "–") : b.commit_mbps ? b.commit_mbps.toLocaleString() + " Mb/s" : "–");
+  const csvRows = (bs) => () => [["Bill", "Customer", "Period start (UTC)", "Period end (UTC)", "Charged by", "Counts", "Coverage (%)", "In 95th (bit/s)", "Out 95th (bit/s)", "Billable (bit/s)", "Peak (bit/s)", "Data in (bytes)", "Data out (bytes)", "Included", "Over", "Fee", "Currency", "Charge"],
+    ...bs.map((b) => [b.name, b.customer || "", day(b.from), day(b.to - 1), kindWord(b), methodWord(b), b.coverage.toFixed(1), Math.round(b.in95_bps), Math.round(b.out95_bps), Math.round(b.billable_bps), Math.round(b.peak_bps), Math.round(b.in_bytes), Math.round(b.out_bytes), included(b), b.over.toFixed(3), b.fee || 0, b.currency || "", b.charge])];
+
+  function drawDetail(b) {
+    const members = h("div", { class: "card" }, h("header", { class: "bar" }, h("h2", {}, tc("What each interface carried")), h("span", { class: "grow" }),
+      csvButton(b.name + " interfaces", () => [["Device", "Interface", "Slots", "Average in (bit/s)", "Average out (bit/s)", "In 95th (bit/s)", "Out 95th (bit/s)", "Data in (bytes)", "Data out (bytes)"],
+        ...b.members.map((m) => [m.device, m.interface, m.slots, Math.round(m.avg_in_bps), Math.round(m.avg_out_bps), Math.round(m.in95_bps), Math.round(m.out95_bps), Math.round(m.in_bytes), Math.round(m.out_bytes)])])),
+      h("div", { class: "body flush" }, h("div", { class: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, ["Device", "Interface", "Slots", "Average in", "Average out", "95th in", "95th out", "Data in", "Data out"].map((c, i) => h("th", { class: i >= 2 ? "num" : "" }, c)))),
+        h("tbody", {}, b.members.map((m) => h("tr", {}, h("td", {}, h("a", { href: "#", onclick: (e) => { e.preventDefault(); VIEWS.devices.openAt(m.device, "Interfaces"); } }, m.device)), h("td", { class: "mono" }, m.interface), h("td", { class: "num" }, m.slots.toLocaleString()),
+          h("td", { class: "num" }, mbps(m.avg_in_bps)), h("td", { class: "num" }, mbps(m.avg_out_bps)), h("td", { class: "num" }, mbps(m.in95_bps)), h("td", { class: "num" }, mbps(m.out95_bps)), h("td", { class: "num" }, gb(m.in_bytes)), h("td", { class: "num" }, gb(m.out_bytes)))))))));
+    const pts = b.chart || [], step = b.chart_step || 300;
+    let chart;
+    if (pts.length < 2) chart = h("div", { class: "card" }, h("div", { class: "body" }, h("div", { class: "empty" }, b.slots ? "Too few slots to draw." : "No traffic has been recorded for this bill in this period yet. The nodes add a slot every five minutes, from the samples of the interfaces.")));
+    else {
+      const start = pts[0][0] - (pts[0][0] % step), n = Math.round((pts[pts.length - 1][0] - start) / step) + 1;
+      const a = new Array(n).fill(-1), o = new Array(n).fill(-1), line = new Array(n).fill(b.kind === "transfer" ? -1 : b.billable_bps);
+      for (const p of pts) { const i = Math.min(n - 1, Math.round((p[0] - start) / step)); a[i] = p[1]; o[i] = p[2]; }
+      const d = { n, start, step, from: start, to: start + (n - 1) * step };
+      chart = QCHARTS.lineChart("Traffic", d,
+        [{ label: "In", cls: "t5", values: a, text: (i) => NMS.bits(a[i]) }, { label: "Out", cls: "t6", values: o, text: (i) => NMS.bits(o[i]) },
+          ...(b.kind === "transfer" ? [] : [{ label: "Billed (95th)", cls: "t1", values: line, text: () => NMS.bits(b.billable_bps) }])], { unit: "bits/s", floor: 1000, axis: (v) => NMS.bits(v) });
+    }
+    return [h("h3", { class: "nmssel" }, b.name, h("span", { class: "muted" }, "  " + span(b))), chart,
+      ...(step > 300 ? [h("p", { class: "hint" }, "Each point is the highest of " + (step / 300) + " five-minute slots (" + NMS.dur(step) + "), so the peaks show; the billed figure is worked out from every slot.")] : []), members];
+  }
+
+  function render() {
+    const bs = (list && list.bills) || [];
+    const tbody = h("tbody", {}, bs.map((b) => h("tr", { class: "click" + (kept.bill === b.id ? " sel" : ""), onclick: () => { kept.bill = kept.bill === b.id ? "" : b.id; detail = null; render(); if (kept.bill) loadDetail(); } },
+      h("td", {}, h("strong", {}, b.name), h("div", { class: "muted small" }, [kindWord(b), b.customer].filter(Boolean).join(" · "))), h("td", {}, covPill(b)),
+      h("td", { class: "num" }, b.kind === "transfer" ? gb(b.in_bytes) : mbps(b.in95_bps)), h("td", { class: "num" }, b.kind === "transfer" ? gb(b.out_bytes) : mbps(b.out95_bps)),
+      h("td", { class: "num" }, h("strong", {}, billed(b))), h("td", { class: "num" }, included(b)), h("td", { class: "num" + (b.over > 0 ? " warn" : "") }, b.over > 0 ? b.over.toLocaleString(undefined, { maximumFractionDigits: 2 }) + (b.kind === "transfer" ? " GB" : " Mb/s") : "–"),
+      h("td", { class: "num" }, h("strong", {}, money(b, b.charge))))));
+    const total = bs.reduce((m, b) => { m[b.currency || ""] = (m[b.currency || ""] || 0) + b.charge; return m; }, {});
+    const first = bs[0];
+    const agoSel = h("select", { "aria-label": "Billing period", onchange: (e) => { kept.ago = Number(e.target.value); kept.bill = ""; detail = null; load(); } },
+      Array.from({ length: 13 }, (_, i) => h("option", { value: String(i), selected: i === kept.ago }, i === 0 ? "This period" : i === 1 ? "Last period" : i + " periods ago")));
+    clear(body).append(
+      h("div", { class: "toolbar qbar" }, agoSel, h("span", { class: "grow" }), first ? h("span", { class: "muted" }, "Periods start on the day set for each bill, at 00:00 UTC. Showing " + span(first) + (bs.some((b) => b.from !== first.from) ? " and others" : "") + ".") : null),
+      bs.length ? h("div", { class: "card" }, h("header", { class: "bar" }, h("h2", {}, tc("Bills")), h("span", { class: "grow" }),
+          h("span", { class: "muted" }, Object.entries(total).filter(([, v]) => v > 0).map(([c, v]) => (c ? c + " " : "") + v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })).join(" + ") + (Object.values(total).some((v) => v > 0) ? " in all" : "")),
+          csvButton("Billing " + (first ? day(first.from) : ""), csvRows(bs))),
+        h("div", { class: "body flush" }, h("div", { class: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, ["Bill", "Coverage", "In", "Out", "Billed", "Included", "Over", "Charge"].map((c, i) => h("th", { class: i >= 2 ? "num" : "" }, c)))), tbody))))
+        : h("div", { class: "card" }, h("div", { class: "body" }, h("div", { class: "empty" }, "No bills yet. "), h("div", { class: "toolbar" }, h("button", { type: "button", class: "btn primary", onclick: () => selectTab("cfg_billing") }, "Add one under Configure ▸ Billing")))),
+      bs.length ? h("p", { class: "hint" }, "Click a bill for its chart and its interfaces. In and Out are the 95th percentiles (or the data moved), and Billed the one the charge is worked out from. The 95th percentile is taken of the five-minute averages, the highest 5 % thrown away; a slot with no samples counts for nothing, and Coverage says how much of the period there is. The period still running is charged as it stands.") : null,
+      ...(kept.bill && detail ? drawDetail(detail) : kept.bill ? [h("div", { class: "empty" }, "Loading…")] : []));
+  }
+  async function loadDetail() {
+    const my = ++seq, id = kept.bill;
+    try {
+      const r = await api("GET", "/api/nms/billing?bill=" + encodeURIComponent(id) + "&ago=" + kept.ago);
+      if (my !== seq || kept.bill !== id) return;
+      detail = (r.data.bills || [])[0] || null;
+      render();
+    } catch (e) { if (my === seq) fail(bad)(e); }
+  }
+  async function load() {
+    const my = ++seq;
+    try {
+      const r = await api("GET", "/api/nms/billing?ago=" + kept.ago);
+      if (my !== seq) return;
+      list = r.data;
+      clear(bad);
+      if ((r.data.node_errors || []).length) bad.append(h("div", { class: "msg warn" }, "Not every node answered (" + r.data.node_errors.map((e) => e.node).join(", ") + "): what they kept is missing from these figures."));
+      render();
+      lastAt = Date.now();
+      if (kept.bill) loadDetail();
+    } catch (e) { if (my === seq) fail(bad)(e); }
+  }
+  return {
+    mount(main) {
+      bad = h("div", { "aria-live": "polite" }); body = h("div", {});
+      main.append(bad, body);
+      if (list) render();
+      load();
+    },
+    async poll() { if (Date.now() - lastAt >= 60000) await load(); },
   };
 })();

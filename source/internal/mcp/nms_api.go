@@ -49,6 +49,13 @@ func nmsMCPTools() []mcpTool {
 				{Name: "range", Typ: "string", Desc: "Default 1h.", Enum: nmsRanges},
 				{Name: "points", Typ: "integer", Desc: "Points at most (50 to 1000, default 120)."}},
 			run: nmsHistoryRun},
+		{name: "nms_billing", title: "Bills: 95th percentile and data moved", noNode: true,
+			desc: "The bills of Configure ▸ Billing for one period: interfaces whose traffic is added up and charged by the 95th percentile of their five-minute averages (or by the data moved). " +
+				"Per bill: the period (from, to, open while it runs), how much of it is known (coverage %), the 95th percentile in and out and the billable rate (bits a second), the peak and average, the data moved (bytes), " +
+				"the commit or quota, what is over it, the charge (fee plus overage) and each interface's own figures. `ago` 0 is the current period, 1 the one before. Name a bill to get one.",
+			props: []core.McpProp{{Name: "bill", Typ: "string", Desc: "A bill's ID (as the first call lists them); empty: every bill."},
+				{Name: "ago", Typ: "integer", Desc: "Periods back: 0 (default) is the current one."}},
+			run: nmsBillingRun},
 		{name: "nms_events", title: "What changed on the devices", noNode: true,
 			desc: "The changes the polls found, newest first: devices that stopped or started answering, interfaces up and down, LLDP/CDP neighbors that came or went, BGP/OSPF/BFD sessions down, back or flapping, accepted prefixes that fell, " +
 				"power supplies, fans and sensors changing state, SLA probes failing, parts swapped (serial numbers), restarts and software changes. Each has severity (ok, info, warn, bad), the device, the subject and text.",
@@ -243,6 +250,29 @@ func nmsDeviceRun(c *mcpCtx) (any, error) {
 		}
 	}
 	return out, nil
+}
+
+func nmsBillingRun(c *mcpCtx) (any, error) {
+	q := url.Values{}
+	if v := c.str("bill"); v != "" {
+		q.Set("bill", v)
+	}
+	if ago := c.num("ago", 0); ago > 0 {
+		q.Set("ago", fmt.Sprint(ago))
+	}
+	b, err := nmsGet(c, "/api/nms/billing?"+q.Encode())
+	if err != nil {
+		return nil, err
+	}
+	d := nmsData(b)
+	if bills, ok := d["bills"].([]any); ok {
+		for _, x := range bills {
+			if m, ok := x.(map[string]any); ok {
+				delete(m, "chart") // the chart is for the page
+			}
+		}
+	}
+	return d, nil
 }
 
 // nmsL2 narrows the MAC and ARP tables of a device to the rows that hold every word of the filter, and to max rows each.

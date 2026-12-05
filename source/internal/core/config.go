@@ -489,6 +489,8 @@ type Settings struct {
 	Alerts *AlertsConfig `json:"alerts,omitempty"`
 	// Backup is the automatic off-host backup of Configure ▸ Backup (backup.go).
 	Backup *BackupConfig `json:"backup,omitempty"`
+	// Billing is the bills of Configure ▸ Billing (billing.go): interfaces charged by the 95th percentile or by the data moved.
+	Billing *BillingConfig `json:"billing,omitempty"`
 	// DeviceCheckSec and DeviceFactsMin are how often the devices are checked while nobody is looking at them (device.Monitor):
 	// a reach check every DeviceCheckSec seconds (30 to 3600; 0 is the default, 180) and the facts every DeviceFactsMin minutes (5 to
 	// 1440; 0 is the default, 360).  DeviceLiveCheckSec and DeviceLiveFactsMin are the same while someone is looking: 10 to 600
@@ -919,6 +921,14 @@ func (dc *DaemonConfig) Validate() error {
 			}
 			if dc.Settings.Backup.empty() {
 				dc.Settings.Backup = nil
+			}
+		}
+		if dc.Settings.Billing != nil {
+			if err := dc.Settings.Billing.Validate(); err != nil {
+				return err
+			}
+			if len(dc.Settings.Billing.Bills) == 0 {
+				dc.Settings.Billing = nil
 			}
 		}
 		if dc.Settings.Alerts != nil {

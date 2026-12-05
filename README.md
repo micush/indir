@@ -45,6 +45,10 @@ You add devices under **Configure ▸ Devices** (or right-click the Devices list
 
 A device that doesn't answer raises an alert, and so do the things you'd expect: a routing session going down, a failed power supply or fan, a probe failing, a busy CPU, a nearly full disk, and a watched service that stops running.
 
+### Billing
+
+**Configure ▸ Billing** defines bills: one or more interfaces whose traffic is added up and charged by the **95th percentile** of the five-minute averages (the way transit is sold) or by the **data moved**, with a fee, a commit or quota, a price for what is over it, and the day a period starts (UTC). **Monitor ▸ Billing** shows each bill for this period or an earlier one: the 95th percentile in and out, what is billed, what is over the commit, the charge, and a coverage figure that says how much of the period has data. Interfaces can be listed on the bill, or **tagged** (right-click an interface on its device's Interfaces tab ▸ Tags…) and the bill given the tag, so it takes every interface that carries it, on any device. Click a bill for its chart and what each interface carried. Every node keeps five-minute averages for 800 days, so history outlives the raw samples; a new bill is filled from the samples still held (up to 35 days). The figures are worked out from SNMP and API counters, so check the first bill against your provider's before you rely on it.
+
 ### Watching services
 
 On a Linux or Windows device, open its **Services** tab and choose **Choose services to watch**. You get the host's own list of services, with a filter you can aim at a name or a state (`running`, `failed`, `nginx OR ssh`). Tick the ones that matter. From then on each one is read every poll, a service that isn't running raises the alert *Service not running*, every change becomes an event, and clicking a service opens a chart of when it was running.
@@ -131,6 +135,7 @@ The endpoint speaks MCP over streamable HTTP with JSON answers (protocol version
 | `nms_devices` | the devices the cluster polls: status, poller and copy, last poll, CPU, memory, routing sessions up and down; filter by words or status |
 | `nms_device` | one device's last poll: facts, interfaces with their current rates, health, LLDP/CDP neighbors, BGP/OSPF/BFD sessions, SLA probes, inventory, routes |
 | `nms_history` | one device's interface, health, sensor or probe figures over a range (15m to 90d) |
+| `nms_billing` | the bills of a period: 95th percentile or data moved, the amount over the commit, and the charge |
 | `nms_events` | what the polls found changed, newest first, optionally problems only |
 | `nms_inventory` | the devices as configured (platform, address, login name, tags, options, pin, gateways), the gateways, the logins by name, the platforms and the nodes |
 | `nms_device_add`, `nms_device_change`, `nms_device_move`, `nms_device_remove` | **rw callers only**: add a device to gateways, change its settings (only the fields given), move it to other gateways or pin it to a node, remove it; each with `dry_run` |

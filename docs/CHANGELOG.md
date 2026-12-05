@@ -1,5 +1,16 @@
 # Changelog
 
+## [v165] - 2026-12-05 — Interface tags; bills by tag
+
+- **Tags on interfaces.** Right-click an interface on a device's Interfaces tab ▸ **Tags…**; the tags show in a new Tags column (and the CSV). Kept with the device in the cluster's inventory (`if_tags`, also settable through the inventory change API).
+- **A bill can take a tag** (Configure ▸ Billing ▸ Every interface tagged): every interface with it, on any device, is added to the bill, together with any picked by hand. Tag a new circuit and it is on the bill; untag it and it leaves. History of an interface that left the bill is kept on the nodes but no longer shown in its totals.
+
+## [v164] - 2026-12-05 — Billing: 95th percentile and data-moved reports
+
+- **Configure ▸ Billing and Monitor ▸ Billing.** A bill is a set of interfaces added together and charged by the 95th percentile of five-minute averages or by the data moved, with a fee, a commit or quota, a price for the excess, a currency and a period start day (1–28, UTC). The report shows in, out, billed, included, over and charge per bill, a coverage figure (slots with data against slots in the period), a chart with the billed rate drawn across it and what each interface carried, for this period or any of the last 60; CSV download.
+- Each node rolls the samples it holds into five-minute averages (kept 800 days under `billing/`), backfilling up to 35 days when a bill is added; the report merges what the nodes hold. A slot with no data counts for nothing.
+- New MCP tool `nms_billing`, API `GET /api/nms/billing`, search and help entries.
+
 ## [v163] - 2026-12-05 — Layer 2: MAC address, ARP and VLAN tables
 
 - **A Layer 2 tab on a device** (SNMP platforms): the bridge forwarding table (MAC address, VLAN, port, whether it was learned, static or the device's own), the ARP and IPv6 neighbor table (IP address, MAC address, interface, type, state) and the VLANs with their names and the ports that have each as their native VLAN. Each table has a filter, pages and a CSV download.

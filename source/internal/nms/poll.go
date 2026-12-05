@@ -75,6 +75,7 @@ type Service struct {
 	cancel context.CancelFunc
 	base   context.Context // ends with Stop: what a read that has its own time limit hangs from
 	wg     sync.WaitGroup
+	rollState
 }
 
 var Svc *Service
@@ -136,6 +137,7 @@ func (s *Service) Start() {
 		lastTidy := time.Time{}
 		for {
 			s.Round(ctx)
+			s.rollMaybe()
 			if s.now().Sub(lastTidy) >= tidyEvery {
 				lastTidy = s.now()
 				s.tidy()

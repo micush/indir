@@ -62,6 +62,8 @@ type invSet struct {
 	// the watched services are added to and removed from the list the device has now (not replaced by a list the caller read earlier)
 	// LinkRates sets or clears (null) the rate the provider sells on an interface: {"wan1": {"in_mbps": 300, "out_mbps": 100}}
 	LinkRates map[string]*device.LinkRate `json:"link_rates"`
+	// IfTags sets (a list) or clears (null or empty) the tags of interfaces: {"Te0/0/1": ["transit", "acme"]}
+	IfTags map[string][]string `json:"if_tags"`
 	// PortChecks replaces the list of ports tested (an empty list clears it)
 	PortChecks *[]device.PortCheck `json:"port_checks"`
 	// ReplaceServices says that options.services is meant to replace the list (the Edit dialog, a script).  Without it a list that
@@ -372,6 +374,30 @@ func applyInvChange(dc *core.DaemonConfig, ch InvChange) (string, string, error)
 			d.LinkRates = nil
 		}
 		did = append(did, "link rates")
+	}
+	if len(s.IfTags) > 0 {
+		it := map[string][]string{}
+		for k, v := range d.IfTags {
+			it[k] = v
+		}
+		for k, v := range s.IfTags {
+			var clean []string
+			for _, t := range v {
+				if t = strings.TrimSpace(t); t != "" && len(t) <= 40 && !core.ContainsStr(clean, t) {
+					clean = append(clean, t)
+				}
+			}
+			if len(clean) == 0 {
+				delete(it, k)
+			} else {
+				it[k] = clean
+			}
+		}
+		d.IfTags = it
+		if len(it) == 0 {
+			d.IfTags = nil
+		}
+		did = append(did, "interface tags")
 	}
 	if len(s.Options) > 0 {
 		if d.Options == nil {

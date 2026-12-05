@@ -19,6 +19,7 @@ import (
 //	GET /api/nms/device?name=D                            one device's latest snapshot, in full
 //	GET /api/nms/series?device=D&kind=K[&key=X]&range=R   a chart: kind if (key: interface), health, sensors, probe (key: probe ID), service (key: service name)
 //	GET /api/nms/events?[device=D]&range=R[&max=N]        the changes polls found, newest first
+//	GET /api/nms/billing?[bill=ID][&ago=N]                the bills (or one, with its chart) for the period N periods back (0: the current one)
 
 func (w *WebServer) nmsGate(rw http.ResponseWriter) bool {
 	if nms.Svc == nil {
@@ -65,6 +66,26 @@ func (w *WebServer) handleNMSDashboard(rw http.ResponseWriter, r *http.Request, 
 	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": nms.Svc.Dashboard(ctx), "nodes": w.nmsNodeNames()})
 }
 
+// GET /api/nms/billing: every bill for a period, or one bill (bill=ID) with the chart of its five-minute slots.
+func (w *WebServer) handleNMSBilling(rw http.ResponseWriter, r *http.Request, s *Session) {
+	if !w.nmsGate(rw) {
+		return
+	}
+	q := r.URL.Query()
+	ago := 0
+	if v := q.Get("ago"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 || n > 60 {
+			core.JsonError(rw, http.StatusBadRequest, "ago is how many periods back, 0 to 60")
+			return
+		}
+		ago = n
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": nms.Svc.Billing(ctx, q.Get("bill"), ago)})
+}
+
 // nmsNodeNames is the host name of every node by its node ID, for the Poller column.
 func (w *WebServer) nmsNodeNames() map[string]string {
 	out := map[string]string{}
@@ -101,7 +122,7 @@ func (w *WebServer) handleNMSDevice(rw http.ResponseWriter, r *http.Request, s *
 			}
 		}
 	}
-	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"platform": platform, "watch": watch, "snap": sn, "poller": owner, "copy": nms.Svc.CopyOn(name), "rates": nms.Svc.LastRates(ctx, name), "link_rates": nms.Svc.LinkRatesOf(name), "port_checks": nms.Svc.PortChecksOf(name), "node_errors": errs,
+	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"platform": platform, "watch": watch, "snap": sn, "poller": owner, "copy": nms.Svc.CopyOn(name), "rates": nms.Svc.LastRates(ctx, name), "link_rates": nms.Svc.LinkRatesOf(name), "if_tags": nms.Svc.IfTagsOf(name), "port_checks": nms.Svc.PortChecksOf(name), "node_errors": errs,
 		"nodes": w.nmsNodeNames(), "poll_s": int(nms.Svc.PollEveryOf(name) / time.Second), "cluster_poll_s": int(nms.Svc.PollEvery() / time.Second), "collectors": nms.Svc.CollectorKinds()}})
 }
 

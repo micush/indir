@@ -60,6 +60,8 @@ type Device struct {
 	// LinkRates are the rates the provider sells on an interface, by interface name: a 1 Gb/s port on a 300 Mb/s down, 100 Mb/s up
 	// line.  The use of the link is worked out against these, not against the port's speed (InMbps is down, OutMbps is up).
 	LinkRates map[string]LinkRate `json:"link_rates,omitempty"`
+	// IfTags are labels on interfaces, by interface name ("transit", "cust-acme"); a bill can take every interface that has one.
+	IfTags map[string][]string `json:"if_tags,omitempty"`
 	// PortChecks are the TCP ports the polling node tries to connect to on the device's address every poll (Ports tab).
 	PortChecks []PortCheck `json:"port_checks,omitempty"`
 	// Unattached is set only on the copies the daemon works with (DaemonConfig.effectiveDevices), never saved: the device is on no

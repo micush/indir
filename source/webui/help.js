@@ -187,6 +187,17 @@ const INDIR_HELP = {
       ["cli", "GET /api/nms/events?range=1d"],
     ],
   },
+  billing: {
+    title: "Monitor: Billing",
+    body: [
+      "What each bill carried in a billing period and what is owed for it. A bill is one or more interfaces whose traffic is added up (set up under Configure ▸ Billing). A period starts on the day set for the bill, at 00:00 UTC; This period is the one running now (charged as it stands), Last period the one before.",
+      "**95th percentile:** the traffic of the interfaces is averaged over every five minutes (a slot), the slots are sorted, the highest 5 % are thrown away and the next one is the rate that is billed. **Data moved:** the bytes of every slot added up. What counts of each slot (the greater of in and out, in plus out, in only or out only) is set on the bill. The charge is the fee, plus the price for what is above the commit (Mb/s) or the quota (GB).",
+      "**Coverage** is how many of the period's five-minute slots have figures. A slot with no samples (the device was not polled) counts for nothing, neither as zero nor as an estimate, so a low coverage means the percentile is taken of less than the whole period. The nodes keep the five-minute averages of what they poll for 800 days, so last periods stay.",
+      ["h", "What you can do here"],
+      ["ul", ["Pick the period at the top.", "Click a bill for a chart of its slots with the billed rate drawn across it, and for what each interface carried (the link opens the device).", "Download the list, or one bill's interfaces, as a CSV file."]],
+      ["cli", "GET /api/nms/billing?ago=0"],
+    ],
+  },
   gateways: {
     title: "Monitor: Gateways",
     body: [
@@ -403,6 +414,18 @@ const INDIR_HELP = {
       ["ul", ["**Hosts (ro and rw):** **get_host_stats**: each node's CPU, load, memory, swap, disk I/O, filesystems and interfaces, as Monitor ▸ Host shows them, with the average and peak of CPU and memory over a range. **No MCP caller ever sees a public IP address or a public AS number**: an address becomes `x.x.x.x` and an AS number shows its last three digits (`xx169`) (private addresses and private AS numbers are shown), at the standard and strict privacy levels.", "**Look (ro and rw):** the nodes of the cluster (**list_nodes**) and the gateways (**get_topology**): their state, addresses and which nodes serve them.", "**Devices, look (ro and rw):** **nms_devices** (every device with its state), **nms_device** (one device: interfaces, health, neighbors, routing sessions, SLA probes, inventory, routes), **nms_history** (its figures over time), **nms_events** (what changed) and **nms_inventory** (the devices as configured, the gateways, and the logins by name only).", "**Devices, change (rw only):** **nms_device_add**, **nms_device_change** (only the fields given; options merged), **nms_device_move** (its gateways, and the node it is pinned to) and **nms_device_remove**. Each takes `dry_run` to check the change without saving it. A change is saved like one made on Configure ▸ Devices: checked, kept in the configuration history as `mcp@ADDRESS` (or `mcp:NAME@ADDRESS`), copied to every node. A device names a login made in the GUI: logins and their passwords cannot be read or set over MCP. A value as the privacy level hides it (an address with `x` for digits) is refused, so a hidden value is never saved over a real one.", "**Nothing else can be changed over MCP, whatever the access:** settings, logins, the cluster, gateways, nodes, schedules, updates, alerts, users and certificates are changed in the GUI only.", "**No address is shown a secret, rw included:** keys and passwords (gateway keys, BGP/OSPF and LDAP passwords, SNMP communities, client secrets, join codes) read `(hidden)` in every answer, and the saved configuration versions cannot be opened or compared.", "Every request runs as the user `mcp@ADDRESS` (`mcp:NAME@ADDRESS` with a key) and is logged under that name; every route that is not a read is refused, but the one the device changes use."]],
       ["h", "Good to know"],
       ["ul", ["**Privacy:** each key and each allowed source has a **Privacy** column (default, none, standard, strict) that sets what the caller is not told; the default and the rules are under **Configure ▸ Privacy**.", "The assistant reads text others control: host names, device names, errors, log lines. Such text could try to tell it what to do, so keep the confirmation of changes on in your client.", "A web page cannot use it: a request from a browser page of another site is refused.", "Connectors added on claude.ai connect from Anthropic's servers, not from your computer, so they cannot reach it; use a local server in Claude Desktop, or Claude Code.", "The source is the address of the connection. Behind a proxy or NAT, allow the address InsightDirector sees."]],
+    ],
+  },
+  config_billing: {
+    title: "Configure: Billing",
+    body: [
+      "The bills of Monitor ▸ Billing: interfaces whose traffic is added up and charged for, by the 95th percentile of the five-minute averages (how transit and colocation are usually sold) or by the data moved.",
+      ["h", "What you can do here"],
+      ["ul", ["Press **Add a bill**, name it, and add the interfaces whose traffic it covers; each change is saved at once.", "**Remove this bill** deletes the bill; the five-minute averages already kept stay on the nodes for 800 days.", "**Open the report** goes to Monitor ▸ Billing."]],
+      ["h", "Fields"],
+      ["ul", ["**Name** and **Customer** are labels; the name is shown on the report.", "**Charged by:** 95th percentile, or Data moved.", "**What counts:** the greater of in and out (the usual way), in plus out, in only or out only. A bill of data moved counts in plus out unless you say otherwise.", "**Every interface tagged:** give an interface a tag (right-click it on its device's Interfaces tab ▸ Tags…), type the tag here, and the bill takes every interface with it, on any device, from its next poll. Interfaces picked by hand are added to those.", "**Interfaces:** pick a device and an interface (the interface list is what the device last reported; you can type another name). The traffic of all of them is added up.", "**Fee each period** is charged whatever the traffic. **Commit** (Mb/s) or **Quota** (GB) is what the fee pays for; **Price per Mb/s over** or **Price per GB over** is charged for each unit above it (for all of it when the commit is empty).", "**Currency** is shown beside the amounts and nothing is converted. **A period starts on** the 1st (a calendar month) or another day from the 2nd to the 28th, at 00:00 UTC."]],
+      ["h", "Good to know"],
+      ["ul", ["Every node turns the samples it holds of the billed interfaces into five-minute averages and keeps them for 800 days, so a bill keeps its history after the raw samples are deleted. A bill added today shows what the samples still held (up to 35 days) and is complete from then on.", "A bill is kept under its ID, made from its name when it is first saved. Renaming a bill keeps its history; removing one and adding another of the same name starts a new history only if the old one was deleted.", "The interface is looked up by its name as the device reports it (Te0/0/1). If the device renames it, the bill needs the new name."]],
     ],
   },
   config_alerts: {

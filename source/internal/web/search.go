@@ -94,6 +94,8 @@ func configPage(path string) string {
 			return "cfg_privacy"
 		case strings.HasPrefix(key, "alert"):
 			return "cfg_alerts"
+		case strings.HasPrefix(key, "billing"):
+			return "cfg_billing"
 		case strings.HasPrefix(key, "backup"):
 			return "cfg_backup"
 		case strings.HasPrefix(key, "snmp") || strings.HasPrefix(key, "lldp") || strings.HasPrefix(key, "syslog") || strings.HasPrefix(key, "metrics"):

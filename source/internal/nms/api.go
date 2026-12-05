@@ -464,6 +464,17 @@ func (s *Service) LinkRatesOf(name string) map[string]device.LinkRate {
 	return nil
 }
 
+// IfTagsOf are the tags on a device's interfaces, by interface name.
+func (s *Service) IfTagsOf(name string) map[string][]string {
+	devs, _, _ := s.inventory()
+	for _, d := range devs {
+		if d.Name == name {
+			return d.IfTags
+		}
+	}
+	return nil
+}
+
 // PortChecksOf are the ports a device is tested on (Ports tab).
 func (s *Service) PortChecksOf(name string) []device.PortCheck {
 	devs, _, _ := s.inventory()

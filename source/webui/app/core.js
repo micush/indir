@@ -454,9 +454,9 @@ const TOPO = "Topology";
 const DASH = "Dashboard";   // its own entry above Topology: no list under it
 const DEVS = "Devices";     // Monitor ▸ Devices, on its own under the Dashboard (v33): no list under it either
 const NAV_GROUPS = [
-  ["Configure", [["cfg_general", "Settings"], ["cfg_groups", "Gateways"], ["cfg_mcp", "MCP"], ["cfg_privacy", "Privacy"], ["cfg_devices", "Devices"], ["cfg_web", "Web GUI"], ["cfg_monitoring", "Monitoring"], ["cfg_alerts", "Alerts"], ["cfg_backup", "Backup"], ["anycast", "Anycast"], ["users", "Users"]]],
+  ["Configure", [["cfg_general", "Settings"], ["cfg_groups", "Gateways"], ["cfg_mcp", "MCP"], ["cfg_privacy", "Privacy"], ["cfg_devices", "Devices"], ["cfg_web", "Web GUI"], ["cfg_monitoring", "Monitoring"], ["cfg_alerts", "Alerts"], ["cfg_billing", "Billing"], ["cfg_backup", "Backup"], ["anycast", "Anycast"], ["users", "Users"]]],
   ["Operate", [["node", "Node"], ["cluster", "Cluster"], ["anycastop", "Anycast"], ["scheduler", "Scheduler"], ["history", "History"], ["updates", "Upgrade"]]],
-  ["Monitor", [["events", "Events"], ["mcpusage", "MCP"], ["host", "Node"], ["gateways", "Gateways"], ["nodes", "Cluster"], ["anycaststatus", "Anycast"], ["alerts", "Alerts"], ["capture", "Capture"], ["log", "Log"]]],
+  ["Monitor", [["events", "Events"], ["mcpusage", "MCP"], ["host", "Node"], ["gateways", "Gateways"], ["nodes", "Cluster"], ["anycaststatus", "Anycast"], ["alerts", "Alerts"], ["billing", "Billing"], ["capture", "Capture"], ["log", "Log"]]],
 ];
 const TABS = [["dashboard", DASH], ["devices", DEVS], ["topology", TOPO]].concat(NAV_GROUPS.flatMap(([, items]) => items));
 const groupOf = (id) => (id === "dashboard" ? DASH : id === "devices" ? DEVS : id === "topology" ? TOPO : (NAV_GROUPS.find(([, items]) => items.some(([i]) => i === id)) || [null])[0]);
@@ -729,6 +729,7 @@ function helpTopicKey() {
     case "anycaststatus": return "anycaststatus_" + (state.anycastMonTab === 1 ? "ospf" : "bgp");
     case "anycastop": return "anycastop_" + (state.anycastOpTab === 1 ? "ospf" : "bgp");
     case "cfg_alerts": return "config_alerts";
+    case "cfg_billing": return "config_billing";
     case "cfg_backup": return "config_backup";
     case "cfg_mcp": return "config_mcp";
     case "cfg_privacy": return "config_privacy";
