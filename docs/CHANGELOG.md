@@ -1,5 +1,9 @@
 # Changelog
 
+## [v180] - 2026-12-05 — Layer 2 tables: columns no longer spread across the card
+
+- The MAC address, ARP and VLAN tables on the Layer 2 tab were stretched over the whole width, leaving a wide gap between the MAC address and the VLAN. The columns are now as wide as their contents.
+
 ## [v179] - 2026-12-05 — Less load on an ArubaOS-CX switch
 
 - **A poll read the whole interface table of an AOS-CX switch five or six times** (the ports' status and configuration and their counters, then the neighbors, the VLANs and now the layer-2 tables each asked for the status and configuration again). That is a heavy request for the switch's REST service, and a core switch showed CPU peaks that followed the polls. The readers of one poll now share one read of the status and one of the configuration (what was read in the last 20 seconds is used again); the counters are always read afresh, and so is anything a change reads or writes.

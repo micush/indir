@@ -937,15 +937,15 @@ VIEWS.devices = (() => {
       clear(el).append(
         tableCard(counted("MAC address table", macs.length, l2.mac_count), ["MAC address", "VLAN", "Port", "Status"],
           macs.map((m) => h("tr", { oncontextmenu: rowMenu([ouiItem(m.mac)]) }, h("td", { class: "mono" }, m.mac), h("td", { class: "num" }, m.vlan || "–"), h("td", {}, m.port || "–"), h("td", {}, STATUS[m.status] != null ? STATUS[m.status] || "learned" : m.status || ""))),
-          () => [["MAC address", "VLAN", "Port", "Status"], ...macs.map((m) => [m.mac, m.vlan || "", m.port, m.status])], [1], "", true, null,
+          () => [["MAC address", "VLAN", "Port", "Status"], ...macs.map((m) => [m.mac, m.vlan || "", m.port, m.status])], [1], "l2t", true, null,
           sn.l2_err ? "" : l2.unavailable && l2.unavailable.mac ? "The device has no bridge table to read." : (unsupported("l2") || unsupported("l2_nodriver")) ? "This platform's driver does not read the MAC table." : !sn.l2_at ? "Not read yet: the tables are read every 5 minutes." : "The device lists no MAC addresses."),
         tableCard(counted("ARP and IPv6 neighbors", arp.length, l2.arp_count), ["IP address", "MAC address", "Interface", "Type", "State"],
           arp.map((a) => h("tr", { oncontextmenu: rowMenu([...netToolMenu(a.ip), "-", ouiItem(a.mac)]) }, h("td", { class: "mono" }, a.ip), h("td", { class: "mono" }, a.mac), h("td", {}, a.interface || "–"), h("td", {}, a.type || "–"), h("td", {}, a.state || "–"))),
-          () => [["IP address", "MAC address", "Interface", "Type", "State"], ...arp.map((a) => [a.ip, a.mac, a.interface, a.type, a.state])], [], "", true, null,
+          () => [["IP address", "MAC address", "Interface", "Type", "State"], ...arp.map((a) => [a.ip, a.mac, a.interface, a.type, a.state])], [], "l2t", true, null,
           l2.unavailable && l2.unavailable.arp ? "The device has no ARP table to read." : (unsupported("l2") || unsupported("l2_nodriver")) ? "This platform's driver does not read the ARP table." : !sn.l2_at ? "Not read yet: the tables are read every 5 minutes." : "The device lists no neighbors."),
         tableCard("VLANs", ["VLAN", "Name", "Ports (native VLAN)"],
           vlans.map((v) => h("tr", {}, h("td", { class: "num" }, v.id), h("td", {}, v.name || "–"), h("td", {}, (v.ports || []).length > 12 ? v.ports.slice(0, 12).join(", ") + " … +" + (v.ports.length - 12) : (v.ports || []).join(", ") || "–"))),
-          () => [["VLAN", "Name", "Ports"], ...vlans.map((v) => [v.id, v.name, (v.ports || []).join(" ")])], [0], "", false, null, (unsupported("l2") || unsupported("l2_nodriver")) ? "This platform's driver does not read the VLAN table here." : "The device lists no VLANs."),
+          () => [["VLAN", "Name", "Ports"], ...vlans.map((v) => [v.id, v.name, (v.ports || []).join(" ")])], [0], "l2t", false, null, (unsupported("l2") || unsupported("l2_nodriver")) ? "This platform's driver does not read the VLAN table here." : "The device lists no VLANs."),
         h("p", { class: "hint" + (sn.l2_err ? " bad" : "") }, sn.l2_err ? "The tables could not be read: " + sn.l2_err + (sn.l2_at ? " (the last good read, " + NMS.ago(sn.l2_at) + ", is shown)." : ".")
           : "Read every 5 minutes" + (sn.l2_at ? ", last " + NMS.ago(sn.l2_at) : "") + ": over SNMP (Q-BRIDGE-MIB or BRIDGE-MIB for the MAC addresses, IP-MIB for ARP and IPv6 neighbors) or, on ArubaOS-CX, over REST. The search box finds a MAC address in any common form (aabb.ccdd.eeff, aa-bb-cc-dd-ee-ff)."),
         ...(why ? [why] : []));

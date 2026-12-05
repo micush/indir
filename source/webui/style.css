@@ -1439,3 +1439,7 @@ svg.cv text.t2 { letter-spacing: .02em; }
 .billmember { display: grid; grid-template-columns: 1fr 1fr auto; gap: .75rem; align-items: end; margin-bottom: .7rem; }
 .billmember .btn { height: 2.3rem; }
 @media (max-width: 640px) { .billmember { grid-template-columns: 1fr; } }
+
+/* The layer-2 tables: columns as wide as what is in them, not spread over the whole card */
+table.l2t { width: auto; min-width: 40%; }
+table.l2t th, table.l2t td { padding-right: 36px; }
