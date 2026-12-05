@@ -1,5 +1,10 @@
 # Changelog
 
+## [v190] - 2026-12-05 — Configs: the ConfigDirector on the device's gateway first
+
+- **The Configs tab asks the ConfigDirectors one at a time, the one on the device's gateway first**, as the Flows and Logs tabs do since v188, and not every one at once. The next is asked only when the one before gave nothing: it is down, or it is on another gateway and holds no version of the device. The ConfigDirector on the device's own gateway is believed even when it holds none yet ("not stored there yet" is its answer). With none on the gateway, they are asked in name order, stopping at the first that holds a version.
+- A ConfigDirector that was asked and gave nothing shows its error above the one that answered.
+
 ## [v189] - 2026-12-05 — A device's page no longer waits on a slow node
 
 - **A device's page showed "Loading…" for as long as the slowest node of the cluster took** (up to 20 seconds) to answer the question "what is your newest snapshot of this device", although the node that polls it had answered at once. The page now takes the answers as they come: once one node has given a snapshot, the others have two seconds to add theirs, and a node still silent then is listed as not having answered in time (the notice above the page names it). The snapshot of the node that polls the device is still preferred when it arrives in time.

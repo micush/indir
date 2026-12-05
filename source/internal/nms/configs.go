@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
-	"sync"
 
 	"indir/device"
 )
@@ -29,6 +28,7 @@ type ConfigsReply struct {
 	Device string       `json:"device"`
 	Parts  []ConfigPart `json:"parts"`
 	None   string       `json:"none,omitempty"`
+	Scope  string       `json:"scope,omitempty"` // as for flows and logs: "gateway", "other" or "all"
 }
 
 var cfgBadName = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
@@ -93,32 +93,59 @@ func (s *Service) Configs(ctx context.Context, name string) (ConfigsReply, error
 	if _, _, ok := s.deviceIdentity(ctx, name); !ok {
 		return rep, fmt.Errorf("no device %q in the inventory", name)
 	}
-	rep.Parts = make([]ConfigPart, len(cols))
-	var wg sync.WaitGroup
-	for i, d := range cols {
-		wg.Add(1)
-		go func(i int, d device.Device) {
-			defer wg.Done()
-			cctx, cancel := context.WithTimeout(ctx, collectorTimeout)
-			defer cancel()
-			part := ConfigPart{Collector: d.Name, Address: d.Address}
-			rd, done, err := s.openCollector(d, creds[d.Credential])
-			if err != nil {
-				part.Error = err.Error()
-			} else {
-				defer done()
-				if part.Backup, err = s.backupOf(cctx, rd, name); err == nil {
-					part.Data, err = rd.Read(cctx, "backup_versions", map[string]any{"device": part.Backup})
-				}
-				if err != nil {
-					part.Error = err.Error()
-				}
-			}
-			rep.Parts[i] = part
-		}(i, d)
+	_, _, groups := s.inventory()
+	order, ownSet, same := askOrder(name, cols, groups)
+	// One at a time, as for flows and logs: the ConfigDirectors on the device's gateway first, the next only when the one before gave
+	// nothing (it is down), or is on another gateway and holds no version of the device.
+	for _, d := range order {
+		if ctx.Err() != nil {
+			break
+		}
+		part := s.configsOf(ctx, d, creds[d.Credential], name)
+		rep.Parts = append(rep.Parts, part)
+		if part.Error != "" {
+			continue
+		}
+		if ownSet[d.Name] || hasVersions(part.Data) {
+			break
+		}
 	}
-	wg.Wait()
+	switch {
+	case !same:
+		rep.Scope = "all"
+	case len(rep.Parts) > 0 && ownSet[rep.Parts[len(rep.Parts)-1].Collector]:
+		rep.Scope = "gateway"
+	default:
+		rep.Scope = "other"
+	}
 	return rep, nil
+}
+
+// hasVersions says that backup_versions' answer lists at least one version.
+func hasVersions(data any) bool {
+	m, _ := data.(map[string]any)
+	l, _ := m["versions"].([]any)
+	return len(l) > 0
+}
+
+// configsOf asks one ConfigDirector for the device's versions.
+func (s *Service) configsOf(ctx context.Context, d device.Device, c device.Credential, name string) ConfigPart {
+	cctx, cancel := context.WithTimeout(ctx, collectorTimeout)
+	defer cancel()
+	part := ConfigPart{Collector: d.Name, Address: d.Address}
+	rd, done, err := s.openCollector(d, c)
+	if err != nil {
+		part.Error = err.Error()
+		return part
+	}
+	defer done()
+	if part.Backup, err = s.backupOf(cctx, rd, name); err == nil {
+		part.Data, err = rd.Read(cctx, "backup_versions", map[string]any{"device": part.Backup})
+	}
+	if err != nil {
+		part.Error = err.Error()
+	}
+	return part
 }
 
 // cfgReader opens the named ConfigDirector (collector) of the inventory.

@@ -292,18 +292,7 @@ func (s *Service) collect(ctx context.Context, name, kind string, ask func(ctx c
 	if !ok {
 		return rep, fmt.Errorf("no device %q in the inventory", name)
 	}
-	own, same := onSameGateway(name, cols, groups)
-	ownSet := map[string]bool{}
-	if same {
-		for _, d := range own {
-			ownSet[d.Name] = true
-		}
-	}
-	// the order of asking: the collectors on the device's gateway, then the others
-	order := cols
-	if same {
-		order = append(append([]device.Device(nil), own...), without(cols, own)...)
-	}
+	order, ownSet, same := askOrder(name, cols, groups)
 	// One at a time, the next only when the one before gave nothing: it is down (no answer, a refused key), or it is not on the
 	// device's gateway and does not know the device.  What was asked is shown, the ones that gave nothing with their error.
 	for _, d := range order {
@@ -328,6 +317,21 @@ func (s *Service) collect(ctx context.Context, name, kind string, ask func(ctx c
 		rep.Scope = "other"
 	}
 	return rep, nil
+}
+
+// askOrder is the order in which a device's collectors are asked: the ones on a gateway the device is on, then the others in name order;
+// ownSet names the first group, same says there is one (with none, every collector is "the others").
+func askOrder(name string, cols []device.Device, groups []core.GroupConfig) (order []device.Device, ownSet map[string]bool, same bool) {
+	own, same := onSameGateway(name, cols, groups)
+	ownSet = map[string]bool{}
+	order = cols
+	if same {
+		for _, d := range own {
+			ownSet[d.Name] = true
+		}
+		order = append(append([]device.Device(nil), own...), without(cols, own)...)
+	}
+	return order, ownSet, same
 }
 
 // collectOne asks one collector.

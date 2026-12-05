@@ -135,3 +135,37 @@ func TestCollectorKindsFollowTheInventory(t *testing.T) {
 		t.Fatalf("cfgdir and logdir configured, flowdir disabled: %v", k)
 	}
 }
+
+// A device's Configs come from the ConfigDirector on its own gateway; when that one is down the next is asked, one at a time.
+func TestConfigsGatewayFirstThenNext(t *testing.T) {
+	devs := []device.Device{
+		{Name: "sw1", Platform: "iosxe", Address: "10.0.0.1", Credential: "x"},
+		{Name: "cfgA", Platform: "cfgdir", Address: "10.7.0.1", Credential: "k"},
+		{Name: "cfgB", Platform: "cfgdir", Address: "10.7.0.2", Credential: "k"},
+	}
+	s, _, _ := cfgService(t, devs)
+	groups := []core.GroupConfig{{GroupID: 1, Devices: []string{"sw1", "cfgB"}}, {GroupID: 2, Devices: []string{"cfgA"}}}
+	s.invFn = func() ([]device.Device, map[string]device.Credential, []core.GroupConfig) {
+		return devs, map[string]device.Credential{"k": {Name: "k", Token: "t"}}, groups
+	}
+	var opened []string
+	down := map[string]bool{}
+	inner := s.open
+	s.open = func(d device.Device, c device.Credential) (device.Driver, error) {
+		opened = append(opened, d.Name)
+		if down[d.Name] {
+			return nil, errors.New("connection refused")
+		}
+		return inner(d, c)
+	}
+	rep, err := s.Configs(context.Background(), "sw1")
+	if err != nil || rep.Scope != "gateway" || len(rep.Parts) != 1 || rep.Parts[0].Collector != "cfgB" || strings.Join(opened, ",") != "cfgB" {
+		t.Fatalf("its gateway's ConfigDirector only: %v opened %v %+v", err, opened, rep)
+	}
+	opened = nil
+	down["cfgB"] = true
+	rep, err = s.Configs(context.Background(), "sw1")
+	if err != nil || rep.Scope != "other" || len(rep.Parts) != 2 || rep.Parts[0].Error == "" || rep.Parts[1].Collector != "cfgA" || strings.Join(opened, ",") != "cfgB,cfgA" {
+		t.Fatalf("the next when the first is down: %v opened %v %+v", err, opened, rep)
+	}
+}
