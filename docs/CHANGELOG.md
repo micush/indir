@@ -1,5 +1,17 @@
 # Changelog
 
+## [v174] - 2026-12-05 — Layer 2 tab for NX-OS, EOS, Junos, FortiOS, PAN-OS and BIG-IP
+
+- **Every driver that reads over an API now reads the Layer 2 tables**, so the tab no longer hides on them (IOS-XE and ArubaOS-CX came in v172 and v173; the SNMP platforms, IOS-XR among them, always had it). Each table is read every 5 minutes:
+  - **NX-OS**: VLANs, `show mac address-table`, `show ip arp vrf all` and the IPv6 neighbors.
+  - **EOS**: VLANs, `show mac address-table`, `show ip arp vrf all` and `show ipv6 neighbors vrf all`.
+  - **Junos**: the switching table (`get-ethernet-switching-table-information`), ARP and IPv6 neighbors. The VLAN list is not read.
+  - **FortiOS**: VLANs and the ARP table of every VDOM. A FortiGate in routed mode has no MAC table, and the tab says so.
+  - **PAN-OS**: VLANs, the ARP table, and the MAC table where the firewall has interfaces in layer 2 mode.
+  - **BIG-IP**: VLANs, the forwarding database per VLAN, ARP and IPv6 neighbors.
+- A table a device will not give is named on the tab, and the others still show.
+- Not tried on real devices: the key names follow each vendor's documentation, and the entries are found by their leaf names wherever the answer nests them. A table that comes up empty on a real device is the thing to report; the tab fills after the next medium poll.
+
 ## [v173] - 2026-12-05 — Layer 2 tab for Cisco IOS-XE
 
 - **The Layer 2 tab was missing on an IOS-XE switch** (a C9200L, say) because that driver, read over RESTCONF, did not read the MAC and ARP tables, and the tab hides itself on a platform that cannot. It now reads the VLANs, the MAC address table (Cisco-IOS-XE-matm-oper) and the ARP table (Cisco-IOS-XE-arp-oper) every 5 minutes. IPv6 neighbors are not read over RESTCONF.
