@@ -381,3 +381,43 @@ func TestAOSCXBFDPeers(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+func TestAOSCXL2(t *testing.T) {
+	dev, _ := cxStub(t, map[string]any{
+		"/system/vlans?depth=2":        J{"1": J{"id": 1, "name": "DEFAULT_VLAN_1"}, "10": J{"id": 10, "name": "users"}},
+		"/system/vlans/1/macs?depth=2": J{},
+		"/system/vlans/10/macs?depth=2": J{
+			"dynamic,00:11:22:33:44:55": J{"mac_addr": "00:11:22:33:44:55", "from": "dynamic", "port": J{"1%2F1%2F5": "/rest/v10.09/system/interfaces/1%2F1%2F5"}},
+			"static,AA-BB-CC-DD-EE-FF":  J{"from": "static"},
+		},
+		"/system/vrfs?depth=1": J{"default": "/rest/v10.09/system/vrfs/default"},
+		"/system/vrfs/default/neighbors?depth=2": J{
+			"ipv4,10.0.0.9,vlan10": J{"ip_address": "10.0.0.9", "mac": "00:11:22:33:44:55", "state": "reachable", "port": J{"vlan10": "/x"}},
+			"ipv6,fe80::1,vlan10":  J{"ip_address": "fe80::1", "mac": "00:11:22:33:44:66", "state": "STALE", "port": "/rest/v10.09/system/interfaces/vlan10"},
+		},
+	})
+	d, err := newAOSCX(dev, Credential{Username: "admin", Password: "s3cret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	l2, err := d.(L2er).L2(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(l2.VLANs) != 2 || len(l2.MACs) != 2 || l2.MACCount != 2 || len(l2.ARP) != 2 || l2.Unavailable != nil {
+		t.Fatalf("%+v", l2)
+	}
+	m := l2.MACs[0]
+	if m.MAC != "00:11:22:33:44:55" || m.VLAN != 10 || m.Port != "1/1/5" || m.Status != "learned" {
+		t.Errorf("%+v", m)
+	}
+	if s := l2.MACs[1]; s.MAC != "aa:bb:cc:dd:ee:ff" || s.Status != "static" {
+		t.Errorf("%+v", s)
+	}
+	if a := l2.ARP[0]; a.IP != "10.0.0.9" || a.Interface != "vlan10" || a.State != "reachable" {
+		t.Errorf("%+v", a)
+	}
+	if l2.ARP[1].State != "stale" {
+		t.Errorf("%+v", l2.ARP[1])
+	}
+}

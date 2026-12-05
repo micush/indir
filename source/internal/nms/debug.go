@@ -54,7 +54,7 @@ func (s *Service) Debug(ctx context.Context) map[string]any {
 			answers["raw"] = "this driver cannot show raw answers"
 			drv.Close(context.Background())
 		} else {
-			paths := []string{"/system/vrfs?depth=1", "/system/vrfs/default/routes?depth=1", "/system/vrfs/default/bfd_sessions?depth=2", "/system/vrfs/default/bgp_routers?depth=4"}
+			paths := []string{"/system/vrfs?depth=1", "/system/vrfs/default/routes?depth=1", "/system/vrfs/default/bfd_sessions?depth=2", "/system/vrfs/default/bgp_routers?depth=4", "/system/vlans?depth=2", "/system/vlans/1/macs?depth=2", "/system/vrfs/default/neighbors?depth=2"}
 			if d.Platform == "junos" { // the RPCs of its Health tab
 				paths = []string{"get-route-engine-information", "get-environment-information", "get-system-storage"}
 			}

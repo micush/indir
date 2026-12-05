@@ -755,7 +755,12 @@ func (s *Service) read(ctx context.Context, d device.Device, c device.Credential
 	}
 	// The MAC, ARP and VLAN tables come with the medium polls.  A failed read is shown on the tab but does not make the device
 	// amber: a switch that will not hand over its bridge table is still answering.
-	if l, ok := drv.(device.L2er); ok && !nu.Unsupported["l2"] && ctx.Err() == nil {
+	if _, ok := drv.(device.L2er); !ok {
+		if nu.Unsupported == nil {
+			nu.Unsupported = map[string]bool{}
+		}
+		nu.Unsupported["l2"] = true
+	} else if l := drv.(device.L2er); !nu.Unsupported["l2"] && ctx.Err() == nil {
 		lctx, lcancel := context.WithTimeout(s.baseCtx(), 2*time.Minute)
 		t, err := l.L2(lctx)
 		lcancel()

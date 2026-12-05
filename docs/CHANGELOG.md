@@ -1,5 +1,12 @@
 # Changelog
 
+## [v172] - 2026-12-05 — Layer 2 tab for ArubaOS-CX
+
+- **The Layer 2 tab was empty on an ArubaOS-CX switch** ("Not read yet" for good, "no VLANs") because only the SNMP driver read the MAC, ARP and VLAN tables, and an AOS-CX switch is read over REST. It now reads them over REST every 5 minutes: the VLANs with their ports, each VLAN's MAC table (`/system/vlans/<id>/macs`) and each VRF's neighbor table (IPv4 ARP and IPv6 ND, `/system/vrfs/<vrf>/neighbors`). A table the switch will not give is named on the tab and the others still show.
+- **A platform whose driver reads none of these tables now says so** on the tab, instead of "Not read yet".
+- The tshoot bundle's raw device answers include the three REST resources, so a wrong key name can be fixed from a real answer.
+- From Aruba's REST reference and a stub; not tried on a real switch (the key names mac_addr, from, port, ip_address, mac, state are the ones to check). The tables fill after the next medium poll, not at once.
+
 ## [v171] - 2026-12-05 — UPS: battery, power source and load over SNMP
 
 - **A UPS added as an SNMP device now has a Health tab** with its power source, battery charge and runtime left, battery voltage and temperature, input and output voltage, input frequency and output load. It reads the standard UPS-MIB (RFC 1628, which most makers answer) and, for an APC that does not, APC's PowerNet-MIB.
