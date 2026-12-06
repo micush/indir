@@ -511,6 +511,7 @@ func (w *WebServer) authed(h func(http.ResponseWriter, *http.Request, *Session))
 // upload sends raw bytes (the CSRF token and same-origin checks still apply).
 func (w *WebServer) authedCT(h func(http.ResponseWriter, *http.Request, *Session), requireJSON bool) http.HandlerFunc {
 	return func(rw http.ResponseWriter, r *http.Request) {
+		defer timed(&rw, &r)()
 		// a request relayed by another cluster node: it was authenticated by the
 		// signed cluster channel and the user was authenticated where they logged
 		// in.  The context value can only be set in-process.

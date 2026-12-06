@@ -202,7 +202,9 @@ func (s *Service) fan(ctx context.Context, m queryMsg, to time.Duration) ([]quer
 			cctx, cancel := context.WithTimeout(ctx, pto)
 			defer cancel()
 			var r queryReply
+			t0 := time.Now()
 			err := s.cl.CallRetry(cctx, p, "POST", "/cluster/nms/query", m, &r, pto)
+			traceCall(ctx, t0, p.Addr, m.Op, err)
 			s.markPeer(p.Addr, err == nil)
 			mu.Lock()
 			defer mu.Unlock()
@@ -249,13 +251,17 @@ func (s *Service) fanSome(ctx context.Context, m queryMsg, to, grace time.Durati
 			cctx, cancel := context.WithTimeout(ctx, pto)
 			defer cancel()
 			var r queryReply
+			t0 := time.Now()
 			err := s.cl.CallRetry(cctx, p, "POST", "/cluster/nms/query", m, &r, pto)
+			traceCall(ctx, t0, p.Addr, m.Op, err)
 			s.markPeer(p.Addr, err == nil)
 			r.node = p.Addr
 			ch <- res{r: r, addr: p.Addr, err: err}
 		}(p)
 	}
+	tl := time.Now()
 	reps := []queryReply{s.answer(m)}
+	traceCall(ctx, tl, "this node", m.Op, nil)
 	var errs []NodeError
 	pending := map[string]bool{}
 	for _, p := range peers {
@@ -386,4 +392,17 @@ func (s *Service) markPeer(addr string, ok bool) {
 	} else {
 		peerFails.at[addr] = time.Now()
 	}
+}
+
+// traceCall adds the call to a node to the trace of the request being answered, if there is one.
+func traceCall(ctx context.Context, t0 time.Time, addr, op string, err error) {
+	tr := core.TraceFrom(ctx)
+	if tr == nil {
+		return
+	}
+	if err != nil {
+		tr.Step(t0, "node %s %s: %v", addr, op, err)
+		return
+	}
+	tr.Step(t0, "node %s %s", addr, op)
 }

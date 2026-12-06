@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"indir/internal/cluster"
 	"indir/internal/core"
@@ -95,6 +96,8 @@ func (w *WebServer) handleProxy(rw http.ResponseWriter, r *http.Request, s *Sess
 	if r.Method != http.MethodGet {
 		core.Warnf("web: %q relaying %s %s to %s (from %s)", s.User, r.Method, strings.SplitN(path, "?", 2)[0], node, core.ClientIP(r))
 	}
+	t0 := time.Now()
+	defer func() { core.TraceFrom(r.Context()).Step(t0, "relay to %s", node) }()
 	resp, err := w.Mg.Cluster().Relay(r.Context(), node, core.ProxyReq{
 		User: s.User, Method: r.Method, Path: path, CT: r.Header.Get("Content-Type"), Body: body, RO: w.ro(s),
 	})

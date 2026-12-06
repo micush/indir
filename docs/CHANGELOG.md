@@ -1,5 +1,12 @@
 # Changelog
 
+## [v200] - 2026-12-06 — every request of the GUI is timed, and the timings are in the troubleshooting bundle
+
+- Each API request is timed with its steps: the call to each node (and how long it took or why it failed), the node's own answer, the relay to another node, the part of a device page that reads the configuration. The newest 400 are kept in memory and are in the bundle as `indir/request-timings.json` (time, method, path with the device and range, status, milliseconds, whether another node relayed it, and the steps).
+- A request that takes 3 s or longer is also logged as a warning with its steps ("web: slow request GET /api/nms/device?name=… took 41s; steps: node lbuchindir02 snap: …").
+- Values other than device, range, kind, node and tab are not recorded, only the parameter names.
+- To find a slow device page: open it, collect a troubleshooting bundle, and read `request-timings.json` on the node you were signed in to (and on the node it relayed to).
+
 ## [v199] - 2026-12-06 — a device opens faster in a cluster of eight nodes
 
 - Opening a device asked the nodes for its snapshot and then, one after the other, for its last samples, and the samples (and so every chart) waited for the slowest of the eight nodes. The rates are now asked at the same time as the snapshot, and the samples are asked like the snapshot is: once the node that polls the device (or its copy) has answered, the others have three seconds to add theirs and the page goes on.

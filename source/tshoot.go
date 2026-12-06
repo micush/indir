@@ -225,6 +225,7 @@ func (m *Mgmt) TshootNode(capture bool, actor string) ([]byte, error) {
 			b.putJSON("indir/gateways-reported-to-the-cluster.json", m.LocalGateways())
 		}
 	})
+	do(func() { b.putJSON("indir/request-timings.json", core.RequestTimes()) })
 	do(func() { b.putJSON("indir/update.json", m.UpdateStatus()) })
 	do(func() { b.putJSON("indir/update-history.json", m.upd.History(30)) })
 	do(func() { b.putJSON("indir/virtual-mac-tests.json", vmacAll()) })
