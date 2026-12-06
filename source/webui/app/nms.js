@@ -1193,7 +1193,7 @@ VIEWS.devices = (() => {
               if (k) trs.push(h("tr", { class: "dl skip" }, h("td", { colspan: 4 }, "⋯")));
               for (const l of hk.lines) trs.push(h("tr", { class: "dl " + (l.t === "+" ? "add" : l.t === "-" ? "del" : "") }, h("td", { class: "ln" }, l.a || ""), h("td", { class: "ln" }, l.b || ""), h("td", { class: "op" }, l.t === " " ? "" : l.t), h("td", {}, l.s)));
             });
-            parts.push(h("div", { class: "body" }, h("p", {}, at(parseInt(s2[i - 1], 10)) + "  →  " + at(parseInt(s2[i], 10)) + "  ",
+            parts.push(h("div", { class: "body" }, h("p", {}, at(byId(s2[i - 1]).at) + "  →  " + at(byId(s2[i]).at) + "  ",
               df.same ? h("span", { class: "pill tiny" }, "no change") : h("span", {}, h("span", { class: "pill tiny ok" }, "+" + df.added), " ", h("span", { class: "pill tiny bad" }, "−" + df.removed)),
               df.coarse ? h("span", { class: "pill tiny warn" }, "rewritten") : null, d.truncated ? h("span", { class: "pill tiny warn" }, "cut: very long") : null),
               trs.length ? h("div", { class: "scroll" }, h("table", { class: "diff" }, h("tbody", {}, trs))) : null));

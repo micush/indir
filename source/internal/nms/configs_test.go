@@ -100,6 +100,9 @@ func TestConfigDiffAndTextCheckTheirArguments(t *testing.T) {
 	if a["from"] != "1700000000-aaaaaaaaaaaa" || a["to"] != "latest" || a["hide_noise"] != true || a["context"] != 3 {
 		t.Fatalf("%v", a)
 	}
+	if _, err := s.ConfigDiff(ctx, "cfg1", "sw1", "2026-12-05-163857", "latest", true, 3); err != nil {
+		t.Fatalf("a version named by date and time: %v", err)
+	}
 	for _, bad := range []string{"../x", "x", "1700000000-AAAA", "latest;rm"} {
 		if _, err := s.ConfigDiff(ctx, "cfg1", "sw1", bad, "latest", true, 3); err == nil {
 			t.Fatalf("version %q was taken", bad)

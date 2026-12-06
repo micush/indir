@@ -160,7 +160,7 @@ func (s *Service) cfgReader(collector string) (device.CollectorReader, func(), e
 	return nil, nil, fmt.Errorf("no ConfigDirector %q in the inventory", collector)
 }
 
-var cfgVersionRE = regexp.MustCompile(`^(?:[0-9]{10}-[0-9a-f]{12}|latest|previous)$`)
+var cfgVersionRE = regexp.MustCompile(`^(?:[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{6}|[0-9]{10}-[0-9a-f]{12}|latest|previous)$`)
 
 // ConfigDiff is what changed between two versions of the device's configuration in one ConfigDirector; backup is the name in it that
 // Configs gave.

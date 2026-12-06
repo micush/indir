@@ -1,5 +1,9 @@
 # Changelog
 
+## [v197] - 2026-12-05 — Configs reads backups named by date and time
+
+- ConfigDirector v29 names a backup `2026-12-05-163857`: the Configs tab (read, Diff) takes that, and the older names, and shows the time of each from the list.
+
 ## [v196] - 2026-12-05 — v195, formatted
 
 - No change in behavior: one test file of v195 was not formatted.
