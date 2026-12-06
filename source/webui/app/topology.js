@@ -728,7 +728,7 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
       } },
       { k: "port", l: "Port (optional)", v: pre && pre.port ? String(pre.port) : portDef(pre ? pre.platform : firstPlat), ph: "443" },
       { k: "opts", l: "Options (optional)", v: pre ? Object.entries(pre.options || {}).map(([a, b]) => a + "=" + b).join(" ") : "", ph: "snmp_version=3 auth=sha256 priv=aes" },
-      { k: "tags", l: "Tags (optional)", v: pre ? (pre.tags || []).join(" ") : "", pills: () => [...new Set(["backup", ...((cv.cfg.settings && cv.cfg.settings.devices) || []).flatMap((x) => x.tags || [])])],
+      { k: "tags", l: "Tags (optional)", v: pre ? (pre.tags || []).join(" ") : "", pills: () => [...new Set(["backup", ...((cv.cfg.settings && cv.cfg.settings.backup_tags) || []), ...((cv.cfg.settings && cv.cfg.settings.devices) || []).flatMap((x) => x.tags || [])])],
         hint: "Space or Enter adds a tag." },
       { k: "cert", l: "Certificate", options: ["skip check", "check"], v: pre && !pre.insecure ? "check" : "skip check", hint: "Skip allows self-signed API certificates." },
       { k: "every", l: "Poll every", v: pre && pre.poll_s ? String(pre.poll_s) : "", ph: "cluster: " + ((cv.cfg.settings || {}).poll_s || 60) + " s",

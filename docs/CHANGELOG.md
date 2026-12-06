@@ -1,5 +1,9 @@
 # Changelog
 
+## [v198] - 2026-12-06 — which tags are backed up is a setting
+
+- Configure ▸ Devices ▸ Checks has **Backup tags**: the list of tags that mark a device to be backed up by ConfigDirector. A device with any of them is. Empty keeps the old behaviour (the one tag `backup`). The tag box of the device form offers these tags.
+
 ## [v197] - 2026-12-05 — Configs reads backups named by date and time
 
 - ConfigDirector v29 names a backup `2026-12-05-163857`: the Configs tab (read, Diff) takes that, and the older names, and shows the time of each from the list.

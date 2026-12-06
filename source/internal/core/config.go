@@ -487,6 +487,9 @@ type Settings struct {
 	MCPLogEntryKB int  `json:"mcp_log_entry_kb,omitempty"`
 	// Alerts are the rules, thresholds and the webhook of Configure ▸ Alerts (alerts.go).
 	Alerts *AlertsConfig `json:"alerts,omitempty"`
+	// BackupTags are the tags that mark a device to be backed up by ConfigDirector (Configure ▸ Devices ▸ Backup tags); a device with
+	// any of them is.  Empty is the one tag "backup".
+	BackupTags []string `json:"backup_tags,omitempty"`
 	// Backup is the automatic off-host backup of Configure ▸ Backup (backup.go).
 	Backup *BackupConfig `json:"backup,omitempty"`
 	// Billing is the bills of Configure ▸ Billing (billing.go): interfaces charged by the 95th percentile or by the data moved.
@@ -857,6 +860,24 @@ func (dc *DaemonConfig) Validate() error {
 		}
 		if n := dc.Settings.NMSCopies; n != 0 && (n < 1 || n > 2) {
 			return fmt.Errorf("settings.nms_copies: 1 or 2 (empty is 2)")
+		}
+		{
+			var tags []string
+			seen := map[string]bool{}
+			for _, t := range dc.Settings.BackupTags {
+				t = strings.TrimSpace(t)
+				if t == "" {
+					continue
+				}
+				if strings.ContainsAny(t, " \t,;") || len(t) > 64 {
+					return fmt.Errorf("settings.backup_tags: %q is not a tag (no spaces, at most 64 characters)", t)
+				}
+				if k := strings.ToLower(t); !seen[k] {
+					seen[k] = true
+					tags = append(tags, t)
+				}
+			}
+			dc.Settings.BackupTags = tags
 		}
 		if n := dc.Settings.KeepDays; n != 0 && (n < 1 || n > 3650) {
 			return fmt.Errorf("settings.nms_keep_days: 1 to 3650 days (empty is 30)")

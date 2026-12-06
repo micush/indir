@@ -146,6 +146,7 @@ const DEVCHECK_FIELDS = [
   { shared: true, k: "poll_s", unit: "s", l: "Poll interval", t: "int", min: 30, max: 3600, def: 60, hint: "Unless a device has its own." },
   { shared: true, k: "poll_timeout_s", unit: "s", l: "Poll time limit", t: "int", min: 10, max: 600, hint: "How long one poll may take; empty: automatic." },
   { shared: true, k: "device_neighbors_min", unit: "min", l: "Neighbors check", t: "int", min: 1, max: 1440, def: 5, hint: "Neighbors and routing protocols." },
+  { shared: true, k: "backup_tags", l: "Backup tags", t: "rows", rows: "backuptags", wide: true, hint: "Devices with one are backed up. Empty: backup" },
   { shared: true, k: "nms_keep_days", unit: "days", l: "Keep", t: "int", min: 1, max: 3650, def: 30, hint: "What each node polled." },
   // facts, inventory and the routing table; a device is read again at once when it answers after not answering.  (The
   // health-check settings device_check_s, device_live_check_s and device_live_facts_min came from netdir: nothing in
@@ -197,7 +198,7 @@ const LOG_FIELDS = [{ k: "log_level", l: "Log level", t: "select", options: ["de
 // not complete (outlined and not saved), empty: text for no rows}.
 const rowClips = {};
 // the short lists (a handful of rows) have no filter box and no paging; the long ones (clients, domains, users) do
-const SMALL_TABLES = new Set(["ldapservers", "neighbors", "morevip4", "morevip6", "community", "snmpacl", "metricsacl", "mcpacl"]);
+const SMALL_TABLES = new Set(["ldapservers", "neighbors", "morevip4", "morevip6", "community", "snmpacl", "metricsacl", "mcpacl", "backuptags"]);
 
 // A field of a table whose text does not fit its box shows the whole text as a tooltip.  It is checked when the pointer arrives, the box gets
 // the focus or its text changes, so a box that is wide enough has none.  A secret is never put in a tooltip.
@@ -499,6 +500,7 @@ const oneCol = (key, name, ph, empty) => ({
 // the lists that are tables
 const ROW_TABLES = {
   snmpacl: oneCol("snmpacl", "Address or network", "10.1.0.0/24, 192.0.2.5, 2001:db8::/32", "Nobody may ask."),
+  backuptags: oneCol("backuptags", "Tag", "backup, nightly", "Devices tagged backup."),
   metricsacl: oneCol("metricsacl", "Address or network", "10.1.0.0/24, 192.0.2.5, 2001:db8::/32", "Nobody may read /metrics."),
   // MCP access: "10.1.0.0/24" (read-only), "10.1.1.50 rw", "10.1.0.0/24 strict" (an address or network, ro or rw, a privacy level)
   mcpacl: {
@@ -1476,8 +1478,8 @@ const makeConfigView = (only) => {
     let tabsShow = () => {};
     const tagsTab = tagTable(() => devices.table("devices"), tagCol, () => { tabsShow(0); });
     devices.el.addEventListener("change", tagsTab.refresh);
-    const devcheck = fieldset(DEVCHECK_FIELDS, { nms_copies: set.nms_copies, poll_s: set.poll_s, poll_timeout_s: set.poll_timeout_s, device_neighbors_min: set.device_neighbors_min, nms_keep_days: set.nms_keep_days, device_check_s: set.device_check_s, device_facts_min: set.device_facts_min, device_live_check_s: set.device_live_check_s, device_live_facts_min: set.device_live_facts_min });
-    const devcheckShared = () => { const c = devcheck.get(), o = {}; for (const k of ["nms_copies", "poll_s", "poll_timeout_s", "device_neighbors_min", "nms_keep_days", "device_live_check_s", "device_live_facts_min", "device_check_s", "device_facts_min"]) if (c[k] > 0) o[k] = c[k]; return o; };
+    const devcheck = fieldset(DEVCHECK_FIELDS, { nms_copies: set.nms_copies, poll_s: set.poll_s, poll_timeout_s: set.poll_timeout_s, device_neighbors_min: set.device_neighbors_min, nms_keep_days: set.nms_keep_days, backup_tags: set.backup_tags, device_check_s: set.device_check_s, device_facts_min: set.device_facts_min, device_live_check_s: set.device_live_check_s, device_live_facts_min: set.device_live_facts_min });
+    const devcheckShared = () => { const c = devcheck.get(), o = {}; for (const k of ["nms_copies", "poll_s", "poll_timeout_s", "device_neighbors_min", "nms_keep_days", "device_live_check_s", "device_live_facts_min", "device_check_s", "device_facts_min"]) if (c[k] > 0) o[k] = c[k]; if ((c.backup_tags || []).length) o.backup_tags = c.backup_tags; return o; };
     // the device list of a gateway, from the Gateways column of the devices table (by the gateway's name or number)
     const gwDevices = (orig, devs) => {
       const me = [String(orig.group_id), (orig.name || "").toLowerCase()].filter(Boolean);

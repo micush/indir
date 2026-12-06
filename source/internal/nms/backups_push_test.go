@@ -96,7 +96,7 @@ func TestBackupPayloadForSNMPDevice(t *testing.T) {
 		{Name: "old4", Platform: "ios", Address: "10.0.0.8", Credential: "snmp-ro", Options: map[string]string{"backup_platform": "iosxe"}},                          // no tag
 	}
 	creds := map[string]device.Credential{"snmp-ro": {Token: "community"}, "ssh-admin": {Username: "admin", Password: "pw"}}
-	p := backupPayload(devs, creds)
+	p := backupPayload(devs, creds, nil)
 	ds := p["devices"].([]map[string]any)
 	if len(ds) != 1 || ds[0]["name"] != "old1" || ds[0]["platform"] != "iosxe" || ds[0]["credential"] != "ssh-admin" || ds[0]["port"] != 0 {
 		t.Fatalf("%v", ds)
@@ -104,5 +104,26 @@ func TestBackupPayloadForSNMPDevice(t *testing.T) {
 	cs := p["credentials"].([]map[string]any)
 	if len(cs) != 1 || cs[0]["name"] != "ssh-admin" {
 		t.Fatalf("only the login to back up with is sent: %v", cs)
+	}
+}
+
+func TestBackupTagsAreConfigurable(t *testing.T) {
+	devs := []device.Device{
+		{Name: "a", Platform: "eos", Address: "10.0.0.1", Tags: []string{"nightly"}},
+		{Name: "b", Platform: "eos", Address: "10.0.0.2", Tags: []string{"backup"}},
+		{Name: "c", Platform: "eos", Address: "10.0.0.3", Tags: []string{"other"}},
+	}
+	names := func(tags []string) string {
+		var out []string
+		for _, d := range backupPayload(devs, nil, tags)["devices"].([]map[string]any) {
+			out = append(out, d["name"].(string))
+		}
+		return strings.Join(out, ",")
+	}
+	if got := names(nil); got != "b" {
+		t.Errorf("no setting: %s", got)
+	}
+	if got := names([]string{"Nightly", "backup"}); got != "a,b" {
+		t.Errorf("two tags: %s", got)
 	}
 }

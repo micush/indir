@@ -13,7 +13,7 @@ import (
 	"indir/device"
 )
 
-// Devices tagged "backup" are backed up by every ConfigDirector (an enabled device of platform cfgdir) in the inventory, with no setting
+// Devices with a backup tag (the setting backup_tags, "backup" when empty) are backed up by every ConfigDirector (an enabled device of platform cfgdir) in the inventory, with no setting
 // in ConfigDirector: indir tells it which devices they are and the logins to reach them with (its tool backup_sync, a read-write MCP key),
 // and sends again when something changed and now and then otherwise.  The logins go over the same TLS connection as the key, and
 // ConfigDirector keeps them sealed with the backups.  The node that polls the ConfigDirector does it, so a cluster sends once.
@@ -51,7 +51,10 @@ func backupAs(d device.Device) (platform, cred string, ok bool) {
 }
 
 // backupPayload is what is sent: the devices that have the tag, and the logins they use.
-func backupPayload(devs []device.Device, creds map[string]device.Credential) map[string]any {
+func backupPayload(devs []device.Device, creds map[string]device.Credential, tags []string) map[string]any {
+	if len(tags) == 0 {
+		tags = []string{backupTag}
+	}
 	var out []map[string]any
 	used := map[string]bool{}
 	for _, d := range devs {
@@ -67,7 +70,9 @@ func backupPayload(devs []device.Device, creds map[string]device.Credential) map
 		}
 		tagged := false
 		for _, t := range d.Tags {
-			tagged = tagged || strings.EqualFold(strings.TrimSpace(t), backupTag)
+			for _, w := range tags {
+				tagged = tagged || strings.EqualFold(strings.TrimSpace(t), strings.TrimSpace(w))
+			}
 		}
 		if !tagged {
 			continue
@@ -113,7 +118,13 @@ func (s *Service) pushBackupsNow(ctx context.Context) {
 		return
 	}
 	devs, _, _ := s.inventory()
-	payload := backupPayload(devs, creds)
+	var tags []string
+	if s.sup != nil {
+		if dc := s.sup.Config(); dc != nil {
+			tags = dc.Settings.BackupTags
+		}
+	}
+	payload := backupPayload(devs, creds, tags)
 	b, _ := json.Marshal(payload)
 	sum := sha256.Sum256(b)
 	hash := hex.EncodeToString(sum[:])
