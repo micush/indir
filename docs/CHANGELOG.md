@@ -1,5 +1,11 @@
 # Changelog
 
+## [v203] - 2026-12-06 — a poll asks an ArubaOS-CX switch far less
+
+- The resources read of a CX (CPU, memory, fans, temperatures, power supplies) asked every subsystem for its fans, sensors and power supplies, status and statistics each, some sixty requests every poll. It now does that read in full every 5 minutes; the polls in between read only the subsystem that has the CPU and memory, two requests, and keep the sensors of the full read.
+- The configuration table of the interfaces (descriptions, addresses, VLANs) is kept for 5 minutes between polls instead of being read every poll. A change made through indir drops it at once; a change made at the switch shows within 5 minutes. The status and the counters are still read every poll.
+- The switch is still logged in to and out of at every poll; that was not changed.
+
 ## [v202] - 2026-12-06 — a busy ArubaOS-CX switch no longer uses up the poll
 
 - A read that an ArubaOS-CX switch refused with 429 ("bulk request limit reached": someone else has a read of that kind running) was asked again up to six times with pauses of 3, 6, 9, 12 and 15 s, 45 s in all. On nbuchcoreswi03 that was the whole 48 s poll: the BFD read ended as "no answer within the poll's time limit" and the poll took 48 s of its 60. It is now asked three times with pauses of 3 and 6 s, and a read that is still refused is given up as that read's own failure, so the other routing reads of the poll are kept.

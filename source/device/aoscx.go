@@ -342,9 +342,25 @@ func (a *aoscx) ifaceTable(ctx context.Context, sel string) (map[string]map[stri
 		return c.m, nil
 	}
 	a.tabMu.Unlock()
+	// the configuration (descriptions, addresses, VLANs) changes when someone changes it, not every minute: the polls in between
+	// use the table of the last one (a change made through indir drops it, see dropTables)
+	ckey := a.d.Name + "|" + a.d.Address
+	if sel == "configuration" {
+		cxConfTabs.Lock()
+		c, ok := cxConfTabs.m[ckey]
+		cxConfTabs.Unlock()
+		if ok && time.Since(c.at) < cxConfTableFor {
+			return c.m, nil
+		}
+	}
 	m, err := a.ifaceMaps(ctx, sel)
 	if err != nil {
 		return nil, err
+	}
+	if sel == "configuration" {
+		cxConfTabs.Lock()
+		cxConfTabs.m[ckey] = cxTable{at: time.Now(), m: m}
+		cxConfTabs.Unlock()
 	}
 	a.tabMu.Lock()
 	if a.tabs == nil {
@@ -355,8 +371,19 @@ func (a *aoscx) ifaceTable(ctx context.Context, sel string) (map[string]map[stri
 	return m, nil
 }
 
+// cxConfTableFor is how long the configuration table of the interfaces is kept between polls.
+const cxConfTableFor = 5 * time.Minute
+
+var cxConfTabs = struct {
+	sync.Mutex
+	m map[string]cxTable
+}{m: map[string]cxTable{}}
+
 // dropTables forgets the interface tables read lately.
 func (a *aoscx) dropTables() {
+	cxConfTabs.Lock()
+	delete(cxConfTabs.m, a.d.Name+"|"+a.d.Address)
+	cxConfTabs.Unlock()
 	a.tabMu.Lock()
 	a.tabs = nil
 	a.tabMu.Unlock()
@@ -663,7 +690,78 @@ func (a *aoscx) Firewall(ctx context.Context) (Firewall, error) {
 
 // Resources: CPU and memory from the subsystems' resource utilization, fans, temperatures and power supplies from the
 // subsystems' children.
+//
+// Every fan, sensor and power supply of every subsystem is a handful of requests, and the switch spends real CPU on each: the
+// whole read was some sixty requests a minute.  The CPU and memory change from poll to poll; the sensors are read again every
+// cxSensorsFor and what they said is used in between.  The subsystem the CPU figure came from is remembered, and the polls in
+// between read just that one.
 func (a *aoscx) Resources(ctx context.Context) (Resources, error) {
+	key := a.d.Name + "|" + a.d.Address
+	if c := cxResGet(key); c != nil {
+		if m, err := a.getStatus(ctx, c.base); err == nil {
+			if r, ok := cxResFromCache(c, m); ok {
+				return r, nil
+			}
+		}
+	}
+	return a.resourcesFull(ctx, key)
+}
+
+// cxSensorsFor is how long the fans, temperatures and power supplies of a switch are kept between reads.
+const cxSensorsFor = 5 * time.Minute
+
+type cxResCache struct {
+	at   time.Time // the sensors were read
+	sub  string    // the subsystem the CPU and memory are read from
+	base string    // its path
+	res  Resources // what the full read gave (the sensors in it are the ones used)
+}
+
+var cxResCaches = struct {
+	sync.Mutex
+	m map[string]*cxResCache
+}{m: map[string]*cxResCache{}}
+
+func cxResGet(key string) *cxResCache {
+	cxResCaches.Lock()
+	defer cxResCaches.Unlock()
+	if c := cxResCaches.m[key]; c != nil && time.Since(c.at) < cxSensorsFor {
+		return c
+	}
+	return nil
+}
+
+func cxResFromCache(c *cxResCache, v any) (Resources, bool) {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return Resources{}, false
+	}
+	ru, ok := m["resource_utilization"].(map[string]any)
+	if !ok {
+		return Resources{}, false
+	}
+	out := c.res
+	out.CPU, out.Memory = nil, nil
+	if _, has := ru["cpu"]; has {
+		out.CPU = &CPU{Now: flt(ru["cpu"])}
+	}
+	if _, has := ru["memory"]; has {
+		out.Memory = []Memory{{Name: "system", UsedPercent: flt(ru["memory"])}}
+	}
+	if out.CPU == nil && out.Memory == nil {
+		return Resources{}, false
+	}
+	// the details are the full read's, with this subsystem as it is now
+	pr := make(map[string]any, len(c.res.Details.Protocols))
+	for k, x := range c.res.Details.Protocols {
+		pr[k] = x
+	}
+	pr[c.sub] = Redact(v)
+	out.Details.Protocols = pr
+	return out, true
+}
+
+func (a *aoscx) resourcesFull(ctx context.Context, key string) (Resources, error) {
 	v, err := a.get(ctx, "/system/subsystems?depth=1")
 	if err != nil {
 		return Resources{}, err
@@ -686,11 +784,13 @@ func (a *aoscx) Resources(ctx context.Context) (Resources, error) {
 	if err != nil {
 		return out, err
 	}
-	for _, s := range subs {
+	cpuSub, cpuBase := "", ""
+	for i, s := range subs {
 		if m, ok := d.Protocols[s].(map[string]any); ok && out.CPU == nil {
 			if ru, ok := m["resource_utilization"].(map[string]any); ok {
 				if _, has := ru["cpu"]; has {
 					out.CPU = &CPU{Now: flt(ru["cpu"])}
+					cpuSub, cpuBase = s, parts[i*4].path
 				}
 				if _, has := ru["memory"]; has {
 					out.Memory = []Memory{{Name: "system", UsedPercent: flt(ru["memory"])}}
@@ -732,6 +832,11 @@ func (a *aoscx) Resources(ctx context.Context) (Resources, error) {
 			}
 			out.Sensors = append(out.Sensors, sn)
 		}
+	}
+	if cpuSub != "" {
+		cxResCaches.Lock()
+		cxResCaches.m[key] = &cxResCache{at: time.Now(), sub: cpuSub, base: cpuBase, res: out}
+		cxResCaches.Unlock()
 	}
 	return out, nil
 }

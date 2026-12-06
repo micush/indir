@@ -266,6 +266,15 @@ func TestAOSCX(t *testing.T) {
 	if *sens["fan"].Reading != 5000 || sens["fan"].State != "ok" || *sens["temperature"].Reading != 36.5 || sens["temperature"].Units != "C" || *sens["psu"].Reading != 120 {
 		t.Errorf("sensors: %+v", sens)
 	}
+	// the next poll reads only the subsystem that has the CPU, and keeps the sensors of the full read
+	n0 := len(st.reqs)
+	r2, err := drv.(Resourcer).Resources(ctx)
+	if err != nil || r2.CPU == nil || r2.CPU.Now != 7 || len(r2.Memory) != 1 || len(r2.Sensors) != 3 {
+		t.Fatalf("resources again: %v %+v %+v %+v", err, r2.CPU, r2.Memory, r2.Sensors)
+	}
+	if n := len(st.reqs) - n0; n > 3 {
+		t.Errorf("the second read of the resources asked the switch %d times: %v", n, st.reqs[n0:])
+	}
 	vl, err := drv.(VLANer).VLANs(ctx)
 	if err != nil || len(vl) != 3 || vl[1].ID != 10 || vl[1].Name != "users" || vl[1].Status != "up" || strings.Join(vl[1].Ports, ",") != "1/1/1" ||
 		vl[2].ID != 20 || strings.Join(vl[2].Ports, ",") != "1/1/1" || vl[0].Ports != nil {
