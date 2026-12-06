@@ -112,7 +112,11 @@ func (w *WebServer) handleNMSDevice(rw http.ResponseWriter, r *http.Request, s *
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
+	// the newest rates are asked of the nodes at the same time as the snapshot, not after it
+	ratesCh := make(chan map[string]nms.IfRate, 1)
+	go func() { ratesCh <- nms.Svc.LastRates(ctx, name) }()
 	sn, owner, errs := nms.Svc.Device(ctx, name)
+	rates := <-ratesCh
 	platform := ""
 	var watch []string // the services chosen to watch (the device's option services): what is configured, whether or not a poll has read them yet
 	if dc, _, err := w.Mg.LiveConfig(); err == nil {
@@ -122,7 +126,7 @@ func (w *WebServer) handleNMSDevice(rw http.ResponseWriter, r *http.Request, s *
 			}
 		}
 	}
-	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"platform": platform, "watch": watch, "snap": sn, "poller": owner, "copy": nms.Svc.CopyOn(name), "rates": nms.Svc.LastRates(ctx, name), "link_rates": nms.Svc.LinkRatesOf(name), "if_tags": nms.Svc.IfTagsOf(name), "port_checks": nms.Svc.PortChecksOf(name), "node_errors": errs,
+	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"platform": platform, "watch": watch, "snap": sn, "poller": owner, "copy": nms.Svc.CopyOn(name), "rates": rates, "link_rates": nms.Svc.LinkRatesOf(name), "if_tags": nms.Svc.IfTagsOf(name), "port_checks": nms.Svc.PortChecksOf(name), "node_errors": errs,
 		"nodes": w.nmsNodeNames(), "poll_s": int(nms.Svc.PollEveryOf(name) / time.Second), "cluster_poll_s": int(nms.Svc.PollEvery() / time.Second), "collectors": nms.Svc.CollectorKinds()}})
 }
 

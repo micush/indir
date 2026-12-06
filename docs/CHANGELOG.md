@@ -1,5 +1,10 @@
 # Changelog
 
+## [v199] - 2026-12-06 — a device opens faster in a cluster of eight nodes
+
+- Opening a device asked the nodes for its snapshot and then, one after the other, for its last samples, and the samples (and so every chart) waited for the slowest of the eight nodes. The rates are now asked at the same time as the snapshot, and the samples are asked like the snapshot is: once the node that polls the device (or its copy) has answered, the others have three seconds to add theirs and the page goes on.
+- The troubleshooting bundle of 2026-12-06 showed no node down and no poll longer than 7 s, so the wait was these sequential cluster calls, not the devices.
+
 ## [v198] - 2026-12-06 — which tags are backed up is a setting
 
 - Configure ▸ Devices ▸ Checks has **Backup tags**: the list of tags that mark a device to be backed up by ConfigDirector. A device with any of them is. Empty keeps the old behaviour (the one tag `backup`). The tag box of the device form offers these tags.

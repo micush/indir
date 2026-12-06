@@ -147,7 +147,16 @@ type Series struct {
 // MergedSamples is a device's samples in the range from every node, oldest first; two samples closer than minGap (two nodes that
 // both polled it for a round) count as one.
 func (s *Service) MergedSamples(ctx context.Context, dev string, from, to int64) ([]Sample, []NodeError) {
-	reps, errs := s.fan(ctx, queryMsg{Op: "samples", Device: dev, From: from, To: to}, queryTimeout)
+	// the node that polls a device (and the one that keeps its copy) has the samples: once one answered with some, the others have a
+	// few seconds to add theirs, and the page does not wait on the slowest of eight nodes
+	reps, errs := s.fanSome(ctx, queryMsg{Op: "samples", Device: dev, From: from, To: to}, queryTimeout, 3*time.Second, func(r []queryReply) bool {
+		for _, x := range r {
+			if len(x.Samples) > 0 {
+				return true
+			}
+		}
+		return false
+	})
 	var all []Sample
 	for _, r := range siteReps(dev, reps, s.siteFn(), func(r queryReply) bool { return len(r.Samples) > 0 }) {
 		all = append(all, r.Samples...)
