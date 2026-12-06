@@ -1,5 +1,9 @@
 # Changelog
 
+## [v201] - 2026-12-06 — a device opens on Health
+
+- On a device page the Health tab is now the first, before Interfaces, and it is the one a device opens on (a device with open alerts still opens on Alerts).
+
 ## [v200] - 2026-12-06 — every request of the GUI is timed, and the timings are in the troubleshooting bundle
 
 - Each API request is timed with its steps: the call to each node (and how long it took or why it failed), the node's own answer, the relay to another node, the part of a device page that reads the configuration. The newest 400 are kept in memory and are in the bundle as `indir/request-timings.json` (time, method, path with the device and range, status, milliseconds, whether another node relayed it, and the steps).
