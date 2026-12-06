@@ -1,5 +1,10 @@
 # Changelog
 
+## [v202] - 2026-12-06 — a busy ArubaOS-CX switch no longer uses up the poll
+
+- A read that an ArubaOS-CX switch refused with 429 ("bulk request limit reached": someone else has a read of that kind running) was asked again up to six times with pauses of 3, 6, 9, 12 and 15 s, 45 s in all. On nbuchcoreswi03 that was the whole 48 s poll: the BFD read ended as "no answer within the poll's time limit" and the poll took 48 s of its 60. It is now asked three times with pauses of 3 and 6 s, and a read that is still refused is given up as that read's own failure, so the other routing reads of the poll are kept.
+- This does not say who the other reader is. If nbuchcoreswi03 keeps refusing, something else is reading its BFD sessions at the same time (another poller, a person, a second indir that polls it).
+
 ## [v201] - 2026-12-06 — a device opens on Health
 
 - On a device page the Health tab is now the first, before Interfaces, and it is the one a device opens on (a device with open alerts still opens on Alerts).

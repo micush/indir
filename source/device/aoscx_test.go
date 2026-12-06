@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 type cxState struct {
@@ -447,5 +448,16 @@ func TestAOSCXInterfaceTableShared(t *testing.T) {
 	st.mu.Unlock()
 	if n != 2 {
 		t.Errorf("the interface table was read %d times for one poll's readers (status once, configuration once): %v", n, st.reqs)
+	}
+}
+
+// A switch that keeps answering 429 is waited for a few seconds, not for the whole poll.
+func TestCXBusyReadIsGivenUpQuickly(t *testing.T) {
+	var wait time.Duration
+	for try := 1; try < cxTries; try++ {
+		wait += cxPause(try)
+	}
+	if wait > 10*time.Second {
+		t.Fatalf("a refused read waits %s before it is given up", wait)
 	}
 }

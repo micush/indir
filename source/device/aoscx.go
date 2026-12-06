@@ -88,7 +88,15 @@ func (a *aoscx) login(ctx context.Context) error {
 }
 
 // get reads a resource as JSON; p is below /rest/<version>.
-func (a *aoscx) get(ctx context.Context, p string) (any, error) { return a.getTry(ctx, p, 6) }
+func (a *aoscx) get(ctx context.Context, p string) (any, error) { return a.getTry(ctx, p, cxTries) }
+
+// A read the switch answers with 429 (it has a bulk request of that kind in progress for someone else) is asked again after a pause
+// of 3 s, then 6 s: three asks and at most 9 s of waiting.  It used to be six asks and 45 s, which is the whole time a poll has: one
+// busy read made the poll run out of time and lose the routing reads that came after it.  A read that is still refused is given up
+// as that read's failure ("429: ..."), and the others go on.
+const cxTries = 3
+
+func cxPause(try int) time.Duration { return time.Duration(try) * 3 * time.Second }
 
 // getTry is get with at most tries asks: a 429 is asked again after a pause until then.
 func (a *aoscx) getTry(ctx context.Context, p string, tries int) (any, error) {
@@ -110,7 +118,7 @@ func (a *aoscx) getTry(ctx context.Context, p string, tries int) (any, error) {
 		select {
 		case <-ctx.Done():
 			return nil, err
-		case <-time.After(time.Duration(try) * 3 * time.Second):
+		case <-time.After(cxPause(try)):
 		}
 	}
 }
