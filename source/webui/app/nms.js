@@ -129,7 +129,7 @@ VIEWS.devices = (() => {
   try { kept.view = localStorage.getItem("indir.devices.view") || "cards"; } catch (_) { kept.view = "cards"; }
   // right-click on a device of the list: Edit, Recheck and the network tools
   // the network tools, then Add, Edit, Delete, Recheck (a read-only session has no Add, Edit or Delete)
-  const devMenu = (r) => rowMenu([...(r.address ? [...netToolMenu(r.address), "-"] : []), ...(canEdit() ? [["Add", () => deviceDialog(null)], ["Duplicate", () => deviceDialog(null, r.name)], ["Edit", () => editDevice(r.name)], ["Delete", () => deleteDevice(r.name), "danger"]] : []), ...(canEdit() ? [["Backup", () => NMS.backupNow(r.name)]] : []), ["Recheck", () => NMS.recheck(r.name)]]);
+  const devMenu = (r) => rowMenu([...(r.address ? [...netToolMenu(r.address), "-"] : []), ...(canEdit() ? [["Add", () => deviceDialog(null)], ["Duplicate", () => deviceDialog(null, r.name)], ["Edit", () => editDevice(r.name)], [r.disabled ? "Resume" : "Pause", () => setPaused(r.name, !r.disabled)], ["Delete", () => deleteDevice(r.name), "danger"]] : []), ...(canEdit() ? [["Backup", () => NMS.backupNow(r.name)]] : []), ["Recheck", () => NMS.recheck(r.name)]]);
   // a middle click opens the device in a new browser tab (the page reads "#devices/<name>" when it starts)
   const middle = (name) => ({
     onmousedown: (e) => { if (e.button === 1) e.preventDefault(); },   // no auto-scroll cursor
@@ -269,6 +269,10 @@ VIEWS.devices = (() => {
   const BACKUP_PLATFORMS = ["iosxe", "ios", "nxos", "eos", "aoscx", "junos", "fortios", "panos", "bigip"];
   const canEdit = () => !(state.session && state.session.read_only);
   const invChange = (name, set) => api("POST", "/api/nms/inventory", { op: "change", name, set });
+  // Pause stops all contact with the device (it stays in the inventory); Resume polls it again at the next round
+  const setPaused = async (name, off) => {
+    try { await invChange(name, { disabled: off }); flash((off ? "Paused " : "Resumed ") + name + ".", false); load(); } catch (e) { flash(e.message, true); }
+  };
   // Add and Edit: the fields of Configure ▸ Devices that matter (not a new login: that is Configure ▸ Devices).  name null: a new device
   async function deviceDialog(name, copyOf) {
     let inv;
@@ -503,7 +507,7 @@ VIEWS.devices = (() => {
   }
   async function drawDevice(soft) {
     const d = devData || {}, sn = d.snap;
-    const head = h("div", { class: "toolbar" }, h("button", { type: "button", class: "btn", onclick: back }, "‹ All devices"), h("span", { class: "grow" }), canEdit() ? h("button", { type: "button", class: "btn", onclick: () => editDevice(dev) }, "Edit") : null, NMS.rangeBar(kept.range, (r) => { kept.range = r; drawTab(); }));
+    const head = h("div", { class: "toolbar" }, h("button", { type: "button", class: "btn", onclick: back }, "‹ All devices"), h("span", { class: "grow" }), canEdit() ? h("button", { type: "button", class: "btn", onclick: () => editDevice(dev) }, "Edit") : null, canEdit() ? h("button", { type: "button", class: "btn", onclick: () => setPaused(dev, !d.disabled) }, d.disabled ? "Resume" : "Pause") : null, NMS.rangeBar(kept.range, (r) => { kept.range = r; drawTab(); }));
     if (!sn) {
       clear(body).append(head, h("div", { class: "card" }, h("header", {}, h("h2", {}, dev)), h("div", { class: "body" }, h("div", { class: "empty" }, devData ? "Not polled yet: " + (d.poller ? "node " + nodeName(d.poller) + " polls it, and has not reported." : "no node at its site answers, or it is off.") : "Loading…"))));
       return;

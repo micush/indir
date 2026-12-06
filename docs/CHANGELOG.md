@@ -1,5 +1,14 @@
 # Changelog
 
+## [v205] - 2026-12-06 — Pause and Resume a device from Devices
+
+- Right-click a device in the Devices list: **Pause** (or **Resume** when it is paused). The page of a device has the same button beside Edit. A paused device is the one marked disabled in Configure ▸ Devices: never contacted, shown as Off, and not sent to ConfigDirector for backups.
+
+## [v204] - 2026-12-06 — an ArubaOS-CX switch with a busy CPU says which process is using it
+
+- While the CPU of a CX is at 40% or more, the poll also reads the switch's own processes (its daemons: restd is the REST API that indir talks to, bgpd, and so on) and the Health tab lists the six busiest under Power, fans and sensors, as kind "process" with their CPU percent. When the CPU is calmer the switch is not asked. If the switch refuses the read, or the path is not the one the software release uses, Health says so ("the switch's processes could not be read: ...") instead of staying silent.
+- Why: v203 asked the switch far less, but a CX stayed at about 50% CPU for 15 to 20 minutes at a time, with quiet periods between, which does not follow the 60 s poll. This shows whether the load is the REST API (indir or another reader) or something inside the switch.
+
 ## [v203] - 2026-12-06 — a poll asks an ArubaOS-CX switch far less
 
 - The resources read of a CX (CPU, memory, fans, temperatures, power supplies) asked every subsystem for its fans, sensors and power supplies, status and statistics each, some sixty requests every poll. It now does that read in full every 5 minutes; the polls in between read only the subsystem that has the CPU and memory, two requests, and keep the sensors of the full read.

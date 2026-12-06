@@ -470,3 +470,34 @@ func TestCXBusyReadIsGivenUpQuickly(t *testing.T) {
 		t.Fatalf("a refused read waits %s before it is given up", wait)
 	}
 }
+
+// While the CPU is busy the Health reading names the processes that use it; while it is not, the switch is not asked.
+func TestAOSCXBusyCPUNamesTheProcesses(t *testing.T) {
+	ans := cxAnswers()
+	const sub = "/system/subsystems/chassis%2C1"
+	ans[sub+"/daemons?depth=2&selector=status"] = J{
+		"restd": J{"name": "restd", "resource_utilization": J{"cpu": 31, "memory": 2}},
+		"bgpd":  J{"name": "bgpd", "resource_utilization": J{"cpu": 4, "memory": 1}},
+		"idle":  J{"name": "idle", "resource_utilization": J{"cpu": 0, "memory": 1}},
+	}
+	d, st := cxStub(t, ans)
+	drv, err := Open(d, cxCred)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer drv.Close(context.Background())
+	a := drv.(*aoscx)
+	ctx := context.Background()
+	calm := a.withBusyDaemons(ctx, Resources{CPU: &CPU{Now: 7}}, sub)
+	if len(calm.Sensors) != 0 || st.saw("daemons") {
+		t.Fatalf("a calm CPU read the processes: %+v %v", calm.Sensors, st.reqs)
+	}
+	busy := a.withBusyDaemons(ctx, Resources{CPU: &CPU{Now: 55}}, sub)
+	if len(busy.Sensors) != 2 || busy.Sensors[0].Name != "restd" || busy.Sensors[0].Kind != "process" || *busy.Sensors[0].Reading != 31 || busy.Sensors[1].Name != "bgpd" {
+		t.Fatalf("processes: %+v", busy.Sensors)
+	}
+	none := a.withBusyDaemons(ctx, Resources{CPU: &CPU{Now: 55}}, "/system/subsystems/nothing")
+	if none.Details.Unavailable["processes"] == "" {
+		t.Fatalf("a refused read of the processes said nothing: %+v", none.Details)
+	}
+}

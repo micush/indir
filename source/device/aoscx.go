@@ -700,11 +700,73 @@ func (a *aoscx) Resources(ctx context.Context) (Resources, error) {
 	if c := cxResGet(key); c != nil {
 		if m, err := a.getStatus(ctx, c.base); err == nil {
 			if r, ok := cxResFromCache(c, m); ok {
-				return r, nil
+				return a.withBusyDaemons(ctx, r, c.base), nil
 			}
 		}
 	}
-	return a.resourcesFull(ctx, key)
+	r, err := a.resourcesFull(ctx, key)
+	if err == nil {
+		if c := cxResGet(key); c != nil {
+			r = a.withBusyDaemons(ctx, r, c.base)
+		}
+	}
+	return r, err
+}
+
+// cxBusyCPU is the CPU use (percent) from which the processes of the switch are read, to say which of them is busy.
+const cxBusyCPU = 40
+
+// withBusyDaemons adds the busiest processes of the switch (its daemons: restd is the REST API, bgpd, and so on) as sensors of the
+// kind "process" while the CPU is busy, so the Health tab says what the CPU is spent on.  They are not kept in the cache of the
+// sensors.  A switch that does not answer the read has that said in the details.
+func (a *aoscx) withBusyDaemons(ctx context.Context, r Resources, base string) Resources {
+	if r.CPU == nil || r.CPU.Now < cxBusyCPU {
+		return r
+	}
+	v, err := a.getStatus(ctx, base+"/daemons?depth=2")
+	if err != nil {
+		un := map[string]string{}
+		for k, x := range r.Details.Unavailable {
+			un[k] = x
+		}
+		un["processes"] = "the switch's processes could not be read: " + err.Error()
+		r.Details.Unavailable = un
+		return r
+	}
+	type dm struct {
+		name     string
+		cpu, mem float64
+	}
+	var l []dm
+	for _, d := range cxItems(v) {
+		ru, _ := d["resource_utilization"].(map[string]any)
+		c := flt(ru["cpu"])
+		if ru == nil {
+			c = flt(d["cpu"])
+		}
+		if c > 0 {
+			l = append(l, dm{str(d["name"]), c, flt(ru["memory"])})
+		}
+	}
+	sort.Slice(l, func(i, j int) bool { return l[i].cpu > l[j].cpu })
+	if len(l) > 6 {
+		l = l[:6]
+	}
+	out := append([]Sensor(nil), r.Sensors...)
+	for _, x := range l {
+		c := x.cpu
+		out = append(out, Sensor{Name: x.name, Kind: "process", State: "ok", Units: "%", Reading: &c})
+	}
+	r.Sensors = out
+	if len(l) == 0 {
+		un := map[string]string{}
+		for k, x := range r.Details.Unavailable {
+			un[k] = x
+		}
+		un["processes"] = "the switch answered the read of its processes but none had a CPU figure"
+		r.Details.Unavailable = un
+	}
+	return r
 }
 
 // cxSensorsFor is how long the fans, temperatures and power supplies of a switch are kept between reads.
