@@ -35,7 +35,7 @@ You add devices under **Configure ▸ Devices** (or right-click the Devices list
 | Platform | How it's read | Notes |
 |---|---|---|
 | SNMP (any vendor), Cisco IOS | SNMP v2c or v3, read only | Interfaces, resources, neighbors, routing sessions, SLA probes, inventory, Layer 2 tables. Where the standard MIBs leave CPU, memory or the environment empty, the maker's own MIB is read: Cisco (memory pools, power supplies and fans of IOS-XR and NX-OS), Juniper, Fortinet and F5 |
-| Cisco IOS-XE, NX-OS, ACI, Arista EOS, ArubaOS-CX, Juniper Junos, Fortinet FortiOS, Palo Alto PAN-OS, F5 BIG-IP, Infoblox NIOS | each platform's own API | The same figures, plus what SNMP can't give (routing protocols, wireless, and so on) |
+| Cisco IOS-XE, NX-OS, ACI, Arista EOS, ArubaOS-CX, Juniper Junos, Fortinet FortiOS, Palo Alto PAN-OS, F5 BIG-IP, Infoblox NIOS, Technitium DNS | each platform's own API | The same figures, plus what SNMP can't give (routing protocols, wireless, and so on) |
 | Cisco Meraki | the Dashboard API, with an API key | A device is an organization (its Inventory tab lists every Meraki device with its serial number) or a single Meraki device (`serial=` in Options); the address fills in as `api.meraki.com` |
 | Linux (SSH) | SSH | CPU, memory, disks, interfaces, uptime, and chosen systemd services |
 | Windows (SSH) | SSH and PowerShell | Same, with Windows services |

@@ -770,6 +770,14 @@ VIEWS.devices = (() => {
       optics.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
       sens.sort((a, b) => (order[a.kind] ?? 9) - (order[b.kind] ?? 9) || a.name.localeCompare(b.name, undefined, { numeric: true }));
       const why = DATAVIEW.notReported(res.details && res.details.unavailable);
+      // a DNS server (Technitium) answers with query counts, not CPU or memory
+      const said = (res.details && res.details.protocols) || {}, hour = (said.stats_last_hour || {}).stats, day = (said.stats_last_day || {}).stats;
+      const DNS = [["Queries", "totalQueries"], ["No error", "totalNoError"], ["Server failure", "totalServerFailure"], ["No such name", "totalNxDomain"], ["Refused", "totalRefused"],
+        ["Authoritative", "totalAuthoritative"], ["Recursive", "totalRecursive"], ["Cached", "totalCached"], ["Blocked", "totalBlocked"], ["Dropped", "totalDropped"], ["Clients", "totalClients"],
+        ["Zones", "zones"], ["Cache entries", "cachedEntries"], ["Blocked zones", "blockedZones"], ["Block list zones", "blockListZones"]].filter(([, k]) => [hour, day].some((s) => s && s[k] != null));
+      const count = (s, k) => (s && s[k] != null ? Number(s[k]).toLocaleString() : "–");
+      const dnsCard = DNS.length ? tableCard("DNS", ["", "Last hour", "Last day"], DNS.map(([l, k]) => h("tr", {}, h("td", {}, l), h("td", { class: "num" }, count(hour, k)), h("td", { class: "num" }, count(day, k)))),
+        () => [["", "Last hour", "Last day"], ...DNS.map(([l, k]) => [l, (hour || {})[k] ?? "", (day || {})[k] ?? ""])], [1, 2]) : null;
       const mems = [...(res.memory || [])].sort((a, b) => !!a.pool - !!b.pool);
       const disks = (res.storage || []).filter((d) => d.name || d.size);   // a file system the device names nothing of is not one
       // Memory and Storage each beside its chart of use over time, then the power supplies, fans and sensors
@@ -783,7 +791,9 @@ VIEWS.devices = (() => {
           h("td", { class: "num" }, m.total ? gib(m.used || m.total - (m.free || 0)) + " / " + gib(m.total) : "–"));
       }), () => [["Memory", "Process pool", "Used (%)", "Used (bytes)", "Free (bytes)", "Total (bytes)"], ...mems.map((m) => [m.name, !!m.pool, m.used_percent, m.used || "", m.free || "", m.total || ""])], [1, 3]);
       const diskCard = tableCard("Storage", ["File system", "Used", "Size"], disks.map((d) => h("tr", {}, h("td", {}, d.name || "–"), h("td", { class: "num" }, NMS.pct(d.used_percent)), h("td", { class: "num" }, d.size ? (d.size >= 1073741824 ? (d.size / 1073741824).toFixed(1) + " GiB" : (d.size / 1048576).toFixed(0) + " MiB") : "–"))), null, [1, 2]);
-      clear(el).append(charts,
+      if (dnsCard && !mems.length && !disks.length && !allSens.length) clear(el).append(dnsCard, charts, ...(why ? [why] : []));
+      else clear(el).append(charts,
+        ...(dnsCard ? [dnsCard] : []),
         h("div", { class: "hostcharts" }, memCard, memChart),
         ...(disks.length ? [h("div", { class: "hostcharts" }, diskCard, diskChart)] : [diskCard]),
         tableCard("Power, fans and sensors", ["Kind", "Name", "State", "Reading"], sens.map((s) => h("tr", {}, h("td", {}, s.kind), h("td", {}, s.name), h("td", {}, NMS.statePill(s.state)), h("td", { class: "num" }, sensorReading(s)))),
@@ -809,7 +819,7 @@ VIEWS.devices = (() => {
         const miss = [...new Set([hs, ss, ms, ds].flatMap((x) => (x && x.missing) || []))];
         if (miss.length) charts.append(h("div", { class: "msg warn" }, "Not every node answered (" + miss.map(nodeName).join(", ") + "): the stretches they polled are missing from these charts."));
         const g = NMS.grid(hs, pollS);
-        if (g) {
+        if (g && ["cpu", "mem"].some((k) => g.col(k).some((v) => v >= 0))) {
           const cpu = g.col("cpu"), mem = g.col("mem");
           charts.append(QCHARTS.lineChart("CPU and memory", g.d, [{ label: "CPU", cls: "t1", values: cpu, text: (i) => NMS.pct(cpu[i]) }, { label: "Memory", cls: "t3", values: mem, text: (i) => NMS.pct(mem[i]) }], { unit: "%", fixedMax: 100, axis: pctAxis }));
         }

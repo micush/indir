@@ -1,5 +1,19 @@
 # Changelog
 
+## [v208] - 2026-12-07 — Technitium DNS can be added and shows its query counts
+
+### Changed
+- **Technitium DNS** is in the platform list (port 53443). indir had the driver, but the list did not offer it.
+- Its Health tab shows DNS counts for the last hour and day (queries, failures, blocked, clients, zones, cache), which were read and not shown.
+- The Health tab draws no empty "CPU and memory" chart for a device that reports neither.
+
+### Verified
+- gofmt, build, vet, race and CGO-off tests pass; cross-builds for amd64, arm64, arm, 386, riscv64.
+- The device page rendered in Chrome against made-up data: no script errors, the DNS table shows, the platform is listed with port 53443.
+
+### Not verified
+- No real Technitium server: the counts in the page test are made up, with the field names of Technitium's API documentation.
+
 ## [v207] - 2026-12-07 — Infoblox CPU, memory, disk and temperatures
 
 ### Fixed
