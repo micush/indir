@@ -1,5 +1,16 @@
 # Changelog
 
+## [v206] - 2026-12-07 — CodeQL alert: no hash of the backup logins
+
+### Changed
+- To see whether the list for ConfigDirector had changed, indir hashed it, logins included, with SHA-256 (alert #11). It now keeps the last list sent and compares it. The copy is in memory only, where the logins already are. What is sent and when is unchanged.
+
+### Verified
+- `gofmt -l .`, `go build`, `go vet ./...`, `go test -race -count=1 ./...`, `CGO_ENABLED=0` vet and test, cross-compiles for linux amd64, arm64, arm, 386 and riscv64 (cgo off, so the PAM stub). The existing push test covers the first send, no resend when unchanged and a resend after a password change.
+
+### Not verified
+- CodeQL was not run here: whether GitHub closes the alert on the next scan is not confirmed. No send to a real ConfigDirector.
+
 ## [v205] - 2026-12-06 — Pause and Resume a device from Devices
 
 - Right-click a device in the Devices list: **Pause** (or **Resume** when it is paused). The page of a device has the same button beside Edit. A paused device is the one marked disabled in Configure ▸ Devices: never contacted, shown as Off, and not sent to ConfigDirector for backups.

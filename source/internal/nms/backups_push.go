@@ -2,8 +2,6 @@ package nms
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"sort"
 	"strings"
@@ -25,7 +23,7 @@ const (
 )
 
 type bkPushState struct {
-	hash string
+	body string // what was sent (it holds the logins: kept in memory only, never logged), to see whether it has changed
 	at   time.Time
 	err  string
 }
@@ -126,8 +124,7 @@ func (s *Service) pushBackupsNow(ctx context.Context) {
 	}
 	payload := backupPayload(devs, creds, tags)
 	b, _ := json.Marshal(payload)
-	sum := sha256.Sum256(b)
-	hash := hex.EncodeToString(sum[:])
+	body := string(b)
 	for _, c := range cols {
 		if node, here := s.Owner(c.Name); node != "" && !here {
 			continue // another node polls it and sends
@@ -135,10 +132,10 @@ func (s *Service) pushBackupsNow(ctx context.Context) {
 		s.bk.mu.Lock()
 		st, ok := s.bk.last[c.Name]
 		s.bk.mu.Unlock()
-		if ok && st.err == "" && st.hash == hash && s.now().Sub(st.at) < backupPushAgain {
+		if ok && st.err == "" && st.body == body && s.now().Sub(st.at) < backupPushAgain {
 			continue
 		}
-		next := bkPushState{hash: hash, at: s.now()}
+		next := bkPushState{body: body, at: s.now()}
 		cctx, cancel := context.WithTimeout(ctx, collectorTimeout)
 		rd, done, err := s.openCollector(c, creds[c.Credential])
 		if err == nil {
