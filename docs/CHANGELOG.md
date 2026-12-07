@@ -1,5 +1,18 @@
 # Changelog
 
+## [v209] - 2026-12-07 — Technitium's cluster servers in the inventory
+
+### Changed
+- The Inventory tab of a Technitium DNS server lists the servers of its cluster: name, primary or secondary, state, address and version. It is read with the other inventory (every 6 hours by default).
+- The user or token needs Administration: View for it; without it the device shows the error.
+
+### Verified
+- gofmt, build, vet, race and CGO-off tests pass; cross-builds for amd64, arm64, arm, 386, riscv64.
+- New test: a two-server cluster and a lone server, from a stand-in.
+
+### Not verified
+- No real Technitium cluster: the answer in the test follows Technitium's API documentation.
+
 ## [v208] - 2026-12-07 — Technitium DNS can be added and shows its query counts
 
 ### Changed

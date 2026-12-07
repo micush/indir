@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -20,7 +21,8 @@ import (
 //
 // Technitium's API does not keep reads and writes apart by method: a zone is deleted with a plain GET.  Nothing here may therefore
 // be sent because "it is a GET".  Every request the driver makes, and every path APIGet is asked for, must name an endpoint
-// whose last word is get, list or query (techRead), which are the endpoints that only read; the login and logout are the only others.
+// whose last word is get, list or query (techRead), which are the endpoints that only read; the login, the logout and the cluster
+// state the Inventory reads (techClusterState, which APIGet cannot ask for) are the only others.
 //
 // Technitium is a DNS server, not a switch or a firewall, so only what fits is answered: facts, the addresses it listens on, health
 // (the dashboard's statistics) and, through APIGet, everything it lists (zones, records, the cache, blocked and allowed domains,
@@ -210,6 +212,54 @@ func (t *technitium) Resources(ctx context.Context) (Resources, error) {
 		{"stats_last_day", "/api/dashboard/stats/get?type=LastDay"},
 	}, func(p string) (any, error) { return t.get(ctx, p) })
 	return Resources{Details: d}, err
+}
+
+// techClusterState only reads, though its last word is not one techRead knows.  It needs Administration: View.
+const techClusterState = "/api/admin/cluster/state"
+
+// Inventory is the servers of the cluster this one is in (itself alone when clustering is off).
+func (t *technitium) Inventory(ctx context.Context) ([]Component, error) {
+	if err := t.login(ctx); err != nil {
+		return nil, err
+	}
+	v, err := t.do(ctx, http.MethodGet, techClusterState, nil)
+	var se *statusError
+	switch {
+	case errors.As(err, &se) && se.Code == http.StatusNotFound: // a release with no clustering
+		return nil, ErrUnsupported
+	case err != nil:
+		return nil, fmt.Errorf("the cluster's servers (the user needs Administration: View): %w", err)
+	}
+	m, _ := v.(map[string]any)
+	server := func(index, name, descr, version string) Component {
+		return Component{Index: index, Class: "server", Name: name, Descr: descr, Vendor: "Technitium", Model: "DNS Server", Software: version}
+	}
+	var out []Component
+	for _, n := range rows(m["clusterNodes"]) {
+		addr := str(n["ipAddress"])
+		if l, ok := n["ipAddresses"].([]any); ok && addr == "" {
+			var a []string
+			for _, x := range l {
+				a = append(a, str(x))
+			}
+			addr = strings.Join(a, " ")
+		}
+		state := strings.ToLower(str(n["state"]))
+		if state == "self" {
+			state = "answered"
+		}
+		var d []string
+		for _, x := range []string{str(n["type"]), state, addr} {
+			if x != "" {
+				d = append(d, x)
+			}
+		}
+		out = append(out, server(strconv.Itoa(len(out)+1), str(n["name"]), strings.Join(d, " · "), str(n["version"])))
+	}
+	if len(out) == 0 {
+		out = append(out, server("1", str(m["dnsServerDomain"]), "not in a cluster", str(m["version"])))
+	}
+	return out, nil
 }
 
 // APIGet reads an endpoint that only reads.
