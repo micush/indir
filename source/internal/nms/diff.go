@@ -387,7 +387,7 @@ func SampleOf(sn *Snapshot) Sample {
 			}
 		}
 		for _, st := range r.Storage {
-			if st.Name != "" && st.Size > 0 {
+			if st.Name != "" && (st.Size > 0 || st.UsedPercent > 0) {
 				if smp.Disk == nil {
 					smp.Disk = map[string]float64{}
 				}

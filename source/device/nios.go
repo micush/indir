@@ -222,8 +222,9 @@ func (n *nios) Neighbors(context.Context) ([]Neighbor, error) { return nil, ErrU
 func (n *nios) Config(context.Context) (string, error)        { return "", ErrUnsupported }
 func (n *nios) Show(context.Context, string) (string, error)  { return "", ErrUnsupported }
 
-// Resources: the capacity report (the objects each member holds against what its hardware is rated for) and the state of
-// each member's services.  NIOS reports no CPU, memory or sensor readings through WAPI.
+// Resources: the capacity report (the objects each member holds against what its hardware is rated for), and the status list
+// of each member's nodes: services, power, fans, and the CPU, memory, disk and temperature readings, which WAPI gives only as
+// text in an entry's description ("CPU Usage: 5%").  The CPU figure is the busiest node's.
 func (n *nios) Resources(ctx context.Context) (Resources, error) {
 	d, err := gather([]part{
 		{"capacity_report", "capacityreport?_return_fields=" + url.QueryEscape("name,hardware_type,role,percent_used,total_objects,max_capacity") + "&_max_results=1000"},
@@ -248,11 +249,55 @@ func (n *nios) Resources(ctx context.Context) (Resources, error) {
 				if len(ms) > 1 {
 					name = str(m["host_name"]) + " " + name
 				}
-				out.Sensors = append(out.Sensors, Sensor{Name: name, Kind: niosKind(str(s["service"])), State: strings.ToLower(str(s["status"])), Raw: s})
+				sn := Sensor{Name: name, Kind: niosKind(str(s["service"])), State: strings.ToLower(str(s["status"])), Raw: s}
+				svc := strings.ToUpper(str(s["service"]))
+				if v, units, ok := niosReading(svc, str(s["description"])); ok {
+					sn.Reading, sn.Units = &v, units
+					node := strings.TrimSuffix(name, str(s["service"])) // "ns1 node 2 ", empty for a lone appliance
+					switch svc {
+					case "CPU_USAGE":
+						if out.CPU == nil || v > out.CPU.Now {
+							out.CPU = &CPU{Now: v}
+						}
+					case "MEMORY":
+						out.Memory = append(out.Memory, Memory{Name: node + "memory", UsedPercent: v})
+					case "DISK_USAGE":
+						out.Storage = append(out.Storage, Storage{Name: node + "disk", UsedPercent: v})
+					}
+				}
+				out.Sensors = append(out.Sensors, sn)
 			}
 		}
 	}
 	return out, nil
+}
+
+var (
+	niosPercentRE = regexp.MustCompile(`(\d+(?:\.\d+)?)\s*%`)
+	niosTempRE    = regexp.MustCompile(`([+-]?\d+(?:\.\d+)?)\s*(?:°\s*)?C\b`)
+	niosRPMRE     = regexp.MustCompile(`(?i)(\d+)\s*RPM`)
+)
+
+// niosReading takes the number out of a status entry's description, for the entries that carry one.
+func niosReading(svc, desc string) (float64, string, bool) {
+	var re *regexp.Regexp
+	var units string
+	switch {
+	case svc == "CPU_USAGE" || svc == "MEMORY" || svc == "SWAP_USAGE" || svc == "DISK_USAGE" || svc == "DB_OBJECT":
+		re, units = niosPercentRE, "%"
+	case strings.Contains(svc, "TEMP"):
+		re, units = niosTempRE, "celsius"
+	case strings.HasPrefix(svc, "FAN"):
+		re, units = niosRPMRE, "rpm"
+	default:
+		return 0, "", false
+	}
+	m := re.FindStringSubmatch(desc)
+	if m == nil {
+		return 0, "", false
+	}
+	v, err := strconv.ParseFloat(m[1], 64)
+	return v, units, err == nil
 }
 
 // niosKind sorts a service of the appliance (FAN1, CPU1_TEMP, POWER2, DNS) into the kind the Health tab groups by.

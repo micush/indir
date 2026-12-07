@@ -1,5 +1,18 @@
 # Changelog
 
+## [v207] - 2026-12-07 — Infoblox CPU, memory, disk and temperatures
+
+### Fixed
+- An Infoblox had no CPU, memory, disk or temperature figures. WAPI gives them as text in each node's status list, which indir read for the state only. The numbers are now read out of it; CPU is the busiest node's.
+- A file system known only by its percentage now gets a history chart.
+
+### Verified
+- gofmt, build, vet, race and CGO-off tests pass; cross-builds for amd64, arm64, arm, 386, riscv64.
+- New test: CPU, memory, disk, temperature and fan speed are read from a stand-in appliance.
+
+### Not verified
+- No real Infoblox was read: the wording of the descriptions in the test is assumed. Infoblox's documentation names the entries but shows no samples of these.
+
 ## [v206] - 2026-12-07 — CodeQL alert: no hash of the backup logins
 
 ### Changed
