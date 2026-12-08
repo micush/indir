@@ -1,5 +1,19 @@
 # Changelog
 
+## [v215] - 2026-12-08 — Every polling node is shown; Latency first on a DNS check
+
+### Changed
+- DNS check: Latency is the first tab and the one it opens on; the Configs tab is gone.
+
+### Fixed
+- A device on several gateways is polled by a node of each, but its page named only one. It now lists them all (Polling Nodes), and for ping and DNS checks the Latency tab shows each node's state, round trip and detail.
+
+### Verified
+- Go test: a device on four two-node gateways gets one poller at each. Chrome with a mock API. gofmt, vet, tests with the race detector and with cgo off, builds for amd64, arm64, arm, 386 and riscv64.
+
+### Not verified
+- On the cluster.
+
 ## [v214] - 2026-12-08 — Meraki devices that are alerting raise an alert
 
 ### Changed

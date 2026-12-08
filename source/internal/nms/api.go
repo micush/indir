@@ -83,10 +83,55 @@ func (s *Service) devicesFrom(reps []queryReply, errs []NodeError) DevicesReply 
 	return out
 }
 
-// Device is the newest snapshot of one device, whichever node kept it.
-func (s *Service) Device(ctx context.Context, name string) (*Snapshot, string, []NodeError) {
+// NodeView is what one polling node last found: a device on several gateways is polled by a node of each.
+type NodeView struct {
+	Node   string   `json:"node"`
+	Status string   `json:"status,omitempty"` // "" when that node has not answered with a poll of it
+	Detail string   `json:"detail,omitempty"`
+	At     int64    `json:"at,omitempty"`
+	RTTms  *float64 `json:"rtt_ms,omitempty"` // a ping device's or a DNS check's round trip
+}
+
+// Pollers are the nodes that poll a device: the one chosen for it, and one for each of its other gateways.
+func (s *Service) Pollers(name string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.owner[name] == "" {
+		return nil
+	}
+	return append([]string{s.owner[name]}, s.extra[name]...)
+}
+
+// views is the newest poll of each polling node among the snapshots the nodes answered with (a copy counts for the node that
+// made the poll).
+func views(pollers []string, name string, reps []queryReply) []NodeView {
+	newest := map[string]*Snapshot{}
+	for _, r := range reps {
+		if sn := r.Snap; sn != nil && sn.Device == name && (newest[sn.Node] == nil || sn.At > newest[sn.Node].At) {
+			newest[sn.Node] = sn
+		}
+	}
+	out := make([]NodeView, 0, len(pollers))
+	for _, p := range pollers {
+		v := NodeView{Node: p}
+		if sn := newest[p]; sn != nil {
+			v.Status, v.Detail, v.At = sn.Status, sn.Detail, sn.At
+			for _, x := range sn.Probes {
+				if x.ID == "ping" {
+					v.RTTms = x.RTTms
+				}
+			}
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
+// Device is the newest snapshot of one device, whichever node kept it, and what each of its polling nodes last found.
+func (s *Service) Device(ctx context.Context, name string) (*Snapshot, string, []NodeView, []NodeError) {
 	// the node that polls the device has its newest snapshot, and so has the one that keeps a copy; once one answered with one, the
-	// others have a couple of seconds to add theirs, and the page does not wait twenty seconds on a node that is slow
+	// others have a couple of seconds to add theirs (the other polling nodes of a device on several gateways too), and the page does not
+	// wait twenty seconds on a node that is slow
 	reps, errs := s.fanSome(ctx, queryMsg{Op: "snap", Device: name}, queryTimeout, 2*time.Second, func(r []queryReply) bool {
 		for _, x := range r {
 			if x.Snap != nil && x.Snap.Device == name && x.Snap.At > 0 {
@@ -107,7 +152,7 @@ func (s *Service) Device(ctx context.Context, name string) (*Snapshot, string, [
 		}
 	}
 	owner, _ := s.Owner(name)
-	return best, owner, errs
+	return best, owner, views(s.Pollers(name), name, reps), errs
 }
 
 // Events are the events of one device ("" for all) in the range, newest first, from every node.

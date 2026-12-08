@@ -500,7 +500,7 @@ VIEWS.devices = (() => {
   let shownDev = null;   // the device whose page is on screen: the next refresh of it is drawn aside and swapped in, in place
   function open(name, tab) {
     // a device with alerts opens on its Alerts tab, one without on Health; a caller that names a tab gets that tab
-    const want = tab || ((alerting[name] || []).length ? "Alerts" : "Health"), i = TABS.indexOf(want);
+    const want = tab || ((alerting[name] || []).length ? "Alerts" : "Health"), i = TABS.indexOf(want);   // (a tab the device does not have: its first one)
     if (i >= 0) kept.tab = i;
     dev = name; devData = null; shownDev = null; kept.ifSel = null; kept.probeSel = null; kept.portSel = null; draw(); load(); }
   function back() { dev = null; devData = null; shownDev = null; draw(); load(); }
@@ -530,16 +530,19 @@ VIEWS.devices = (() => {
     }
     const f = sn.facts || {};
     const fact = (k, v) => h("div", { class: "nmsfact" }, h("span", { class: "muted" }, k), h("span", {}, v || "–"));
+    const wrapped = (el) => { el.lastChild.style.whiteSpace = "normal"; return el; };   // several names: shown whole, not cut
     const facts = h("div", { class: "card" }, h("header", { class: "bar" }, h("h2", {}, sn.device), h("span", { class: "grow" }), NMS.statusPill(sn.status, sn.detail)),
       h("div", { class: "body nmsfacts" },
         fact("Host name", f.hostname), fact("Vendor", f.vendor), fact("Model", f.model), fact("Serial", f.serial), fact("Software", f.os_version), fact("Up", NMS.dur(f.uptime_s)),
-        fact("Polling Node", nodeName(d.poller || sn.node)), fact("Backup Node", d.copy ? nodeName(d.copy) : "no other node"), fact("Last poll", NMS.ago(sn.at) + " · " + (sn.duration_ms / 1000).toFixed(1) + " s" + (sn.late_s ? " · started " + (sn.late_s < 60 ? sn.late_s + " s" : NMS.dur(sn.late_s)) + " late (its node had no free poll slot)" : "")),
+        (d.views || []).length > 1 ? wrapped(fact("Polling Nodes", d.views.map((x) => nodeName(x.node)).join(", "))) : fact("Polling Node", nodeName(d.poller || sn.node)), fact("Backup Node", d.copy ? nodeName(d.copy) : "no other node"), fact("Last poll", NMS.ago(sn.at) + " · " + (sn.duration_ms / 1000).toFixed(1) + " s" + (sn.late_s ? " · started " + (sn.late_s < 60 ? sn.late_s + " s" : NMS.dur(sn.late_s)) + " late (its node had no free poll slot)" : "")),
         fact("Polled every", d.poll_s ? d.poll_s + " s" + (d.cluster_poll_s && d.poll_s !== d.cluster_poll_s ? " (its own; the cluster's is " + d.cluster_poll_s + " s)" : " (the cluster's interval)") : "–"),
         ...(sn.detail ? [h("div", { class: "nmsfact wide" }, h("span", { class: "muted" }, "Detail"), h("span", { class: sn.status === "bad" ? "bad" : "warn" }, sn.detail))] : [])));
     // Wireless is for a controller; Flows, Logs and Configs are there only when the inventory has a FlowDirector, LogDirector or ConfigDirector
-    const col = d.collectors || {}, hidden = (t) => (t === "Wireless" && !sn.wireless) || (t === "Layer 2" && !sn.l2 && sn.unsupported && (sn.unsupported.l2 || sn.unsupported.l2_nodriver)) || (t === "Flows" && !col.flow) || (t === "Logs" && !col.log) || (t === "Configs" && !col.cfg) || (t === "Services" && !["linux", "windows", "winrm"].includes(d.platform)) || ((d.platform === "ping" || d.platform === "dns") && ["Interfaces", "Health", "Neighbors", "Layer 2", "Inventory", "Routing", "Wireless"].includes(t)) || (d.platform === "dns" && (t === "Flows" || t === "Logs"));   // a ping device and a DNS check have only their latency
-    if (hidden(TABS[kept.tab])) kept.tab = TABS.findIndex((t) => !hidden(t));
-    const buttons = TABS.map((t, i) => hidden(t) ? null : h("button", { type: "button", role: "tab", class: "dtab" + (i === kept.tab ? " on" : ""), "aria-selected": i === kept.tab ? "true" : "false", onclick: () => { kept.tab = i; drawDevice(); } }, t === "SLA" && (d.platform === "ping" || d.platform === "dns") ? "Latency" : t)).filter(Boolean);
+    const col = d.collectors || {}, hidden = (t) => (t === "Wireless" && !sn.wireless) || (t === "Layer 2" && !sn.l2 && sn.unsupported && (sn.unsupported.l2 || sn.unsupported.l2_nodriver)) || (t === "Flows" && !col.flow) || (t === "Logs" && !col.log) || (t === "Configs" && !col.cfg) || (t === "Services" && !["linux", "windows", "winrm"].includes(d.platform)) || ((d.platform === "ping" || d.platform === "dns") && ["Interfaces", "Health", "Neighbors", "Layer 2", "Inventory", "Routing", "Wireless"].includes(t)) || (d.platform === "dns" && (t === "Flows" || t === "Logs" || t === "Configs"));   // a ping device and a DNS check have only their latency
+    // a DNS check: Latency comes first, in the row and as the tab it opens on
+    const order = d.platform === "dns" ? ["SLA", ...TABS.filter((t) => t !== "SLA")] : TABS;
+    if (hidden(TABS[kept.tab])) kept.tab = TABS.indexOf(order.find((t) => !hidden(t)));
+    const buttons = order.map((t) => { const i = TABS.indexOf(t); return hidden(t) ? null : h("button", { type: "button", role: "tab", class: "dtab" + (i === kept.tab ? " on" : ""), "aria-selected": i === kept.tab ? "true" : "false", onclick: () => { kept.tab = i; drawDevice(); } }, t === "SLA" && (d.platform === "ping" || d.platform === "dns") ? "Latency" : t); }).filter(Boolean);
     const tabsRow = h("div", { class: "dtabs nmsdevwide", role: "tablist", "aria-label": "Device parts" }, buttons), next = h("div", {});
     shownDev = dev;
     if (soft) {
@@ -1001,7 +1004,13 @@ VIEWS.devices = (() => {
       const ms = (v) => (v == null ? "–" : NMS.num(v) + " ms");
       if (!kept.probeSel && ps.length === 1) kept.probeSel = ps[0].id;   // one probe (a ping device's latency): drawn without a click
       const selP = ps.find((x) => x.id === kept.probeSel);
-      clear(el).append(...(selP ? [h("h3", { class: "nmssel" }, "Probe ", h("span", { class: "mono" }, selP.tag || selP.id))] : []), charts, tableCard("SLA probes", ["Probe", "Type", "Target", "State", "RTT", "Min / max", "Jitter", "Loss", "MOS", "Every"],
+      // ping and DNS checks on several gateways: what each polling node finds, since one gateway's answer is not another's
+      const vs = (devData.platform === "dns" || devData.platform === "ping") ? devData.views || [] : [];
+      const word = { ok: "ok", warn: "partly", bad: "down" };
+      const perNode = vs.length > 1 ? tableCard("Every polling node", ["Node", "State", "RTT", "Last poll", "Detail"],
+        vs.map((x) => h("tr", {}, h("td", {}, nodeName(x.node)), h("td", {}, x.status ? NMS.statePill(word[x.status] || x.status) : "–"), h("td", { class: "num" }, ms(x.rtt_ms)), h("td", {}, x.at ? NMS.ago(x.at) : "–"), h("td", { class: "trunc", title: x.detail || "" }, x.detail || ""))),
+        () => [["Node", "State", "RTT (ms)", "Last poll", "Detail"], ...vs.map((x) => [nodeName(x.node), x.status || "", x.rtt_ms ?? "", x.at ? new Date(x.at * 1000).toISOString() : "", x.detail || ""])]) : null;
+      clear(el).append(...(perNode ? [perNode] : []), ...(selP ? [h("h3", { class: "nmssel" }, "Probe ", h("span", { class: "mono" }, selP.tag || selP.id))] : []), charts, tableCard("SLA probes", ["Probe", "Type", "Target", "State", "RTT", "Min / max", "Jitter", "Loss", "MOS", "Every"],
         ps.map((p) => h("tr", { class: "click" + (kept.probeSel === p.id ? " sel" : ""), onclick: () => { kept.probeSel = p.id; drawTab(); } },
           h("td", { title: p.id }, h("strong", {}, p.tag || p.id)), h("td", {}, p.type || "–"), h("td", { class: "mono" }, p.target || "–"), h("td", {}, NMS.statePill(p.state)),
           h("td", { class: "num" }, ms(p.rtt_ms)), h("td", { class: "num" }, p.min_ms == null ? "–" : NMS.num(p.min_ms) + " / " + NMS.num(p.max_ms)), h("td", { class: "num" }, ms(p.jitter_ms)),

@@ -118,7 +118,7 @@ func (w *WebServer) handleNMSDevice(rw http.ResponseWriter, r *http.Request, s *
 	t0 := time.Now()
 	go func() { ratesCh <- nms.Svc.LastRates(ctx, name); tr.Step(t0, "rates (samples from the nodes)") }()
 	t1 := time.Now()
-	sn, owner, errs := nms.Svc.Device(ctx, name)
+	sn, owner, views, errs := nms.Svc.Device(ctx, name)
 	tr.Step(t1, "snapshot from the nodes")
 	rates := <-ratesCh
 	t2 := time.Now()
@@ -132,7 +132,7 @@ func (w *WebServer) handleNMSDevice(rw http.ResponseWriter, r *http.Request, s *
 		}
 	}
 	tr.Step(t2, "configuration and node names")
-	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"platform": platform, "disabled": disabled, "watch": watch, "snap": sn, "poller": owner, "copy": nms.Svc.CopyOn(name), "rates": rates, "link_rates": nms.Svc.LinkRatesOf(name), "if_tags": nms.Svc.IfTagsOf(name), "port_checks": nms.Svc.PortChecksOf(name), "node_errors": errs,
+	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"platform": platform, "disabled": disabled, "watch": watch, "snap": sn, "poller": owner, "views": views, "copy": nms.Svc.CopyOn(name), "rates": rates, "link_rates": nms.Svc.LinkRatesOf(name), "if_tags": nms.Svc.IfTagsOf(name), "port_checks": nms.Svc.PortChecksOf(name), "node_errors": errs,
 		"nodes": w.nmsNodeNames(), "poll_s": int(nms.Svc.PollEveryOf(name) / time.Second), "cluster_poll_s": int(nms.Svc.PollEvery() / time.Second), "collectors": nms.Svc.CollectorKinds()}})
 }
 

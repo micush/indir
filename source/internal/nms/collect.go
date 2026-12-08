@@ -125,7 +125,7 @@ func (s *Service) deviceIdentity(ctx context.Context, name string) (addrs []neti
 		names = append(names, strings.ToLower(host))
 	}
 	names = append(names, strings.ToLower(d.Name))
-	if sn, _, _ := s.Device(ctx, name); sn != nil {
+	if sn, _, _, _ := s.Device(ctx, name); sn != nil {
 		for _, p := range sn.Ports {
 			for _, x := range p.Addresses {
 				x, _, _ = strings.Cut(x, "/")
