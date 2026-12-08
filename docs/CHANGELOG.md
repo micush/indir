@@ -1,5 +1,16 @@
 # Changelog
 
+## [v221] - 2026-12-08 — Pick which devices to import
+
+### Changed
+- The list in Import devices takes Ctrl-click and Shift-click. Import adds the picked devices, or all that is listed when none is picked; the button shows how many. Skipped devices are folded under the filter.
+
+### Verified
+- Click, Ctrl-click, Shift-click and the filter in Chrome, with what is sent to the server checked; gofmt, build, vet, tests (race, CGO off) and five architectures.
+
+### Not verified
+- Not run against a real Observium server.
+
 ## [v220] - 2026-12-08 — Import devices from the Topology menu
 
 ### Changed

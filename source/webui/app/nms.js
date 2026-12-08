@@ -108,33 +108,57 @@ async function importDevices(name, done) {
   const login = h("select", {}, h("option", { value: "" }, "none (add paused)"), (inv.logins || []).map((l) => h("option", { value: l }, l)));
   const gws = (inv.gateways || []).map((g) => [g.id, h("input", { type: "checkbox", checked: (src.gateways || []).includes(g.id) }), g.name || "gateway " + g.id]);
   const err = h("div", { "aria-live": "polite" }), out = h("pre", { class: "mono small import-list" }, "Asking " + name + "…");
+  // the devices to pick from (Ctrl-click, Shift-click), what is left out, and the count above them
+  const pick = h("select", { multiple: true, size: "12", class: "mono small import-pick", "aria-label": "Devices to import", hidden: true });
+  const count = h("div", { class: "small", "aria-live": "polite" });
+  const left = h("pre", { class: "mono small import-list" }), leftSum = h("summary", {}), leftBox = h("details", { hidden: true }, leftSum, left);
   const go = h("button", { class: "btn primary", type: "submit", disabled: true }, "Import");
   // the filter narrows the preview, and Import adds only what it shows
   const q = h("input", { type: "text", autocomplete: "off", spellcheck: "false", placeholder: "phx !linux OR os=nxos" });
   let preview = null;
   const words = (d) => [d.name, d.address, d.platform, PLATFORM_LABEL[d.platform] || "", ...(d.tags || [])].join(" ").toLowerCase();
   const shown = () => { const f = parseFilter(q.value); return preview.added.filter((d) => f.match((w) => words(d).includes(w))); };
+  // what Import adds: the picked ones, or all that is listed when none is picked
+  const chosen = () => { const sel = new Set([...pick.selectedOptions].map((o) => o.value)); return shown().filter((d) => !sel.size || sel.has(d.name)); };
+  const mark = () => {
+    const n = chosen().length, picked = pick.selectedOptions.length;
+    count.textContent = "To import: " + n + (picked ? " picked of " + pick.options.length + " listed" : "");
+    go.disabled = !n;
+    go.textContent = "Import " + n;
+  };
+  const line = (d) => (d.name.padEnd(20) + " " + (PLATFORM_LABEL[d.platform] || d.platform).padEnd(18) + " " + d.address).replace(/ /g, "\u00a0");
   const paint = () => {
     if (!preview || go.hidden) return;
-    const f = parseFilter(q.value), some = shown();
-    out.textContent = text({ ...preview, added: some, skipped: preview.skipped.filter((s) => f.match((w) => (s.name + " " + (s.os || "") + " " + s.reason).toLowerCase().includes(w))) });
-    go.disabled = !some.length;
-    go.textContent = "Import " + some.length;
+    const f = parseFilter(q.value), was = new Set([...pick.selectedOptions].map((o) => o.value));
+    clear(pick).append(...shown().map((d) => { const o = h("option", { value: d.name }, line(d)); o.selected = was.has(d.name); return o; }));
+    const skipped = preview.skipped.filter((s) => f.match((w) => (s.name + " " + (s.os || "") + " " + s.reason).toLowerCase().includes(w)));
+    leftBox.hidden = !skipped.length;
+    leftSum.textContent = "Skipped: " + skipped.length;
+    left.textContent = skipped.map((s) => s.name.padEnd(20) + " " + s.reason).join("\n");
+    out.hidden = true; pick.hidden = false;
+    mark();
   };
   q.addEventListener("input", paint);
-  const ask = (dry) => api("POST", "/api/nms/import", { device: name, dry_run: dry, login: login.value, gateways: gws.filter((g) => g[1].checked).map((g) => g[0]), ...(!dry && preview ? { only: shown().map((d) => d.name) } : {}) });
-  const text = (r) => (r.dry_run ? "To import: " : "Imported: ") + r.added.length + "\n" +
+  pick.addEventListener("change", mark);
+  const ask = (dry) => api("POST", "/api/nms/import", { device: name, dry_run: dry, login: login.value, gateways: gws.filter((g) => g[1].checked).map((g) => g[0]), ...(!dry && preview ? { only: chosen().map((d) => d.name) } : {}) });
+  const text = (r) => "Imported: " + r.added.length + "\n" +
     r.added.map((d) => "  " + d.name.padEnd(20) + " " + (PLATFORM_LABEL[d.platform] || d.platform).padEnd(18) + " " + d.address).join("\n") +
     (r.skipped.length ? "\n\nSkipped: " + r.skipped.length + "\n" + r.skipped.map((s) => "  " + s.name.padEnd(20) + " " + s.reason).join("\n") : "");
+  const filterBox = h("div", { class: "grid" }, h("label", { class: "f wide" }, "Filter", q, h("span", { class: "hint" }, "Ctrl or Shift click picks. None picked: all listed.")));
   dialog("Import devices from " + name, (close) => [h("form", { onsubmit: async (e) => {
     e.preventDefault();
     go.disabled = true; clear(err);
-    try { const r = (await ask(false)).data; out.textContent = text(r); go.hidden = true; if (done) done(); }
+    try {
+      const r = (await ask(false)).data;
+      out.textContent = text(r); go.hidden = true; out.hidden = false;
+      for (const el of [pick, count, leftBox, filterBox]) el.hidden = true;
+      if (done) done();
+    }
     catch (ex) { go.disabled = false; errorBox(err, ex.message); }
   } },
     h("div", { class: "grid" }, h("label", { class: "f wide" }, "SNMP login", login, h("span", { class: "hint" }, "SNMP devices get it and are polled. Others are added paused.")),
       gws.length ? h("div", { class: "f wide" }, "Gateways", h("div", { class: "import-gws" }, gws.map((g) => h("label", { class: "f check" }, g[1], g[2]))), h("span", { class: "hint" }, "Their nodes poll the devices. None: not polled.")) : null),
-    out, h("div", { class: "grid" }, h("label", { class: "f wide" }, "Filter", q, h("span", { class: "hint" }, "Name, address, platform, site= or os=. Only what is listed is imported."))),
+    count, out, pick, filterBox, leftBox,
     err, h("div", { class: "toolbar" }, go, h("button", { class: "btn", type: "button", onclick: close }, "Close")))]);
   try { preview = (await ask(true)).data; paint(); }
   catch (ex) { out.textContent = ""; errorBox(err, ex.message); }

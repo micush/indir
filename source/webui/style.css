@@ -343,6 +343,8 @@ svg.cv text.sm { font-size: 11px; }
 /* Canvas: popup form and right-click menu */
 dialog.cv-dialog { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); padding: 1.1rem 1.25rem; width: min(34rem, calc(100vw - 2rem)); max-height: calc(100vh - 2rem); overflow-y: auto; box-shadow: 0 10px 40px rgba(0, 0, 0, .35); }
 .import-list { max-height: 40vh; overflow: auto; }
+.import-list[hidden], .import-pick[hidden] { display: none; }
+.import-pick { width: 100%; margin: .3rem 0 .6rem; }
 .import-gws { display: flex; flex-wrap: wrap; gap: 14px; }
 dialog.cv-dialog::backdrop { background: rgba(10, 14, 22, .55); }
 dialog.cv-dialog h2 { margin-bottom: .8rem; }
