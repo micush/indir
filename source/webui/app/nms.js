@@ -1245,11 +1245,12 @@ VIEWS.devices = (() => {
       return;
     }
     case "Alerts": {
-      clear(el).append(h("div", { class: "empty" }, "Loading…"));
-      try {
-        const v = await alertsAll();
-        if (!fresh()) return;
+      let drawn = "";
+      const show = (v) => {
         const mine = (v.alerts || []).filter((a) => a.subject && a.subject.split(" ")[0] === dev && (kept.alertsClosed || !a.closed)).sort((x, y) => (!!x.closed - !!y.closed) || y.opened - x.opened).slice(0, 200);
+        const sig = JSON.stringify(mine.map((a) => [a.id, a._node, a.message, a.closed, a.acked, a.silenced_until, a.recovering, a.count, a.severity]));
+        if (sig === drawn) return;   // nothing new: the table is not drawn again under the reader
+        drawn = sig;
         const closedBox = h("input", { type: "checkbox", checked: !!kept.alertsClosed });
         closedBox.addEventListener("change", () => { kept.alertsClosed = closedBox.checked; drawTab(); });
         const when = (t) => new Date(t * 1000).toLocaleString();
@@ -1260,7 +1261,14 @@ VIEWS.devices = (() => {
             h("td", {}, h("span", { class: "pill " + st[1] }, st[0])), h("td", { class: "num" }, a.count > 1 ? "×" + a.count : "")); });
         clear(el).append(
           tableCard("Alerts", ["Severity", "Alert", "Message", "Opened", "State", "Seen"], rows, () => [["Severity", "Alert", "Message", "Opened", "State", "Seen"], ...mine.map((a) => [a.severity, a.title, a.message, when(a.opened), stateOf(a)[0], a.count || 1])], [5], "nmsalerts", false, h("label", { class: "nt-opt" }, closedBox, " Show closed"), kept.alertsClosed ? "No alerts for this device." : "No open alerts for this device."));
-      } catch (e) { if (fresh()) fail(clear(el))(e); }
+      };
+      // what was last heard is shown at once; asking every node again can take seconds
+      const have = alertsAll.last;
+      if (have) show(have); else clear(el).append(h("div", { class: "empty" }, "Loading…"));
+      try {
+        const v = await alertsAll();
+        if (fresh()) show(v);
+      } catch (e) { if (fresh() && !have) fail(clear(el))(e); }
       return;
     }
     case "Configs": {

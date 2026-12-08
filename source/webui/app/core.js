@@ -502,9 +502,12 @@ const alertMark = () => {
   return m;
 };
 // Alerts are kept by each node (about itself and the devices it polls), so the page and the mark ask every node and join the answers;
-// an action goes to the node that holds the alert.  Not in a cluster: this node's own.
+// an action goes to the node that holds the alert.  Not in a cluster: this node's own.  The last answer is kept (alertsAll.last), so
+// that a view can draw at once and not wait for the slowest node.
 const viaNode = (n, path) => (n.self ? path : "/api/proxy?node=" + encodeURIComponent(n.addr) + "&path=" + encodeURIComponent(path));
 async function alertsAll() {
+  const asked = (alertsAll.asked || 0) + 1;
+  alertsAll.asked = asked;
   const nodes = state.clustered && state.nodes.length ? state.nodes : [{ addr: "", self: true }];
   // a node that is rebooting must not hold the page: the others are waited for a few seconds only (and this node's own answer is not cut)
   const got = await Promise.all(nodes.map((n) => {
@@ -521,6 +524,7 @@ async function alertsAll() {
   }
   const rank = { critical: 0, warning: 1, info: 2 };
   out.alerts.sort((a, b) => (!!a.closed - !!b.closed) || ((rank[a.severity] ?? 3) - (rank[b.severity] ?? 3)) || b.opened - a.opened);
+  if (asked >= (alertsAll.kept || 0)) { alertsAll.kept = asked; alertsAll.last = out; }   // a late answer to an older question is not kept
   return out;
 }
 // an alert action on the node that holds the alert

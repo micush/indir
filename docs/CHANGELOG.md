@@ -1,5 +1,17 @@
 # Changelog
 
+## [v225] - 2026-12-08 — a device with alerts opens as fast as any other
+
+### Fixed
+- A device with alerts opens on its Alerts tab, which showed "Loading…" until every node had answered (up to 4 s for a slow
+  one). It now shows the last answer at once and updates when the nodes reply.
+
+### Verified
+- On a single node in Chrome with alert answers delayed 4 s: table after 4.04 s before, 0.12 s now.
+
+### Not verified
+- Not timed on a cluster.
+
 ## [v224] - 2026-12-08 — AOS-CX: a BGP peer group is not a session
 
 ### Fixed
