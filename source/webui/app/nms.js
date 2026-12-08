@@ -1147,7 +1147,7 @@ VIEWS.devices = (() => {
     }
   }
   // ── Configs: the backed-up configurations of this device that ConfigDirector (cfgdir) holds (internal/nms/configs.go) ──
-  // The last five.  Click one to read it; Ctrl or Shift click several and right-click ▸ Diff to see what changed between them (oldest to newest).
+  // The last five.  Click one to read it, again to close it; Ctrl or Shift click several and right-click ▸ Diff to see what changed between them (oldest to newest).
   const cfgSel = {};   // per collector: the ids selected
   const cfgAnchor = {};
   const CFG_SHOWN = 5;
@@ -1180,7 +1180,7 @@ VIEWS.devices = (() => {
         } else if (e.ctrlKey || e.metaKey) {
           s2 = sel().includes(v.id) ? sel().filter((id) => id !== v.id) : [...sel(), v.id];
           cfgAnchor[p.collector] = v.id;
-        } else { s2 = [v.id]; cfgAnchor[p.collector] = v.id; }
+        } else { s2 = sel().length === 1 && sel()[0] === v.id ? [] : [v.id]; cfgAnchor[p.collector] = v.id; }   // a second click closes it
         cfgSel[p.collector] = s2;
         paintRows(); update();
       };
@@ -1229,7 +1229,7 @@ VIEWS.devices = (() => {
       };
       paintRows(); update();
       return card(h("div", { class: "body flush" }, h("div", { class: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, ["First seen", "Hash"].map((c) => h("th", {}, c)))), rows))),
-        h("div", { class: "body" }, h("span", { class: "muted" }, p.collector + " · the last " + vs.length + (all.length > vs.length ? " of " + all.length : "") + " · click to read, Ctrl or Shift click several and right-click ▸ Diff")), out);
+        h("div", { class: "body" }, h("span", { class: "muted" }, p.collector + " · the last " + vs.length + (all.length > vs.length ? " of " + all.length : "") + " · click to open or close, Ctrl or Shift click several and right-click ▸ Diff")), out);
     });
   }
   function draw() { if (dev) drawDevice(); else if (list) drawList(); }
@@ -1269,6 +1269,7 @@ VIEWS.devices = (() => {
       main.append(bad, body);
       if (dev) drawDevice();
       else if (list && Date.now() - listAt < 600000) drawList();   // what was there a moment ago, at once; load() below brings it up to date
+      else body.append(h("div", { class: "empty" }, "Loading…"));   // the list waits for every node: not a blank page meanwhile
       load();
     },
     async poll() { if (Date.now() - lastAt >= (dev ? 30000 : REFRESH_MS)) await load(); },

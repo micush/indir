@@ -1,5 +1,17 @@
 # Changelog
 
+## [v210] - 2026-12-07 — A second click closes a configuration
+
+### Fixed
+- Device ▸ Configs: clicking the open version again read it again, so it blinked shut and reopened. It now closes.
+
+### Changed
+- Devices says "Loading…" until the list arrives, instead of showing an empty page.
+
+### Verified
+- gofmt, build, vet and race tests pass; cross-builds for amd64, arm64, arm, 386, riscv64. With CGO off, the root package failed once in a test not identified from the output kept, then passed three times.
+- In Chrome against made-up data: click opens, second click closes, third opens; a closed one stays closed after a redraw; Devices shows "Loading…" while the list is on its way.
+
 ## [v209] - 2026-12-07 — Technitium's cluster servers in the inventory
 
 ### Changed
