@@ -16,7 +16,7 @@ VIEWS.mcpusage = (() => {
   const RANGES = [["1h", "Last Hour"], ["24h", "Last Day"], ["7d", "Last Week"]];
   const REFRESH_MS = 5000;
   const kept = { win: "24h" };
-  let status, bar, tiles, charts, tables, recent, foot, rangeBtns, win = kept.win, seq = 0, lastAt = 0, last = "";
+  let status, bar, tiles, charts, tables, recent, foot, rangeBtns, win = kept.win, seq = 0, busy = 0, lastAt = 0, last = "";
   const size = (n) => (n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(1) + " KB" : n < 1073741824 ? (n / 1048576).toFixed(1) + " MB" : (n / 1073741824).toFixed(2) + " GB");
   const at = (u) => (u ? new Date(u * 1000).toLocaleString() : "–");
   const num = (n) => n.toLocaleString();
@@ -81,6 +81,7 @@ VIEWS.mcpusage = (() => {
     foot.textContent = r.note;
   }
   async function load() {
+    busy++;
     const my = ++seq;
     try {
       const r = await api("GET", "/api/mcpusage?window=" + win);   // the answer is the report itself, not wrapped in {ok, data}
@@ -88,7 +89,7 @@ VIEWS.mcpusage = (() => {
       lastAt = Date.now();
       clear(status);
       draw(r);
-    } catch (e) { fail(status)(e); }
+    } catch (e) { fail(status)(e); } finally { busy--; }
   }
   function setRange(id) {
     win = kept.win = id; last = "";
@@ -105,6 +106,6 @@ VIEWS.mcpusage = (() => {
       main.append(status, bar, tiles, charts, tables, recent, foot);
       load();
     },
-    async poll() { if (Date.now() - lastAt >= REFRESH_MS) await load(); },
+    async poll() { if (!busy && Date.now() - lastAt >= REFRESH_MS) await load(); },
   };
 })();

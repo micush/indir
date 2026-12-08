@@ -104,7 +104,7 @@ const NMS = (() => {
 // then a tab for each part (interfaces, health, neighbors, SLA probes, inventory, routing, events), with charts over a time range.
 VIEWS.devices = (() => {
   const REFRESH_MS = 10000;
-  let main, bad, body, lastAt = 0, seq = 0, list = null, listAt = 0, nodes = {}, pollS = 60;
+  let main, bad, body, lastAt = 0, seq = 0, busy = 0, list = null, listAt = 0, nodes = {}, pollS = 60;
   const kept = { q: "", tab: 0, range: "1h", ifSel: null, probeSel: null, logQ: "", logSev: "" };
   const nodeName = (id) => (!id ? "–" : nodes[id] || id);
 
@@ -1234,6 +1234,7 @@ VIEWS.devices = (() => {
   }
   function draw() { if (dev) drawDevice(); else if (list) drawList(); }
   async function load() {
+    busy++;
     const my = ++seq;
     try {
       if (dev) {
@@ -1261,7 +1262,7 @@ VIEWS.devices = (() => {
         window.scrollTo(0, keepWin);
       }
       lastAt = Date.now();
-    } catch (e) { if (my === seq) fail(bad)(e); }
+    } catch (e) { if (my === seq) fail(bad)(e); } finally { busy--; }
   }
   return {
     mount(m) {
@@ -1272,7 +1273,7 @@ VIEWS.devices = (() => {
       else body.append(h("div", { class: "empty" }, "Loading…"));   // the list waits for every node: not a blank page meanwhile
       load();
     },
-    async poll() { if (Date.now() - lastAt >= (dev ? 30000 : REFRESH_MS)) await load(); },
+    async poll() { if (!busy && Date.now() - lastAt >= (dev ? 30000 : REFRESH_MS)) await load(); },
     open(name) { selectTab("devices"); open(name); },
     // openAt: a device on one of its tabs (the global search: "Routing", "Interfaces", …; "" keeps the tab it was on)
     openAt(name, tab) { selectTab("devices"); open(name, TABS.includes(tab) ? tab : TABS[kept.tab]); },
@@ -1286,7 +1287,7 @@ VIEWS.devices = (() => {
 // What the polls found changing, on every device: interfaces up and down, neighbors that came or went, power supplies and fans,
 // probes that failed, parts swapped, devices that stopped answering.
 VIEWS.events = (() => {
-  let bad, body, filterEl, lastAt = 0, seq = 0, evs = [];
+  let bad, body, filterEl, lastAt = 0, seq = 0, busy = 0, evs = [];
   const kept = { range: "1d", q: "", sev: "" };
   function render() {
     const flt = parseFilter(kept.q);
@@ -1306,6 +1307,7 @@ VIEWS.events = (() => {
     h("div", { class: "body flush" }, NMS.eventsTable(vis, true, (d) => VIEWS.devices.open(d)))));
   }
   async function load() {
+    busy++;
     const my = ++seq;
     try {
       const [r, d] = await Promise.all([api("GET", "/api/nms/events?range=" + kept.range + "&max=5000"), api("GET", "/api/nms/devices").catch(() => null)]);
@@ -1315,7 +1317,7 @@ VIEWS.events = (() => {
       clear(bad);
       render();
       lastAt = Date.now();
-    } catch (e) { if (my === seq) fail(bad)(e); }
+    } catch (e) { if (my === seq) fail(bad)(e); } finally { busy--; }
   }
   return {
     mount(main) {
@@ -1326,7 +1328,7 @@ VIEWS.events = (() => {
       main.append(bad, h("div", { class: "toolbar qbar" }, NMS.rangeBar(kept.range, (r) => { kept.range = r; load(); }), h("span", { class: "grow" }), sev, NMS.localBox(render), filterEl), body);
       load();
     },
-    async poll() { if (Date.now() - lastAt >= 15000) await load(); },
+    async poll() { if (!busy && Date.now() - lastAt >= 15000) await load(); },
   };
 })();
 
@@ -1334,7 +1336,7 @@ VIEWS.events = (() => {
 // The bills for a period: what each interface group carried, its 95th percentile (or the data moved) and what is owed.  A row opens the bill:
 // a chart of its five-minute slots with the billable rate drawn across, and what each interface carried.
 VIEWS.billing = (() => {
-  let bad, body, lastAt = 0, seq = 0, list = null, detail = null;
+  let bad, body, lastAt = 0, seq = 0, busy = 0, list = null, detail = null;
   const kept = { ago: 0, bill: "" };
   const money = (b, v) => (b.currency ? b.currency + " " : "") + Number(v || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const day = (t) => new Date(t * 1000).toISOString().slice(0, 10);
@@ -1403,6 +1405,7 @@ VIEWS.billing = (() => {
     } catch (e) { if (my === seq) fail(bad)(e); }
   }
   async function load() {
+    busy++;
     const my = ++seq;
     try {
       const r = await api("GET", "/api/nms/billing?ago=" + kept.ago);
@@ -1413,7 +1416,7 @@ VIEWS.billing = (() => {
       render();
       lastAt = Date.now();
       if (kept.bill) loadDetail();
-    } catch (e) { if (my === seq) fail(bad)(e); }
+    } catch (e) { if (my === seq) fail(bad)(e); } finally { busy--; }
   }
   return {
     mount(main) {
@@ -1422,6 +1425,6 @@ VIEWS.billing = (() => {
       if (list) render();
       load();
     },
-    async poll() { if (Date.now() - lastAt >= 60000) await load(); },
+    async poll() { if (!busy && Date.now() - lastAt >= 60000) await load(); },
   };
 })();

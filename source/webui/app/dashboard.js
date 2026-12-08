@@ -23,7 +23,7 @@ VIEWS.dashboard = (() => {
     for (const kid of kids.flat(Infinity)) if (kid != null && kid !== false) el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
     return el;
   };
-  let main, body, bad, lastAt = 0, seq = 0, drawn = false, gid = 0, data = null, cache = null, cacheAt = 0;
+  let main, body, bad, lastAt = 0, seq = 0, busy = 0, drawn = false, gid = 0, data = null, cache = null, cacheAt = 0;
   const uid = (p) => "dash-" + p + "-" + (++gid);
   const reduced = () => window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const STATE = {   // the order the device map uses: problems first
@@ -317,6 +317,7 @@ VIEWS.dashboard = (() => {
 
   // ── fetch and draw ──
   async function load() {
+    busy++;
     const my = ++seq;
     try {
       const get = (p) => api("GET", p, undefined, true).catch((e) => { if (e.message === "unauthenticated") throw e; return null; });
@@ -329,7 +330,7 @@ VIEWS.dashboard = (() => {
       cacheAt = Date.now();
       draw();
       lastAt = Date.now();
-    } catch (e) { if (my === seq) fail(bad)(e); }
+    } catch (e) { if (my === seq) fail(bad)(e); } finally { busy--; }
   }
   function draw() {
     if (!data) return;
@@ -352,7 +353,7 @@ VIEWS.dashboard = (() => {
       if (data) draw();   // the last picture at once, brought up to date by load() below
       load();
     },
-    async poll() { if (Date.now() - lastAt >= REFRESH_MS) await load(); },
+    async poll() { if (!busy && Date.now() - lastAt >= REFRESH_MS) await load(); },
     leave() { seq++; main = null; },
   };
 })();

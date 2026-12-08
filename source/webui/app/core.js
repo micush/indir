@@ -573,10 +573,10 @@ function showShell() {
   certBanner();
   refreshTopoNav();
   refreshNodes();
-  state.topoTimer = setInterval(() => { if (!document.hidden) refreshTopoNav(); }, 4000);
-  state.nodesTimer = setInterval(() => { if (!document.hidden) refreshNodes(); }, 6000);
+  state.topoTimer = setInterval(oneAtATime(refreshTopoNav), 4000);
+  state.nodesTimer = setInterval(oneAtATime(refreshNodes), 6000);
   refreshAlertMark();
-  state.alertTimer = setInterval(() => { if (!document.hidden) refreshAlertMark(); }, 5000);
+  state.alertTimer = setInterval(oneAtATime(refreshAlertMark), 5000);
   let wanted = location.hash.slice(1);
   if (wanted === "flow" || wanted === "exporters" || wanted === "cfg_exporters") wanted = "dashboard"; // the flow pages are gone (v7); the Dashboard took their place (v8)
   if (wanted === "canvas") wanted = "topology"; // the page's old name: keep old bookmarks working
@@ -850,8 +850,18 @@ function setTarget(addr) {
   if (document.getElementById("main")) selectTab(state.tab);
 }
 
+// A refresh on a timer waits for the one before it.  A reply slower than the timer otherwise starts another request every tick: a page that
+// keeps only the newest reply then never draws, and the requests queue up until none of them gets through.
+function oneAtATime(fn) {
+  let busy = false;
+  return async () => {
+    if (busy || document.hidden) return;
+    busy = true;
+    try { await fn(); } finally { busy = false; }
+  };
+}
 function startPolling(fn) {
-  const tick = async () => { if (!document.hidden) { try { await fn(); } catch (_) { /* shown by view */ } } };
+  const tick = oneAtATime(async () => { try { await fn(); } catch (_) { /* shown by view */ } });
   tick();
   state.timer = setInterval(tick, POLL_MS);
 }

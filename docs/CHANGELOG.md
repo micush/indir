@@ -1,5 +1,17 @@
 # Changelog
 
+## [v211] - 2026-12-08 — Pages no longer stay blank when replies are slow
+
+### Fixed
+- Devices (list and device page), Events, Bandwidth, Dashboard and MCP usage stayed blank, or stopped updating, when a reply took more than 2 seconds: the page asked again every 2 seconds and threw away every reply but the newest. A troubleshooting bundle showed one device page asked 72 times, each reply taking up to 156 seconds. A refresh now waits for the one before it; the sidebar and alert refreshes do too.
+
+### Verified
+- Chrome with a mock server answering after 6 seconds: v210 drew neither the device list nor a device page in 30 seconds; v211 drew both.
+- gofmt, vet, tests with the race detector and with cgo off, builds for amd64, arm64, arm, 386 and riscv64.
+
+### Not verified
+- On the cluster. Why one reply is slow to reach the browser (size or link) is not measured; the server's own work took about 1 second.
+
 ## [v210] - 2026-12-07 — A second click closes a configuration
 
 ### Fixed
