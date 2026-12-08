@@ -250,6 +250,65 @@ func (p *proxmox) ActiveAlerts(ctx context.Context) ([]string, error) {
 	return out, nil
 }
 
+// Inventory is the cluster's nodes, VMs and containers (/cluster/resources; the nodes' addresses from /cluster/status).  A
+// login that may not audit a guest is not told of it.
+func (p *proxmox) Inventory(ctx context.Context) ([]Component, error) {
+	v, err := p.get(ctx, "/cluster/resources")
+	if err != nil {
+		return nil, err
+	}
+	ips := map[string]string{}
+	if cs, err := p.get(ctx, "/cluster/status"); err == nil {
+		for _, c := range rows(cs) {
+			if str(c["type"]) == "node" {
+				ips[str(c["name"])] = str(c["ip"])
+			}
+		}
+	}
+	var out []Component
+	for _, r := range rows(v) {
+		c := Component{Index: str(r["id"]), Status: str(r["status"]), Host: str(r["node"]), CPUs: num(r["maxcpu"]), Mem: num(r["maxmem"]), Disk: num(r["maxdisk"]), Tags: strings.ReplaceAll(str(r["tags"]), ";", " ")}
+		switch str(r["type"]) {
+		case "node":
+			c.Class, c.Name, c.IP = "Node", str(r["node"]), ips[str(r["node"])]
+		case "qemu":
+			c.Class, c.Name = "VM", str(r["name"])
+		case "lxc":
+			c.Class, c.Name = "LXC", str(r["name"])
+		default:
+			continue // storage, SDN, pools
+		}
+		if num(r["template"]) == 1 {
+			c.Class += " template"
+		}
+		out = append(out, c)
+	}
+	rank := func(c Component) int {
+		switch {
+		case c.Class == "Node":
+			return 0
+		case strings.HasPrefix(c.Class, "VM"):
+			return 1
+		}
+		return 2
+	}
+	vmid := func(c Component) int64 { return num(c.Index[strings.LastIndexByte(c.Index, '/')+1:]) }
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if rank(a) != rank(b) {
+			return rank(a) < rank(b)
+		}
+		if vmid(a) != vmid(b) {
+			return vmid(a) < vmid(b)
+		}
+		return a.Name < b.Name
+	})
+	return out, nil
+}
+
+// LiveInventory: one or two small reads, and which guests run changes by the minute.
+func (p *proxmox) LiveInventory() {}
+
 func (p *proxmox) Interfaces(ctx context.Context) ([]Interface, error) {
 	n, err := p.localNode(ctx)
 	if err != nil {

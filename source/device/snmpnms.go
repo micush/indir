@@ -21,6 +21,13 @@ type Inventorier interface {
 	Inventory(ctx context.Context) ([]Component, error)
 }
 
+// LiveInventory is an Inventorier whose list is cheap to read and changes by the minute (which VMs are running): it is read on
+// every poll, not only with the facts.
+type LiveInventory interface {
+	Inventorier
+	LiveInventory()
+}
+
 // Component is one entry of the device's physical inventory (ENTITY-MIB entPhysicalTable).
 type Component struct {
 	Index    string `json:"index"`
@@ -42,6 +49,11 @@ type Component struct {
 	MAC      string `json:"mac,omitempty"`
 	Tags     string `json:"tags,omitempty"`
 	Role     string `json:"role,omitempty"` // a server of a cluster (Technitium): Primary, Secondary
+	// a node, VM or container of a virtualization cluster (Proxmox): the node it is on and what it is given
+	Host string `json:"host,omitempty"`
+	CPUs int64  `json:"cpus,omitempty"`
+	Mem  int64  `json:"mem,omitempty"`  // bytes
+	Disk int64  `json:"disk,omitempty"` // bytes
 }
 
 // SLAer is a driver that reads the probes the device runs (IP SLA, RPM, DISMAN-PING).

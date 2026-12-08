@@ -214,6 +214,9 @@ const PORT_DEF = { ios: "161", junos: "3443", technitium: "53443", linux: "22", 
 const portDef = (platform) => (platform in PORT_DEF ? PORT_DEF[platform] : "443");
 const NO_LOGIN = new Set(["tools", "ping", "dns"]);   // platforms that work without a login (device.NoLogin)
 const SERVICE_ADDR = { meraki: "api.meraki.com" };   // the API address of a platform that is a cloud service
+// how an SNMP device may be backed up: the option backup_platform
+const BACKUP_PLATFORMS = ["iosxe", "ios", "nxos", "eos", "aoscx", "junos", "fortios", "panos", "bigip"];
+const BACKUP_LABEL = { "": "(not backed up this way)", ios: "Cisco IOS (SSH)", iosxe: "Cisco IOS XE (SSH)", nxos: "Cisco NX-OS", eos: "Arista EOS", aoscx: "Aruba CX", junos: "Juniper Junos", fortios: "FortiOS", panos: "PAN-OS", bigip: "F5 BIG-IP" };
 const PLATFORM_LABEL = {
   aci: "Cisco ACI", aoscx: "ArubaOS-CX", bigip: "F5 BigIP", eos: "Arista EOS", fortios: "Fortinet FortiOS", ios: "SNMP (any vendor)", iosxe: "Cisco IOS-XE",
   junos: "Juniper Junos", linux: "Linux (SSH)", meraki: "Cisco Meraki", nios: "Infoblox NIOS", nxos: "Cisco NX-OS", panos: "Palo Alto PanOS", dns: "DNS check", ping: "Ping (up or down)", technitium: "Technitium DNS", windows: "Windows (SSH)", winrm: "Windows (WinRM)",

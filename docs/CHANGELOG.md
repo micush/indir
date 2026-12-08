@@ -1,5 +1,23 @@
 # Changelog
 
+## [v227] - 2026-12-08 — Proxmox VE: Inventory lists the nodes, VMs and containers
+
+### Added
+- A Proxmox VE device's Inventory tab lists every node of the cluster, every VM and every LXC container (templates marked),
+  with ID, name, node, status, node IP, CPUs, memory, disk and tags. It is read on every poll, so status is current.
+  The login needs the PVEAuditor role on /; Proxmox leaves out what a login may not see.
+- Topology ▸ Edit device has "Back up over" and "Backup login" for an SNMP device, as the Devices dialog does.
+
+### Fixed
+- A poll wrote to a list it shared with the snapshot before, which could be on its way to the second node at that moment.
+  Go can stop a program for that.
+
+### Verified
+- Driver and poll tests; the tab looked at in Chrome on a real daemon against a stand-in Proxmox.
+
+### Not verified
+- Not run against a real Proxmox.
+
 ## [v226] - 2026-12-08 — devices going "not yet known" on the map: nodes answered too slowly, and copies were never delivered
 
 ### Fixed

@@ -331,7 +331,6 @@ VIEWS.devices = (() => {
   };
 
   // ── changing a device from the pages of the monitor: the inventory route (validated and saved like Configure ▸ Devices) ──
-  const BACKUP_PLATFORMS = ["iosxe", "ios", "nxos", "eos", "aoscx", "junos", "fortios", "panos", "bigip"];
   const canEdit = () => !(state.session && state.session.read_only);
   const invChange = (name, set) => api("POST", "/api/nms/inventory", { op: "change", name, set });
   // Pause stops all contact with the device (it stays in the inventory); Resume polls it again at the next round
@@ -362,7 +361,7 @@ VIEWS.devices = (() => {
       pin: sel([ANY, ...nodeNames], d.poll_node || ANY), login: sel(["", ...(inv.logins || []), NEWLOGIN], d.credential || (adding && ((inv.logins || [])[0] || NEWLOGIN)) || "", { "": "(none)" }),
       lname: inp("", "defaults to the device's name"), luser: inp("", "user name"), lpass: h("input", { type: "password", autocomplete: "new-password", value: "" }), ltoken: h("input", { type: "password", autocomplete: "new-password", value: "" }),
       off: h("input", { type: "checkbox", checked: !!d.disabled }),
-      bkp: sel(["", ...BACKUP_PLATFORMS], (d.options || {}).backup_platform || "", { "": "(not backed up this way)", ios: "Cisco IOS (SSH)", iosxe: "Cisco IOS XE (SSH)", nxos: "Cisco NX-OS", eos: "Arista EOS", aoscx: "Aruba CX", junos: "Juniper Junos", fortios: "FortiOS", panos: "PAN-OS", bigip: "F5 BIG-IP" }), bkl: sel(["", ...(inv.logins || [])], (d.options || {}).backup_login || "", { "": "(none)" }),
+      bkp: sel(["", ...BACKUP_PLATFORMS], (d.options || {}).backup_platform || "", BACKUP_LABEL), bkl: sel(["", ...(inv.logins || [])], (d.options || {}).backup_login || "", { "": "(none)" }),
       gw: h("select", { multiple: true, size: String(Math.min(Math.max(gws.length, 2), 6)) }, gws.map((g, i) => h("option", { value: String(g.id), selected: src ? (src.gateways || []).includes(g.id) : i === 0 }, g.name || "gateway " + g.id))),
     };
     // a new login is made here too: its fields show while "＋ new login" is picked (and the platform takes a login)
@@ -1130,14 +1129,21 @@ VIEWS.devices = (() => {
       const cluster = devData.platform === "technitium" && inv.some((c) => c.role);
       const clCols = ["Class", "Name", "Role", "Status", "IP address", "Model"];
       const clRow = (c) => [c.class, c.name, c.role, c.status, c.ip, c.model].map((v) => v || "");
-      clear(el).append(cluster ? tableCard("Components", clCols,
+      // a Proxmox cluster's nodes, VMs and containers
+      const pve = devData.platform === "proxmox" && inv.length > 0, pveTags = pve && inv.some((c) => c.tags);
+      const pveCols = ["Type", "ID", "Name", "Node", "Status", "IP address", "CPUs", "Memory", "Disk"].concat(pveTags ? ["Tags"] : []);
+      const size = (n) => { if (!n) return ""; const u = ["B", "KB", "MB", "GB", "TB"]; let i = 0; while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; } return (n >= 10 || Number.isInteger(n) ? Math.round(n) : n.toFixed(1)) + " " + u[i]; };
+      const pveRow = (c) => [c.class, c.class === "Node" ? "" : String(c.index || "").split("/").pop(), c.name, c.class === "Node" ? "" : c.host, c.status, c.ip, c.cpus, size(c.mem), size(c.disk)].concat(pveTags ? [c.tags] : []).map((v) => (v == null ? "" : String(v)));
+      clear(el).append(pve ? tableCard("Components", pveCols,
+        inv.map((c) => h("tr", {}, ...pveRow(c).map((v, i) => h("td", { class: i === 4 && v === "offline" ? "bad" : i === 4 && v === "stopped" ? "muted" : i === 5 ? "mono" : i === 1 || i >= 6 && i <= 8 ? "num" : "" }, v || "–")))),
+        () => [pveCols, ...inv.map(pveRow)], [1, 6, 7, 8]) : cluster ? tableCard("Components", clCols,
         inv.map((c) => h("tr", {}, ...clRow(c).map((v, i) => h("td", { class: i === 3 && v === "unreachable" ? "bad" : i === 4 ? "mono" : "" }, v || "–")))),
         () => [clCols, ...inv.map(clRow)]) : org ? tableCard("Components", orgCols,
         inv.map((c) => h("tr", {}, ...orgRow(c).map((v, i) => h("td", { class: i === 2 && v === "offline" ? "bad" : i === 2 && v === "alerting" ? "warn" : i >= 3 && i <= 5 || i === 7 ? "mono" : "" }, v || "–")))),
         () => [orgCols, ...inv.map(orgRow)]) : tableCard("Components", ["Class", "Name", "Description", "Model", "Serial", "Hardware", "Firmware", "Software"],
         inv.map((c) => h("tr", {}, h("td", {}, c.class || "–"), h("td", {}, c.name || ""), h("td", { class: "trunc", title: c.descr || "" }, c.descr || ""), h("td", {}, c.model || ""), h("td", { class: "mono" }, c.serial || ""), h("td", {}, c.hw_rev || ""), h("td", {}, c.fw_rev || ""), h("td", {}, c.sw_rev || ""))),
         () => [["Index", "Parent", "Class", "Name", "Description", "Model", "Serial", "Vendor", "Hardware", "Firmware", "Software"], ...inv.map((c) => [c.index, c.parent || "", c.class, c.name, c.descr, c.model, c.serial, c.vendor, c.hw_rev, c.fw_rev, c.sw_rev])]),
-      h("p", { class: "hint" }, inv.length ? "Read with the facts" + (sn.inventory_at ? ", last " + NMS.ago(sn.inventory_at) : "") + (cluster ? "." : ". A serial that changes is an event.") : unsupported("inventory") ? "This platform's driver does not list components; the chassis serial is in the facts above." : "Not read yet."));
+      h("p", { class: "hint" }, pve ? "Read on every poll" + (sn.inventory_at ? ", last " + NMS.ago(sn.inventory_at) : "") + "." : inv.length ? "Read with the facts" + (sn.inventory_at ? ", last " + NMS.ago(sn.inventory_at) : "") + (cluster ? "." : ". A serial that changes is an event.") : unsupported("inventory") ? "This platform's driver does not list components; the chassis serial is in the facts above." : "Not read yet."));
       return;
     }
     case "Wireless": {

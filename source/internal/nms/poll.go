@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"path/filepath"
 	"sort"
@@ -403,6 +404,7 @@ func (s *Service) pollOne(ctx context.Context, d device.Device, c device.Credent
 		cp := *last
 		nu = &cp
 		nu.Node, nu.At, nu.Errors, nu.Detail = self, now.Unix(), nil, ""
+		nu.Unsupported = maps.Clone(nu.Unsupported) // the snapshot before may be on its way to the second node or a page
 	}
 	slow := last == nil || last.Status == "bad" || nextSlow.IsZero() || !now.Before(nextSlow) || nu.FactsAt == 0
 	med := slow || !now.Before(nextMed)
@@ -747,6 +749,15 @@ func (s *Service) read(ctx context.Context, d device.Device, c device.Credential
 			}
 		} else {
 			nu.Services, nu.ServicesAt = nil, 0
+		}
+	}
+	if inv, ok := drv.(device.LiveInventory); ok && !slow && !nu.Unsupported["inventory"] {
+		asked++
+		start("inventory")
+		if cs, err := inv.Inventory(ctx); err != nil {
+			fail("inventory", err)
+		} else {
+			nu.Inventory, nu.InventoryAt = cs, now
 		}
 	}
 	if !med || ctx.Err() != nil {

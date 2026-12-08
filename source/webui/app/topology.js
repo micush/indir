@@ -700,6 +700,7 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
       for (const k of ["many", "enable"]) if (els[k]) els[k].closest(".f").style.display = fresh ? "none" : "";
       for (const k of ["name", "platform", "address", "tags", "pin", "every"]) els[k].closest(".f").style.display = fresh ? "" : "none";
       const dns = els.platform.value === "dns";
+      for (const k of ["bkp", "bkl"]) els[k].closest(".f").style.display = fresh && els.platform.value === "ios" ? "" : "none";
       for (const k of ["port", "opts", "cert", "login"]) els[k].closest(".f").style.display = fresh && (!bare || (dns && k === "port")) ? "" : "none";
       for (const k of ["dq", "dt", "de"]) els[k].closest(".f").style.display = fresh && dns ? "" : "none";
       els.address.closest(".f").firstChild.textContent = dns ? "Server" : "Address";
@@ -734,7 +735,7 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
       { k: "dt", l: "Record type", options: DNS_TYPES, v: ((pre && pre.platform === "dns" && (pre.options || {}).type) || "A").toUpperCase() },
       { k: "de", l: "Expected answer", v: pre && pre.platform === "dns" ? (pre.options || {}).expect || "" : "", ph: "10.0.0.5", hint: "Commas between several. Empty: any." },
       { k: "port", l: "Port (optional)", v: pre && pre.port ? String(pre.port) : portDef(pre ? pre.platform : firstPlat), ph: "443" },
-      { k: "opts", l: "Options (optional)", v: pre && pre.platform !== "dns" ? fmtOpts(pre.options) : "", ph: "snmp_version=3 auth=sha256 priv=aes" },
+      { k: "opts", l: "Options (optional)", v: pre && pre.platform !== "dns" ? fmtOpts(Object.fromEntries(Object.entries(pre.options || {}).filter(([a]) => !a.startsWith("backup_")))) : "", ph: "snmp_version=3 auth=sha256 priv=aes" },
       { k: "tags", l: "Tags (optional)", v: pre ? (pre.tags || []).join(" ") : "", pills: () => [...new Set(["backup", ...((cv.cfg.settings && cv.cfg.settings.backup_tags) || []), ...((cv.cfg.settings && cv.cfg.settings.devices) || []).flatMap((x) => x.tags || [])])],
         hint: "Space or Enter adds a tag." },
       { k: "cert", l: "Certificate", options: ["skip check", "check"], v: pre && !pre.insecure ? "check" : "skip check", hint: "Skip allows self-signed API certificates." },
@@ -742,6 +743,8 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
         hint: "Seconds. Empty: the cluster's interval." },
       { k: "pin", l: "Poll from", options: [ANY_NODE, ...nodeNames], v: pre && pre.poll_node ? pre.poll_node : ANY_NODE, hint: "The node that polls it when it can." },
       { k: "login", l: "Login", options: [...ls, NEW_LOGIN], v: pre ? pre.credential : ls.length ? ls[0] : NEW_LOGIN, on: show, initOn: true },
+      { k: "bkp", l: "Back up over", options: ["", ...BACKUP_PLATFORMS], labels: BACKUP_LABEL, v: pre ? (pre.options || {}).backup_platform || "" : "", hint: "SNMP can't read a configuration." },
+      { k: "bkl", l: "Backup login", options: ["", ...ls], labels: { "": "(none)" }, v: pre ? (pre.options || {}).backup_login || "" : "", hint: "For SSH or the API." },
       { k: "user", l: "User name", v: "", hint: LOGIN_HINT_DEF[0] },   // show() puts the platform's hints in
       { k: "pass", l: "Password", v: "", secret: true, hint: LOGIN_HINT_DEF[1] },
       { k: "token", l: "Token", v: "", secret: true, hint: LOGIN_HINT_DEF[2] },
@@ -781,6 +784,7 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
         if (p.bad) return "Options are key=value pairs, e.g. snmp_version=3.";
         opts = p.opts;
       }
+      if (v.platform === "ios" && v.bkp) { opts.backup_platform = v.bkp; if (v.bkl) opts.backup_login = v.bkl; }
       if (Object.keys(opts).length) x.options = opts; else delete x.options;
       const tags = v.tags.split(/[\s,]+/).filter(Boolean);
       if (tags.length) x.tags = tags; else delete x.tags;
