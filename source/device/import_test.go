@@ -20,6 +20,8 @@ func TestObserviumImportRows(t *testing.T) {
 		{"device_id": "8", "hostname": "aptxipm02-m.net.axway.int", "sysName": "aptxipm02-m.net.axway.int", "os": "infoblox"},
 		{"device_id": "9", "hostname": "aptxipm02-new.net.axway.int", "os": "infoblox"},
 		{"device_id": "10", "hostname": "lphxpve12.net.axway.int", "os": "pve"},
+		{"device_id": "11", "hostname": "ap1.example.com", "os": "arubaos"},
+		{"device_id": "12", "hostname": "old.example.com", "os": "ios", "disabled": "1"},
 	}
 	got, skipped := impBuild("observium", obsImportRows(rows), []Device{{Name: "other", Address: "already.example.com"}})
 	var names []string
@@ -32,7 +34,7 @@ func TestObserviumImportRows(t *testing.T) {
 			t.Errorf("%s tags %v", d.Name, d.Tags)
 		}
 	}
-	want := "core-sw:ios:core-sw.example.com fw-9:fortios:10.0.0.9 viaip:junos:10.0.0.6 aptxipm02:nios:aptxipm02-m.net.axway.int lphxpve12:proxmox:lphxpve12.net.axway.int"
+	want := "core-sw:ios:core-sw.example.com fw-9:fortios:10.0.0.9 web1:linux:web1.example.com viaip:junos:10.0.0.6 aptxipm02:nios:aptxipm02-m.net.axway.int lphxpve12:proxmox:lphxpve12.net.axway.int ap1:ios:ap1.example.com"
 	if strings.Join(names, " ") != want {
 		t.Errorf("got  %s\nwant %s", strings.Join(names, " "), want)
 	}
@@ -43,7 +45,7 @@ func TestObserviumImportRows(t *testing.T) {
 	for _, s := range skipped {
 		why[s.Name] = s.Reason
 	}
-	if len(skipped) != 5 || !strings.Contains(why["dup.example.com"], "same name") || !strings.Contains(why["aptxipm02-new.net.axway.int"], "same name") || !strings.Contains(why["web1.example.com"], "no driver") || !strings.Contains(why["already.example.com"], "already") || !strings.Contains(why["bad host!"], "no address") {
+	if len(skipped) != 5 || !strings.Contains(why["dup.example.com"], "same name") || !strings.Contains(why["aptxipm02-new.net.axway.int"], "same name") || !strings.Contains(why["old.example.com"], "disabled in Observium") || !strings.Contains(why["already.example.com"], "already") || !strings.Contains(why["bad host!"], "no address") {
 		t.Errorf("skipped %+v", skipped)
 	}
 	// what was made is valid as it is, with no login
@@ -62,7 +64,7 @@ func TestObserviumImportFromTheServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || got[0].Name != "core-sw" || got[0].Platform != "ios" || len(skipped) != 2 {
+	if len(got) != 3 || got[2].Name != "core-sw" || got[2].Platform != "ios" || len(skipped) != 0 {
 		t.Errorf("%+v %+v", got, skipped)
 	}
 	d.Options = map[string]string{"device": "ipam2"}

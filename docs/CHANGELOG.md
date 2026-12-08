@@ -1,5 +1,29 @@
 # Changelog
 
+## [v218] - 2026-12-08 — Filter what is imported
+
+### Changed
+- Import devices has a Filter box (name, address, platform, site=, os=; space is and, OR, !). The button says how many it will import, and only those are added.
+- Devices imported from Observium are tagged os=NAME.
+
+### Verified
+- Unit test of adding only the named devices; the filter in Chrome; gofmt, build, vet, tests (race, CGO off) and five architectures.
+
+### Not verified
+- Not run against a real Observium server.
+
+## [v217] - 2026-12-08 — Import devices from Observium and the other servers
+
+### Changed
+- Right-click an Observium (or IP Fabric, Centreon, Panorama, Proxmox, vCenter, Proxmox Datacenter Manager, Aruba Fabric Composer, Unimus, Device42) device ▸ Import devices, on the Devices page or in Topology. It lists what would be added, takes an SNMP login and the gateways, and imports. The import code was here but nothing called it.
+- From Observium, a system with no driver of its own is added as SNMP (it was skipped), linux as Linux, and a device disabled in Observium is left out.
+
+### Verified
+- Unit tests of the mapping (against a stand-in Observium) and of adding to the configuration; the dialog in Chrome; gofmt, build, vet, tests (race, CGO off) and five architectures.
+
+### Not verified
+- Not run against a real Observium server.
+
 ## [v216] - 2026-12-08 — Technitium inventory: Role, Status, IP address
 
 ### Changed

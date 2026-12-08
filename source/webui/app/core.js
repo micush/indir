@@ -220,6 +220,8 @@ const PLATFORM_LABEL = {
   flowdir: "FlowDirector (flows)", logdir: "LogDirector (logs)", cfgdir: "ConfigDirector (configs)",   // the collectors a device's Flows and Logs tabs read (nms/collect.go)
 };
 // A DNS check's own fields, kept as options of the device (device/dnscheck.go).
+// the platforms devices can be imported from (device.ImportSources)
+const IMPORT_FROM = new Set(["observium", "ipfabric", "centreon", "panorama", "pdm", "afc", "unimus", "device42", "proxmox", "vcenter"]);
 const DNS_TYPES = ["A", "AAAA", "CNAME", "MX", "NS", "PTR", "SOA", "SRV", "TXT"];
 const DNS_KEYS = ["question", "type", "expect"];
 // A device's options as one line, key=value separated by spaces; a value with spaces is written in quotes.

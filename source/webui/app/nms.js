@@ -96,7 +96,7 @@ const NMS = (() => {
     try { flash((await api("POST", "/api/nms/backup?name=" + encodeURIComponent(name), {})).data.message); }
     catch (e) { flash(e.message || String(e), true); }
   };
-  return { recheck, backupNow, bits, pct, num, perSec, ago, dur, when, statusOf, statusPill, statePill, stateClass, grid, rangeBar, eventsTable, open, memPct, localBox, useLocal };
+  return { recheck, backupNow, importDevices: (name, done) => importDevices(name, done), bits, pct, num, perSec, ago, dur, when, statusOf, statusPill, statePill, stateClass, grid, rangeBar, eventsTable, open, memPct, localBox, useLocal };
 })();
 
 // ── Devices, Monitor  (API: GET /api/nms/devices, /api/nms/device, /api/nms/series, /api/nms/events) ─────
@@ -129,7 +129,7 @@ VIEWS.devices = (() => {
   try { kept.view = localStorage.getItem("indir.devices.view") || "cards"; } catch (_) { kept.view = "cards"; }
   // right-click on a device of the list: Edit, Recheck and the network tools
   // the network tools, then Add, Edit, Delete, Recheck (a read-only session has no Add, Edit or Delete)
-  const devMenu = (r) => rowMenu([...(r.address ? [...netToolMenu(r.address), "-"] : []), ...(canEdit() ? [["Add", () => deviceDialog(null)], ["Duplicate", () => deviceDialog(null, r.name)], ["Edit", () => editDevice(r.name)], [r.disabled ? "Resume" : "Pause", () => setPaused(r.name, !r.disabled)], ["Delete", () => deleteDevice(r.name), "danger"]] : []), ...(canEdit() ? [["Backup", () => NMS.backupNow(r.name)]] : []), ["Recheck", () => NMS.recheck(r.name)]]);
+  const devMenu = (r) => rowMenu([...(r.address ? [...netToolMenu(r.address), "-"] : []), ...(canEdit() ? [["Add", () => deviceDialog(null)], ["Duplicate", () => deviceDialog(null, r.name)], ["Edit", () => editDevice(r.name)], [r.disabled ? "Resume" : "Pause", () => setPaused(r.name, !r.disabled)], ["Delete", () => deleteDevice(r.name), "danger"]] : []), ...(canEdit() && IMPORT_FROM.has(r.platform) ? [["Import devices", () => importDevices(r.name, load)]] : []), ...(canEdit() ? [["Backup", () => NMS.backupNow(r.name)]] : []), ["Recheck", () => NMS.recheck(r.name)]]);
   // a middle click opens the device in a new browser tab (the page reads "#devices/<name>" when it starts)
   const middle = (name) => ({
     onmousedown: (e) => { if (e.button === 1) e.preventDefault(); },   // no auto-scroll cursor
@@ -406,6 +406,45 @@ VIEWS.devices = (() => {
       h("div", { class: "toolbar" }, h("button", { class: "btn danger", type: "button", onclick: async () => {
         try { await api("POST", "/api/nms/inventory", { op: "remove", name }); close(); if (dev === name) back(); else load(); } catch (ex) { errorBox(err, ex.message); }
       } }, "Delete"), h("button", { class: "btn", type: "button", onclick: close }, "Cancel"))]);
+  }
+  // Import: what a server (Observium, IP Fabric, ...) knows, listed first, then added to the inventory
+  async function importDevices(name, done) {
+    let inv;
+    try { inv = (await api("GET", "/api/nms/inventory")).data; } catch (e) { flash(e.message, true); return; }
+    const src = (inv.devices || []).find((x) => x.name === name);
+    if (!src) { flash("No device " + name + " in the inventory.", true); return; }
+    const login = h("select", {}, h("option", { value: "" }, "none (add paused)"), (inv.logins || []).map((l) => h("option", { value: l }, l)));
+    const gws = (inv.gateways || []).map((g) => [g.id, h("input", { type: "checkbox", checked: (src.gateways || []).includes(g.id) }), g.name || "gateway " + g.id]);
+    const err = h("div", { "aria-live": "polite" }), out = h("pre", { class: "mono small", style: "max-height:40vh;overflow:auto;max-width:100%" }, "Asking " + name + "…");
+    const go = h("button", { class: "btn primary", type: "submit", disabled: true }, "Import");
+    // the filter narrows the preview, and Import adds only what it shows
+    const q = h("input", { type: "text", autocomplete: "off", spellcheck: "false", placeholder: "phx !linux OR os=nxos" });
+    let preview = null;
+    const words = (d) => [d.name, d.address, d.platform, PLATFORM_LABEL[d.platform] || "", ...(d.tags || [])].join(" ").toLowerCase();
+    const shown = () => { const f = parseFilter(q.value); return preview.added.filter((d) => f.match((w) => words(d).includes(w))); };
+    const paint = () => {
+      if (!preview || go.hidden) return;
+      const f = parseFilter(q.value), some = shown();
+      out.textContent = text({ ...preview, added: some, skipped: preview.skipped.filter((s) => f.match((w) => (s.name + " " + (s.os || "") + " " + s.reason).toLowerCase().includes(w))) });
+      go.disabled = !some.length;
+      go.textContent = "Import " + some.length;
+    };
+    q.addEventListener("input", paint);
+    const ask = (dry) => api("POST", "/api/nms/import", { device: name, dry_run: dry, login: login.value, gateways: gws.filter((g) => g[1].checked).map((g) => g[0]), ...(!dry && preview ? { only: shown().map((d) => d.name) } : {}) });
+    const text = (r) => (r.dry_run ? "To import: " : "Imported: ") + r.added.length + "\n" +
+      r.added.map((d) => "  " + d.name.padEnd(20) + " " + (PLATFORM_LABEL[d.platform] || d.platform).padEnd(18) + " " + d.address).join("\n") +
+      (r.skipped.length ? "\n\nSkipped: " + r.skipped.length + "\n" + r.skipped.map((s) => "  " + s.name.padEnd(20) + " " + s.reason).join("\n") : "");
+    dialog("Import devices from " + name, (close) => [h("form", { onsubmit: async (e) => {
+      e.preventDefault();
+      go.disabled = true; clear(err);
+      try { const r = (await ask(false)).data; out.textContent = text(r); go.hidden = true; if (done) done(); }
+      catch (ex) { go.disabled = false; errorBox(err, ex.message); }
+    } },
+      h("div", { class: "grid" }, h("label", { class: "f wide" }, "Filter", q, h("span", { class: "hint" }, "Name, address, platform, site= or os=. Only what is listed is imported.")), h("label", { class: "f wide" }, "SNMP login", login, h("span", { class: "hint" }, "SNMP devices get it and are polled. Others are added paused.")),
+        gws.length ? h("div", { class: "f wide" }, "Gateways", h("div", { style: "display:flex;flex-wrap:wrap;gap:14px" }, gws.map((g) => h("label", { class: "f check" }, g[1], g[2]))), h("span", { class: "hint" }, "Their nodes poll the devices. None: not polled.")) : null),
+      out, err, h("div", { class: "toolbar" }, go, h("button", { class: "btn", type: "button", onclick: close }, "Close")))]);
+    try { preview = (await ask(true)).data; paint(); }
+    catch (ex) { out.textContent = ""; errorBox(err, ex.message); }
   }
   // the services of a Linux or Windows host to watch: pick them from the host's own list (the option services of the device)
   const pendingSvc = {};   // device -> {names, rows}: what was just chosen, shown until the poll has read it

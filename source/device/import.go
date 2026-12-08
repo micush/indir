@@ -153,7 +153,7 @@ var obsPlatforms = map[string]string{
 	"ios": "ios", "iosxe": "iosxe", "cisco-ios": "ios", "nxos": "nxos", "eos": "eos", "junos": "junos",
 	"fortigate": "fortios", "fortios": "fortios", "panos": "panos",
 	"aoscx": "aoscx", "arubaos-cx": "aoscx", "bigip": "bigip", "f5": "bigip",
-	"infoblox": "nios", "pve": "proxmox", "proxmox": "proxmox",
+	"infoblox": "nios", "pve": "proxmox", "proxmox": "proxmox", "linux": "linux",
 }
 
 func obsImportRead(ctx context.Context, d Device, c Credential) ([]impRow, error) {
@@ -178,8 +178,13 @@ func obsImportRows(rows []map[string]any) []impRow {
 	for _, r := range rows {
 		os := strings.ToLower(strings.TrimSpace(str(r["os"])))
 		host := firstOf(str(r["hostname"]), str(r["sysName"]))
+		// Observium reads everything by SNMP, so a system with no driver of its own is an SNMP device ("ios") here
+		plat, why := firstOf(obsPlatforms[os], "ios"), ""
+		if str(r["disabled"]) == "1" {
+			plat, why = "", "disabled in Observium"
+		}
 		out = append(out, impRow{ID: str(r["device_id"]), Host: host, Alt: str(r["ip"]), Short: firstOf(str(r["sysName"]), host),
-			What: "OS " + firstOf(os, "unknown"), Platform: obsPlatforms[os], Tags: impTag("site", str(r["location"]))})
+			What: "OS " + firstOf(os, "unknown"), Platform: plat, Why: why, Tags: append(impTag("site", str(r["location"])), impTag("os", os)...)})
 	}
 	return out
 }
