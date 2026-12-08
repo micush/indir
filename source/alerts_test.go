@@ -117,3 +117,18 @@ func TestAlertViewOrderStableForSameSecond(t *testing.T) {
 		}
 	}
 }
+
+// An alert left open by the last run, for a subject this one never reports, clears; one still reported stays open.
+func TestAlertOpenBeforeRestartClearsWhenNoLongerReported(t *testing.T) {
+	g := newAlertRig(t, "device_session_down", core.AlertRule{})
+	g.e.alerts["old"] = &Alert{ID: "old", Rule: g.rule, Subject: "gone", Opened: g.now.Unix()}
+	g.e.alerts["still"] = &Alert{ID: "still", Rule: g.rule, Subject: "s1", Opened: g.now.Unix()}
+	g.step(true, 30) // 7m30s: the devices may not all have been polled yet
+	if g.open() != 2 {
+		t.Fatal("closed too soon:", g.open())
+	}
+	g.step(true, 60)
+	if g.e.alerts["old"].Closed == 0 || g.e.alerts["still"].Closed != 0 {
+		t.Fatalf("old %+v still %+v", *g.e.alerts["old"], *g.e.alerts["still"])
+	}
+}

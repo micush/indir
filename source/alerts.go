@@ -32,6 +32,9 @@ const alertTick = 15 * time.Second
 
 const alertFlapWindow = time.Hour
 
+// alertSettle is how long after starting an open alert may go unreported before that counts as good.
+const alertSettle = 10 * time.Minute
+
 const alertKeepDays = 30
 
 const alertKeepMax = 1000
@@ -99,6 +102,7 @@ type AlertEngine struct {
 	now         func() time.Time
 	alerts      map[string]*Alert // by ID
 	tracks      map[string]*alertTrack
+	since       time.Time // the first round of checks since the daemon started
 	silences    []Silence
 	opened      uint64 // alerts opened, ever (an alert that comes back counts again)
 	send        func(h core.AlertWebhook, body []byte) error
@@ -205,6 +209,9 @@ func (e *AlertEngine) apply(now time.Time, samples []alertSample) {
 	var notes []alertNote
 	e.mu.Lock()
 	seen := map[string]bool{}
+	if e.since.IsZero() {
+		e.since = now
+	}
 	for _, s := range samples {
 		def, ok := core.AlertDefByID(s.Rule)
 		if !ok {
@@ -217,6 +224,15 @@ func (e *AlertEngine) apply(now time.Time, samples []alertSample) {
 		key := s.Rule + "|" + s.Subject
 		seen[key] = true
 		notes = e.feedLocked(now, key, s, r, notes)
+	}
+	// An alert still open from before a restart has no track.  Once the devices have had time to be polled again it gets one, so
+	// that a subject no longer reported can clear like any other.
+	if now.Sub(e.since) >= alertSettle {
+		for _, a := range e.alerts {
+			if key := a.Rule + "|" + a.Subject; a.Closed == 0 && e.tracks[key] == nil {
+				e.tracks[key] = &alertTrack{}
+			}
+		}
 	}
 	// a subject that was not reported this round (a server taken away, a rule turned off) counts as good
 	for key := range e.tracks {
@@ -233,7 +249,7 @@ func (e *AlertEngine) apply(now time.Time, samples []alertSample) {
 		}
 		notes = e.feedLocked(now, key, alertSample{Rule: rule, Subject: subject}, r, notes)
 	}
-	// alerts of a rule that was switched off, or that are open without a track (after a restart): close the first kind
+	// alerts of a rule that was switched off
 	for _, a := range e.alerts {
 		if a.Closed != 0 {
 			continue

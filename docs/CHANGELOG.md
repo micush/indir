@@ -1,5 +1,19 @@
 # Changelog
 
+## [v224] - 2026-12-08 — AOS-CX: a BGP peer group is not a session
+
+### Fixed
+- AOS-CX lists BGP peer groups in the neighbor table beside the neighbors. They were read as sessions, shown as idle and
+  alerted "Routing session down" (e.g. a group named spine-RR). Entries marked as a peer group are now left out.
+- An alert still open after a restart never cleared if its subject was no longer reported. It now clears, no sooner than
+  10 minutes after the start.
+
+### Verified
+- Tests for both; the switches' raw answers carry the is_peer_group flag used.
+
+### Not verified
+- Not run against a switch with a peer group.
+
 ## [v223] - 2026-12-08 — Polling tab: metrics for each device
 
 ### Changed

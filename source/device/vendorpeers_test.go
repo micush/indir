@@ -102,7 +102,8 @@ func TestAOSCXPeersFrom(t *testing.T) {
 	rep := (&aoscx{}).PeersFrom(Routing{Protocols: map[string]any{
 		"bgp_routers_default": map[string]any{"65000": map[string]any{"bgp_neighbors": map[string]any{
 			"10.0.0.1": map[string]any{"remote_as": 65001, "shutdown": false, "status": map[string]any{"bgp_peer_state": "Established", "bgp_peer_uptime": 3600}},
-			"10.0.0.9": map[string]any{"remote_as": 65009, "shutdown": true, "status": map[string]any{"bgp_peer_state": "Idle"}}}}},
+			"10.0.0.9": map[string]any{"remote_as": 65009, "shutdown": true, "status": map[string]any{"bgp_peer_state": "Idle"}},
+			"spine-RR": map[string]any{"is_peer_group": true, "remote_as": 4212924712, "status": map[string]any{"bgp_peer_state": "Idle"}}}}},
 		"ospf_routers_default": map[string]any{"1": map[string]any{"areas": map[string]any{"0.0.0.0": map[string]any{"ospf_interfaces": map[string]any{
 			"1/1/1": map[string]any{"ospf_neighbors": map[string]any{"2.2.2.2": map[string]any{"nbr_router_id": "2.2.2.2", "nbr_if_addr": "10.1.1.2", "nfsm_state": "full"}}}}}}}},
 	}})

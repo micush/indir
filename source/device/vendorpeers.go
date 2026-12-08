@@ -171,6 +171,10 @@ func (a *aoscx) PeersFrom(r Routing) PeerReport {
 					if !ok {
 						continue
 					}
+					// a peer group is listed beside the neighbors, under its name: settings, never a session
+					if b, ok := n["is_peer_group"].(bool); ok && b || strings.EqualFold(s1(n, "is_peer_group"), "true") {
+						continue
+					}
 					st := strings.ToLower(s1(n, "status.bgp_peer_state"))
 					if stm, ok := n["status"].(map[string]any); ok {
 						st = strings.ToLower(s1(stm, "bgp_peer_state", "state"))
