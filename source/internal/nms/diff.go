@@ -241,8 +241,14 @@ func memberName(sn *Snapshot, m device.MemberState) string {
 	return m.Name
 }
 
-// memberChanges: a device of the organization that went offline, or came back.
+// memberChanges: a device of the organization that went offline or started alerting, or came back from either.
 func memberChanges(old, nu *Snapshot) []Event {
+	trouble := func(status string) string { // "" for a status that is neither
+		if status == "offline" || status == "alerting" {
+			return status
+		}
+		return ""
+	}
 	was := map[string]string{}
 	for _, m := range old.Members {
 		was[m.Serial] = m.Status
@@ -250,12 +256,15 @@ func memberChanges(old, nu *Snapshot) []Event {
 	var out []Event
 	for _, m := range nu.Members {
 		o, ok := was[m.Serial]
-		if !ok || (o == "offline") == (m.Status == "offline") {
+		if !ok || trouble(o) == trouble(m.Status) {
 			continue
 		}
 		sev, text := "ok", memberName(nu, m)+" is "+m.Status+" again"
-		if m.Status == "offline" {
+		switch trouble(m.Status) {
+		case "offline":
 			sev, text = "bad", memberName(nu, m)+" is offline"
+		case "alerting":
+			sev, text = "warn", memberName(nu, m)+" is alerting"
 		}
 		out = append(out, Event{T: nu.At, Device: nu.Device, Node: nu.Node, Kind: "member", Subject: m.Name, From: o, To: m.Status, Severity: sev, Text: text})
 	}

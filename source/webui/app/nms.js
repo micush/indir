@@ -1028,7 +1028,7 @@ VIEWS.devices = (() => {
       const live = Object.fromEntries((sn.members || []).map((m) => [m.serial, m.status]));   // read every poll; the rest of the list with the inventory
       const orgRow = (c) => [c.site, c.name, live[c.serial] || c.status, c.ip, c.public_ip, c.mac, c.model, c.serial, c.fw_rev].concat(tags ? [c.tags] : []).map((v) => v || "");
       clear(el).append(org ? tableCard("Components", orgCols,
-        inv.map((c) => h("tr", {}, ...orgRow(c).map((v, i) => h("td", { class: i === 2 && v === "offline" ? "bad" : i >= 3 && i <= 5 || i === 7 ? "mono" : "" }, v || "–")))),
+        inv.map((c) => h("tr", {}, ...orgRow(c).map((v, i) => h("td", { class: i === 2 && v === "offline" ? "bad" : i === 2 && v === "alerting" ? "warn" : i >= 3 && i <= 5 || i === 7 ? "mono" : "" }, v || "–")))),
         () => [orgCols, ...inv.map(orgRow)]) : tableCard("Components", ["Class", "Name", "Description", "Model", "Serial", "Hardware", "Firmware", "Software"],
         inv.map((c) => h("tr", {}, h("td", {}, c.class || "–"), h("td", {}, c.name || ""), h("td", { class: "trunc", title: c.descr || "" }, c.descr || ""), h("td", {}, c.model || ""), h("td", { class: "mono" }, c.serial || ""), h("td", {}, c.hw_rev || ""), h("td", {}, c.fw_rev || ""), h("td", {}, c.sw_rev || ""))),
         () => [["Index", "Parent", "Class", "Name", "Description", "Model", "Serial", "Vendor", "Hardware", "Firmware", "Software"], ...inv.map((c) => [c.index, c.parent || "", c.class, c.name, c.descr, c.model, c.serial, c.vendor, c.hw_rev, c.fw_rev, c.sw_rev])]),

@@ -1,5 +1,16 @@
 # Changelog
 
+## [v214] - 2026-12-08 — Meraki devices that are alerting raise an alert
+
+### Changed
+- New alert rule "Meraki device alerting" (warning, after 2 minutes, on by default), beside "Meraki device offline". Starting to alert is also an event, and the Inventory tab's Status shows it in the warning colour.
+
+### Verified
+- Alert states and events in Go tests. gofmt, vet, tests with the race detector and with cgo off, builds for amd64, arm64, arm, 386 and riscv64.
+
+### Not verified
+- Against a real Meraki organization.
+
 ## [v213] - 2026-12-08 — DNS check device; Meraki devices up/down
 
 ### Changed

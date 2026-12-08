@@ -660,6 +660,8 @@ func (s *Service) AlertStates() []AlertState {
 		for _, m := range sn.Members {
 			out = append(out, AlertState{Rule: "device_member_down", Subject: d + " " + m.Serial, Bad: m.Status == "offline",
 				Message: d + ": " + memberName(sn, m) + " is " + m.Status})
+			out = append(out, AlertState{Rule: "device_member_alerting", Subject: d + " " + m.Serial, Bad: m.Status == "alerting",
+				Message: d + ": " + memberName(sn, m) + " is " + m.Status})
 		}
 		for _, v := range sn.Services {
 			out = append(out, AlertState{Rule: "device_service_down", Subject: d + " " + v.Name, Bad: !v.Up, Message: d + ": service " + v.Name + " is " + v.State})
