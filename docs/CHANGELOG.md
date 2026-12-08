@@ -1,5 +1,20 @@
 # Changelog
 
+## [v220] - 2026-12-08 — Import devices from the Topology menu
+
+### Changed
+- The Filter box of Import devices is below the list.
+
+### Fixed
+- Right-click ▸ Import devices on a device in Topology did nothing (a script error). It opens the same dialog as on the Devices page.
+- The dialog's list and gateway boxes had styles the browser refused (Content-Security-Policy); they are in style.css now.
+
+### Verified
+- Both menus clicked in Chrome against a running indir, importing 400 devices from a stand-in Observium; gofmt, build, vet, tests (race, CGO off) and five architectures.
+
+### Not verified
+- Not run against a real Observium server.
+
 ## [v219] - 2026-12-08 — Observium (and the other import servers) in the Platform list
 
 ### Fixed
