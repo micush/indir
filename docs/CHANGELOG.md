@@ -1,5 +1,16 @@
 # Changelog
 
+## [v219] - 2026-12-08 — Observium (and the other import servers) in the Platform list
+
+### Fixed
+- Observium, IP Fabric, Centreon, Panorama, Proxmox VE, Proxmox Datacenter Manager, vCenter, Aruba Fabric Composer, Unimus and Device42 were not in the Platform list, so such a server could not be added in the GUI and Import devices (v217) could not be reached.
+
+### Verified
+- A test that every import server is in the list; adding an Observium device and opening its right-click menu in Chrome; gofmt, build, vet, tests (race, CGO off) and five architectures.
+
+### Not verified
+- Not run against a real Observium server.
+
 ## [v218] - 2026-12-08 — Filter what is imported
 
 ### Changed
