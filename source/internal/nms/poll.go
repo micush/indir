@@ -458,10 +458,12 @@ func (s *Service) pollOne(ctx context.Context, d device.Device, c device.Credent
 		}
 	}
 	smp := SampleOf(nu)
-	if nu.Status != "bad" && (smp.If != nil || smp.CPU != nil || smp.Mem != nil || smp.Sens != nil || smp.MemP != nil || smp.Disk != nil || smp.Probe != nil || smp.Svc != nil || smp.Port != nil) {
-		if err := s.Store.Append(d.Name, smp); err != nil {
-			core.Warnf("nms: %s: keeping a sample: %v", d.Name, err)
-		}
+	if nu.Status == "bad" { // what a device that does not answer "read" is not kept, only that the poll failed
+		smp = Sample{T: nu.At, Node: nu.Node}
+	}
+	smp.Poll = pollOf(nu)
+	if err := s.Store.Append(d.Name, smp); err != nil {
+		core.Warnf("nms: %s: keeping a sample: %v", d.Name, err)
 	}
 	evs := Changes(last, nu)
 	if len(evs) > 0 {
@@ -482,11 +484,8 @@ func (s *Service) pollOne(ctx context.Context, d device.Device, c device.Credent
 		s.myCost[d.Name] = nextCost(s.myCost[d.Name], float64(nu.DurationMS)/1000)
 	}
 	if r := s.replica[d.Name]; r != "" {
-		var keep *Sample
-		if nu.Status != "bad" && (smp.If != nil || smp.CPU != nil || smp.Mem != nil || smp.Sens != nil || smp.MemP != nil || smp.Disk != nil || smp.Probe != nil || smp.Svc != nil || smp.Port != nil) {
-			keep = &smp
-		}
-		s.queueReplica(r, d.Name, keep, evs, nu)
+		keep := smp
+		s.queueReplica(r, d.Name, &keep, evs, nu)
 	}
 	st.last, st.busy = nu, false
 	st.nextFast = nextDue(dueAt, now, pollEvery)
@@ -627,7 +626,13 @@ func (s *Service) read(ctx context.Context, d device.Device, c device.Credential
 		}
 		return false
 	}
+	start, stop := readTimer(nu)
+	defer stop()
+	if len(d.PortChecks) > 0 {
+		start("port checks")
+	}
 	s.checkPorts(ctx, d, nu) // before the login: a port is tested whether or not the device lets the poller in
+	start("login")
 	drv, err := s.open(d, c)
 	if err != nil {
 		asked++
@@ -638,6 +643,7 @@ func (s *Service) read(ctx context.Context, d device.Device, c device.Credential
 	// the fast reads
 	if r, ok := drv.(device.Reacher); ok { // ping: whether it answers is all there is
 		asked++
+		start("ping")
 		rtt, err := r.Reach(ctx)
 		what, kind, target := "ping", "icmp echo", d.Address
 		if p, ok := drv.(interface{ ProbeAs() (string, string) }); ok { // a DNS check
@@ -661,6 +667,7 @@ func (s *Service) read(ctx context.Context, d device.Device, c device.Credential
 	}
 	if p, ok := drv.(device.Porter); ok && !nu.Unsupported["ports"] {
 		asked++
+		start("ports")
 		if ports, err := p.Ports(ctx); err != nil {
 			if !unsupported("ports", err) {
 				fail("ports", err)
@@ -672,6 +679,7 @@ func (s *Service) read(ctx context.Context, d device.Device, c device.Credential
 		}
 	} else if !nu.Unsupported["interfaces"] { // a collector (flowdir, logdir) has no interfaces: not a failed read
 		asked++
+		start("interfaces")
 		if ifs, err := drv.Interfaces(ctx); err != nil {
 			if unsupported("interfaces", err) {
 				asked--
@@ -691,6 +699,7 @@ func (s *Service) read(ctx context.Context, d device.Device, c device.Credential
 	}
 	if r, ok := drv.(device.Resourcer); ok && !nu.Unsupported["resources"] {
 		asked++
+		start("resources")
 		if res, err := r.Resources(ctx); err != nil {
 			if unsupported("resources", err) {
 				asked--
@@ -703,6 +712,7 @@ func (s *Service) read(ctx context.Context, d device.Device, c device.Credential
 	}
 	if p, ok := drv.(device.SLAer); ok && !nu.Unsupported["sla"] {
 		asked++
+		start("sla")
 		if ps, err := p.SLA(ctx); err != nil {
 			if unsupported("sla", err) {
 				asked--
@@ -715,6 +725,7 @@ func (s *Service) read(ctx context.Context, d device.Device, c device.Credential
 	}
 	if ms, ok := drv.(device.MemberStater); ok && !nu.Unsupported["members"] {
 		asked++
+		start("members")
 		if l, err := ms.MemberStates(ctx); err != nil {
 			if unsupported("members", err) {
 				asked--
@@ -728,6 +739,7 @@ func (s *Service) read(ctx context.Context, d device.Device, c device.Credential
 	if sv, ok := drv.(device.Servicer); ok { // the services the device's option "services" names (Linux, Windows)
 		if names := device.WatchedServices(d); len(names) > 0 {
 			asked++
+			start("services")
 			if l, err := sv.Services(ctx, names); err != nil {
 				fail("services", err)
 			} else {
@@ -741,6 +753,7 @@ func (s *Service) read(ctx context.Context, d device.Device, c device.Credential
 		return
 	}
 	asked++
+	start("neighbors")
 	if ns, err := drv.Neighbors(ctx); err != nil {
 		if unsupported("neighbors", err) {
 			asked--
@@ -752,6 +765,7 @@ func (s *Service) read(ctx context.Context, d device.Device, c device.Credential
 	}
 	if r, ok := drv.(device.Router); ok && !nu.Unsupported["routing"] {
 		asked++
+		start("routing")
 		if rt, err := r.Routing(ctx); err != nil {
 			if unsupported("routing", err) {
 				asked--
@@ -770,6 +784,7 @@ func (s *Service) read(ctx context.Context, d device.Device, c device.Credential
 	}
 	if w, ok := drv.(device.Wirelesser); ok && !nu.Unsupported["wireless"] {
 		asked++
+		start("wireless")
 		if wl, err := w.Wireless(ctx); err != nil {
 			if unsupported("wireless", err) {
 				asked--
@@ -795,6 +810,7 @@ func (s *Service) read(ctx context.Context, d device.Device, c device.Credential
 			delete(nu.Unsupported, "l2")
 		}
 		if !nu.Unsupported["l2"] && ctx.Err() == nil {
+			start("l2")
 			lctx, lcancel := context.WithTimeout(s.baseCtx(), 2*time.Minute)
 			t, err := l.L2(lctx)
 			lcancel()
@@ -815,6 +831,7 @@ func (s *Service) read(ctx context.Context, d device.Device, c device.Credential
 		// taken above from the routing protocols' answer (kept from the last poll when that read failed)
 	} else if pl, ok := drv.(device.PeerLister); ok && !nu.Unsupported["peers"] {
 		asked++
+		start("peers")
 		if rep, err := pl.RoutingPeers(ctx); err != nil {
 			if unsupported("peers", err) {
 				asked--
@@ -834,6 +851,7 @@ func (s *Service) read(ctx context.Context, d device.Device, c device.Credential
 	}
 	if slow {
 		asked++
+		start("facts")
 		if f, err := drv.Facts(ctx); err != nil {
 			fail("facts", err)
 		} else {
@@ -841,6 +859,7 @@ func (s *Service) read(ctx context.Context, d device.Device, c device.Credential
 		}
 		if inv, ok := drv.(device.Inventorier); ok && !nu.Unsupported["inventory"] {
 			asked++
+			start("inventory")
 			if cs, err := inv.Inventory(ctx); err != nil {
 				if unsupported("inventory", err) {
 					asked--
@@ -856,6 +875,7 @@ func (s *Service) read(ctx context.Context, d device.Device, c device.Credential
 		asked++
 		// the table has its own time (a large one takes a minute or more to read), not what the facts and the inventory left of the poll's
 		rctx, rcancel := context.WithTimeout(s.baseCtx(), 3*time.Minute)
+		start("routes")
 		rs, err := r.Routes(rctx)
 		rcancel()
 		if err != nil {

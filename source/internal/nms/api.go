@@ -590,6 +590,7 @@ func (s *Service) LastRates(ctx context.Context, dev string) map[string]IfRate {
 	now := s.now().Unix()
 	back := int64(s.PollEvery()/time.Second) * 3
 	smp, _ := s.MergedSamples(ctx, dev, now-back, now)
+	smp = DataOnly(smp)
 	if len(smp) < 2 {
 		return nil
 	}

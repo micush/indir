@@ -123,7 +123,7 @@ func (s *Service) dashParts() []dashPart {
 		}
 		smp := s.Store.Samples(sn.Device, from, now.Unix()+1)
 		sort.SliceStable(smp, func(i, j int) bool { return smp[i].T < smp[j].T })
-		smp = mergeSamples(smp)
+		smp = mergeSamples(DataOnly(smp))
 		p.dashTraffic(smp, desc, speed, lrates)
 		out = append(out, p)
 	}

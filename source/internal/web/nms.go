@@ -17,7 +17,7 @@ import (
 //
 //	GET /api/nms/devices                                  the inventory with each device's poller and latest state
 //	GET /api/nms/device?name=D                            one device's latest snapshot, in full
-//	GET /api/nms/series?device=D&kind=K[&key=X]&range=R   a chart: kind if (key: interface), health, sensors, probe (key: probe ID), service (key: service name)
+//	GET /api/nms/series?device=D&kind=K[&key=X]&range=R   a chart: kind if (key: interface), health, sensors, probe (key: probe ID), service (key: service name), poll
 //	GET /api/nms/events?[device=D]&range=R[&max=N]        the changes polls found, newest first
 //	GET /api/nms/billing?[bill=ID][&ago=N]                the bills (or one, with its chart) for the period N periods back (0: the current one)
 
@@ -154,6 +154,12 @@ func (w *WebServer) handleNMSSeries(rw http.ResponseWriter, r *http.Request, s *
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	smp, errs := nms.Svc.MergedSamples(ctx, dev, from, to)
+	if kind == "poll" {
+		ser := nms.EndGap(nms.Thin(nms.PollSeries(smp), max), to, int64(nms.Svc.PollEvery()/time.Second)*3)
+		core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"series": ser, "stats": nms.StatsOfPolls(smp), "from": from, "to": to, "node_errors": errs}})
+		return
+	}
+	smp = nms.DataOnly(smp)
 	gap := int64(nms.Svc.PollEvery()/time.Second) * 3
 	var ser nms.Series
 	switch kind {
@@ -192,7 +198,7 @@ func (w *WebServer) handleNMSSeries(rw http.ResponseWriter, r *http.Request, s *
 		}
 		ser = nms.TrimLead(nms.GaugeSeries(smp, nms.PortPick(key), gap))
 	default:
-		core.JsonError(rw, http.StatusBadRequest, "kind= is if, health, sensors, memory, storage, uptime, probe, service or port")
+		core.JsonError(rw, http.StatusBadRequest, "kind= is if, health, sensors, memory, storage, uptime, probe, service, port or poll")
 		return
 	}
 	ser = nms.Thin(ser, max)

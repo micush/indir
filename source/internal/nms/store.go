@@ -44,6 +44,7 @@ type Sample struct {
 	Up    *float64               `json:"up,omitempty"`   // the device's uptime in seconds as of this round (v79)
 	Svc   map[string]float64     `json:"svc,omitempty"`  // each watched service: 1 running, 0 not (v78)
 	Port  map[string]float64     `json:"port,omitempty"` // each port tested (by number): the connect time in ms, -1 when it did not accept
+	Poll  *PollSample            `json:"poll,omitempty"` // how the poll went, kept for failed polls too (pollmetrics.go)
 }
 
 // ProbeSample is a probe's result in one round.
@@ -101,6 +102,7 @@ type Snapshot struct {
 	Inventory    []device.Component   `json:"inventory,omitempty"`
 	InventoryAt  int64                `json:"inventory_at,omitempty"`
 	Errors       map[string]string    `json:"errors,omitempty"`
+	Reads        map[string]ReadStat  `json:"reads,omitempty"`       // what each read took, the last time it ran
 	Unsupported  map[string]bool      `json:"unsupported,omitempty"` // reads the platform has no driver for: not asked again
 }
 

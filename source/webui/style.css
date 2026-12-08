@@ -845,7 +845,8 @@ table.policy tr.off td:first-child { opacity: 1; }
 
 /* the devices a key or an allowed source may use: pills, and a box to add one */
 .devpick { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; padding: .2rem .4rem; min-height: 2.3rem; box-sizing: border-box; }
-.devpick .pill { display: inline-flex; align-items: center; gap: .2rem; margin: 0; }
+.devpick { min-width: 0; }
+.devpick .pill { display: inline-flex; align-items: center; gap: .2rem; margin: 0; max-width: 100%; min-width: 0; white-space: normal; overflow-wrap: anywhere; }   /* a long tag wraps: it must not push the dialog sideways */
 .devpick .pill.special { font-style: italic; opacity: .85; }
 .devpick .pill button { all: unset; cursor: pointer; padding: 0 .2rem; line-height: 1; border-radius: 3px; }
 .devpick .pill button:hover, .devpick .pill button:focus-visible { outline: 2px solid var(--accent); }

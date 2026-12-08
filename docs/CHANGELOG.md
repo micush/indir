@@ -1,5 +1,30 @@
 # Changelog
 
+## [v223] - 2026-12-08 — Polling tab: metrics for each device
+
+### Changed
+- Every device has a Polling tab: polls in the range, percent answered and with every read ok, no answer, started late, average / 95th percentile / slowest poll time, charts of poll time and polls answered, and what each read took the last time it ran.
+- Failed polls are now kept in a device's history (only that they failed and how long they took). Rates, health charts, the dashboard and billing leave them out, as before.
+
+### Verified
+- Tests of the statistics, of failed polls being kept and left out of the rates, and of the read times; the tab in Chrome on a running indir; gofmt, build, vet, tests (race, CGO off) and five architectures.
+
+### Not verified
+- Not run on a cluster with real devices.
+
+## [v222] - 2026-12-08 — Imports are not tagged; long tags fit
+
+### Changed
+- Imported devices are given no tags. The import filter still matches site= and os=. Devices imported before keep theirs (Configure ▸ Devices ▸ Tags ▸ right-click ▸ Remove from every device).
+
+### Fixed
+- A tag wider than its box made the device dialog scroll sideways, cutting off its left side. A long tag wraps now.
+- The same tag no longer spills over the next column on Configure ▸ Devices.
+- The import filter's site= has no coordinates from the Observium location.
+
+### Verified
+- The dialog with that tag in Chrome; unit test of the site tag; gofmt, build, vet, tests (race, CGO off) and five architectures.
+
 ## [v221] - 2026-12-08 — Pick which devices to import
 
 ### Changed

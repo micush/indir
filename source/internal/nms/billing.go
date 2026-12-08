@@ -307,7 +307,7 @@ func (s *Service) rollBilling(now time.Time) {
 		for _, w := range ws {
 			lo = min(lo, w.from)
 		}
-		smp := s.Store.Samples(dev, lo-2*rollStep, end+rollStep)
+		smp := DataOnly(s.Store.Samples(dev, lo-2*rollStep, end+rollStep))
 		if len(smp) == 0 {
 			continue
 		}

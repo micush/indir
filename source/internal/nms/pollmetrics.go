@@ -1,0 +1,132 @@
+package nms
+
+import (
+	"slices"
+	"time"
+)
+
+// Polling metrics: every poll keeps how long it took and how it went (Sample.Poll), failed polls too, and the snapshot keeps what
+// each read took the last time it ran (Snapshot.Reads).  The device page's Polling tab draws them.
+
+// PollSample is how one poll went.  OK is 2 when every read answered, 1 when some failed, 0 when the device did not answer.
+type PollSample struct {
+	MS   int64 `json:"ms"`
+	OK   int   `json:"ok"`
+	Late int64 `json:"late,omitempty"` // seconds after it was due
+}
+
+// ReadStat is one read of a device, the last time it ran.
+type ReadStat struct {
+	MS int64 `json:"ms"`
+	At int64 `json:"at"`
+}
+
+func pollOf(sn *Snapshot) *PollSample {
+	ok := 2
+	switch sn.Status {
+	case "bad":
+		ok = 0
+	case "warn":
+		if len(sn.Errors) > 0 { // amber for a stopped service alone is a complete poll
+			ok = 1
+		}
+	}
+	return &PollSample{MS: sn.DurationMS, OK: ok, Late: sn.LateS}
+}
+
+// hasData says whether a sample holds readings, and not only how the poll went.
+func (x Sample) hasData() bool {
+	return x.If != nil || x.CPU != nil || x.Mem != nil || x.Sens != nil || x.MemP != nil || x.Disk != nil || x.Probe != nil || x.Svc != nil || x.Port != nil
+}
+
+// DataOnly drops the samples that hold only how a poll went (a failed poll): the rates, gauges and billing are worked out from
+// readings, as before those were kept.
+func DataOnly(smp []Sample) []Sample {
+	return slices.DeleteFunc(slices.Clone(smp), func(x Sample) bool { return !x.hasData() })
+}
+
+// PollSeries is the polls over time: seconds each took, and 100 or 0 for answered and for every read answered (averaged when the
+// series is thinned, that is the percentage).
+func PollSeries(smp []Sample) Series {
+	out := Series{Values: map[string][]*float64{"seconds": {}, "answered": {}, "complete": {}}}
+	pct := func(b bool) *float64 {
+		v := 0.0
+		if b {
+			v = 100
+		}
+		return &v
+	}
+	for _, x := range smp {
+		if x.Poll == nil {
+			continue
+		}
+		sec := float64(x.Poll.MS) / 1000
+		out.T = append(out.T, x.T)
+		out.Values["seconds"] = append(out.Values["seconds"], &sec)
+		out.Values["answered"] = append(out.Values["answered"], pct(x.Poll.OK > 0))
+		out.Values["complete"] = append(out.Values["complete"], pct(x.Poll.OK == 2))
+	}
+	return out
+}
+
+// PollStats sums up the polls of a range.
+type PollStats struct {
+	Polls  int   `json:"polls"`
+	Failed int   `json:"failed"` // no answer
+	Part   int   `json:"part"`   // some reads failed
+	Late   int   `json:"late"`
+	AvgMS  int64 `json:"avg_ms"`
+	P95MS  int64 `json:"p95_ms"`
+	MaxMS  int64 `json:"max_ms"`
+}
+
+func StatsOfPolls(smp []Sample) PollStats {
+	var st PollStats
+	var ms []int64
+	var sum int64
+	for _, x := range smp {
+		p := x.Poll
+		if p == nil {
+			continue
+		}
+		st.Polls++
+		switch p.OK {
+		case 0:
+			st.Failed++
+		case 1:
+			st.Part++
+		}
+		if p.Late > 0 {
+			st.Late++
+		}
+		ms = append(ms, p.MS)
+		sum += p.MS
+	}
+	if len(ms) > 0 {
+		slices.Sort(ms)
+		st.AvgMS, st.MaxMS = sum/int64(len(ms)), ms[len(ms)-1]
+		st.P95MS = ms[(len(ms)*95+99)/100-1]
+	}
+	return st
+}
+
+// readTimer times the reads of one poll: start ends the read before it, stop the last one.
+func readTimer(nu *Snapshot) (start func(string), stop func()) {
+	reads := make(map[string]ReadStat, len(nu.Reads)+8) // a new map: the one carried over belongs to the snapshot before
+	for k, v := range nu.Reads {
+		reads[k] = v
+	}
+	nu.Reads = reads
+	cur, t0 := "", time.Time{}
+	stop = func() {
+		if cur != "" {
+			reads[cur] = ReadStat{MS: time.Since(t0).Milliseconds(), At: nu.At}
+			cur = ""
+		}
+	}
+	start = func(what string) {
+		stop()
+		cur, t0 = what, time.Now()
+	}
+	return start, stop
+}

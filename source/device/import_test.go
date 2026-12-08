@@ -10,7 +10,7 @@ import (
 
 func TestObserviumImportRows(t *testing.T) {
 	rows := []map[string]any{
-		{"device_id": "1", "hostname": "core-sw.example.com", "sysName": "core-sw", "os": "ios", "location": "DC 1, Row 2"},
+		{"device_id": "1", "hostname": "core-sw.example.com", "sysName": "core-sw", "os": "ios", "location": "DC 1, Row 2 [33.654850, -112.111930]"},
 		{"device_id": "2", "hostname": "10.0.0.9", "sysName": "fw 9", "os": "fortigate"},
 		{"device_id": "3", "hostname": "web1.example.com", "os": "linux"},
 		{"device_id": "4", "hostname": "dup.example.com", "sysName": "core-sw", "os": "nxos"},

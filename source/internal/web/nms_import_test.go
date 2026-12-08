@@ -12,13 +12,16 @@ func TestApplyImport(t *testing.T) {
 	dc.Groups = []core.GroupConfig{{GroupID: 1, Name: "phx"}, {GroupID: 2, Name: "ptx"}}
 	dc.Settings.DeviceCredentials = []device.Credential{{Name: "snmp", Token: "x"}}
 	dc.Settings.Devices = []device.Device{{Name: "have", Platform: "ping", Address: "10.0.0.1"}}
-	found := []device.Device{{Name: "sw", Platform: "ios", Address: "10.0.0.2", Disabled: true}, {Name: "web", Platform: "linux", Address: "10.0.0.3", Disabled: true}, {Name: "have", Platform: "ios", Address: "10.0.0.4", Disabled: true}}
+	found := []device.Device{{Name: "sw", Platform: "ios", Address: "10.0.0.2", Disabled: true, Tags: []string{"source=observium", "os=ios"}}, {Name: "web", Platform: "linux", Address: "10.0.0.3", Disabled: true}, {Name: "have", Platform: "ios", Address: "10.0.0.4", Disabled: true}}
 	added, err := applyImport(dc, invImport{Login: "snmp", Gateways: []any{"ptx"}}, found)
 	if err != nil || len(added) != 2 {
 		t.Fatalf("%v %+v", err, added)
 	}
 	if added[0].Disabled || added[0].Credential != "snmp" || !added[1].Disabled || added[1].Credential != "" {
 		t.Errorf("%+v", added)
+	}
+	if len(added[0].Tags) != 0 || len(dc.Settings.Devices[1].Tags) != 0 {
+		t.Errorf("an import was tagged: %+v", dc.Settings.Devices[1])
 	}
 	if len(dc.Groups[0].Devices) != 0 || len(dc.Groups[1].Devices) != 2 {
 		t.Errorf("%+v", dc.Groups)

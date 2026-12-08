@@ -173,6 +173,9 @@ func obsImportRead(ctx context.Context, d Device, c Credential) ([]impRow, error
 	return obsImportRows(rows), nil
 }
 
+// obsCoords is the " [33.65, -112.11]" an Observium location may end in: not part of the site's name.
+var obsCoords = regexp.MustCompile(`\s*\[[-+0-9.,\s]*\]\s*$`)
+
 func obsImportRows(rows []map[string]any) []impRow {
 	var out []impRow
 	for _, r := range rows {
@@ -184,7 +187,7 @@ func obsImportRows(rows []map[string]any) []impRow {
 			plat, why = "", "disabled in Observium"
 		}
 		out = append(out, impRow{ID: str(r["device_id"]), Host: host, Alt: str(r["ip"]), Short: firstOf(str(r["sysName"]), host),
-			What: "OS " + firstOf(os, "unknown"), Platform: plat, Why: why, Tags: append(impTag("site", str(r["location"])), impTag("os", os)...)})
+			What: "OS " + firstOf(os, "unknown"), Platform: plat, Why: why, Tags: append(impTag("site", obsCoords.ReplaceAllString(str(r["location"]), "")), impTag("os", os)...)})
 	}
 	return out
 }

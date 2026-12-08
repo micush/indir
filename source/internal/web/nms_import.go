@@ -14,7 +14,7 @@ import (
 	"indir/internal/core"
 )
 
-// POST /api/nms/import adds the devices a server (device.ImportSources: Observium, IP Fabric, ...) knows to the inventory.  Without a
+// POST /api/nms/import adds the devices a server (device.ImportSources: Observium, IP Fabric, ...) knows to the inventory, with no tags.  Without a
 // login each is added paused and with none (device/import.go).  With one, the SNMP devices get it and are polled; the rest stay
 // paused.  gateways puts what is added on those gateways.  only, when given, names the devices to add (what the filter box left).  dry_run only lists.  GUI only: there is no MCP tool.
 
@@ -45,9 +45,13 @@ func applyImport(dc *core.DaemonConfig, in invImport, found []device.Device) ([]
 		if in.Login != "" && d.Platform == invSNMP {
 			d.Credential, d.Disabled = in.Login, false
 		}
+		added = append(added, d) // the preview keeps site= and os= for its filter
+		if !in.DryRun {
+			d.Tags = nil // what is saved has no tags
+			added[len(added)-1] = d
+		}
 		dc.Settings.Devices = append(dc.Settings.Devices, d)
 		invPlace(dc, d.Name, ids)
-		added = append(added, d)
 	}
 	return added, nil
 }

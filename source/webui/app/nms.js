@@ -570,7 +570,7 @@ VIEWS.devices = (() => {
     dev = name; devData = null; shownDev = null; kept.ifSel = null; kept.probeSel = null; kept.portSel = null; draw(); load(); }
   function back() { dev = null; devData = null; shownDev = null; draw(); load(); }
   // Configs hold what the network keeps secret: only a read/write account is offered the tab (the server refuses a read-only one too)
-  const TABS = ["Health", "Interfaces", "Services", "Ports", "Neighbors", "Layer 2", "SLA", "Inventory", "Routing", "Wireless", "Flows", "Logs", "Events", "Alerts"].concat(state.session && state.session.read_only ? [] : ["Configs"]);
+  const TABS = ["Health", "Interfaces", "Services", "Ports", "Neighbors", "Layer 2", "SLA", "Inventory", "Routing", "Wireless", "Flows", "Logs", "Polling", "Events", "Alerts"].concat(state.session && state.session.read_only ? [] : ["Configs"]);
   // The page of a device is refreshed every 30 s.  That must not cost the reader the place: the scroll position, what was typed
   // in a filter box and where the cursor was are taken before the refresh and put back after it.
   function saveView() {
@@ -933,6 +933,31 @@ VIEWS.devices = (() => {
         else if (!(gu && gu.col("uptime").some((v) => v >= 0))) charts.append(card("Uptime", h("div", { class: "empty" }, "Collecting: the chart needs two polls that read the uptime. It is kept from v79 on.")));
         if (!g && !gs && !gu) charts.append(h("div", { class: "empty" }, "Not enough samples in this range yet."));
       } catch (e) { if (fresh()) { fail(charts)(e); clear(memChart); clear(diskChart); } }
+      return;
+    }
+    case "Polling": {
+      const top = h("div", {}), charts = h("div", { class: "hostcharts" });
+      const reads = Object.entries(sn.reads || {}).sort((a, b) => b[1].ms - a[1].ms), errs = sn.errors || {};
+      const took = (ms) => (ms < 1000 ? ms + " ms" : (ms / 1000).toFixed(1) + " s");
+      const why = (k) => errs[k] || (k === "l2" && sn.l2_err) || (k === "routes" && sn.routes_err) || "";
+      const cols = ["Read", "Took", "Last run", "Result"];
+      clear(el).append(top, charts, tableCard("Reads", cols, reads.map(([k, r]) => h("tr", {}, h("td", {}, k), h("td", { class: "num" }, took(r.ms)), h("td", {}, NMS.ago(r.at)), h("td", { class: why(k) ? "trunc bad" : "", title: why(k) }, why(k) || "ok"))),
+        () => [cols, ...reads.map(([k, r]) => [k, r.ms, new Date(r.at * 1000).toISOString(), why(k) || "ok"])], [1]));
+      try {
+        const r = (await api("GET", "/api/nms/series?device=" + encodeURIComponent(dev) + "&kind=poll&range=" + kept.range)).data;
+        if (!fresh()) return;
+        const st = r.stats, of = (n) => (st.polls ? (Math.floor((1000 * n) / st.polls) / 10) + " %" : "–");
+        const stat = (k, v) => h("div", { class: "nmsfact" }, h("span", { class: "muted" }, k), h("span", {}, v));
+        top.append(card("Polls", st.polls ? h("div", { class: "nmsfacts" }, stat("Polls", String(st.polls)), stat("Answered", of(st.polls - st.failed)), stat("Every read ok", of(st.polls - st.failed - st.part)),
+          stat("No answer", String(st.failed)), stat("Started late", String(st.late)), stat("Average time", took(st.avg_ms)), stat("95% within", took(st.p95_ms)), stat("Slowest", took(st.max_ms)))
+          : h("div", { class: "empty" }, "No polls kept in this range yet.")));
+        const g = NMS.grid(r.series, pollS);
+        if (g) {
+          const sec = g.col("seconds"), ans = g.col("answered"), all = g.col("complete");
+          charts.append(QCHARTS.lineChart("Poll time", g.d, [{ label: "Seconds", cls: "t1", values: sec, text: (i) => (sec[i] < 0 ? "–" : NMS.num(sec[i], 2) + " s") }], { unit: " s", floor: 1, axis: (v) => NMS.num(v, 1) + " s" }),
+            QCHARTS.lineChart("Polls answered", g.d, [{ label: "Answered", cls: "t3", values: ans, text: (i) => NMS.pct(ans[i]) }, { label: "Every read ok", cls: "t2", values: all, text: (i) => NMS.pct(all[i]) }], { unit: "%", fixedMax: 100, axis: pctAxis, legend: true, legendBelow: true }));
+        }
+      } catch (e) { if (fresh()) fail(charts)(e); }
       return;
     }
     case "Ports": {
