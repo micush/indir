@@ -1,5 +1,16 @@
 # Changelog
 
+## [v216] - 2026-12-08 — Technitium inventory: Role, Status, IP address
+
+### Changed
+- A Technitium device's Inventory shows Class, Name, Role, Status, IP address and Model. The Description column is split into the middle three; Serial, Hardware, Firmware and Software are gone. A server that is unreachable shows red.
+
+### Verified
+- Unit test of the three fields; the tab rendered in Chrome; gofmt, build, vet, tests (race, CGO off) and five architectures.
+
+### Not verified
+- Not run against a real Technitium cluster. The new columns appear once the inventory is read again (at a restart of indir).
+
 ## [v215] - 2026-12-08 — Every polling node is shown; Latency first on a DNS check
 
 ### Changed

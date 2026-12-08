@@ -41,6 +41,7 @@ type Component struct {
 	PublicIP string `json:"public_ip,omitempty"`
 	MAC      string `json:"mac,omitempty"`
 	Tags     string `json:"tags,omitempty"`
+	Role     string `json:"role,omitempty"` // a server of a cluster (Technitium): Primary, Secondary
 }
 
 // SLAer is a driver that reads the probes the device runs (IP SLA, RPM, DISMAN-PING).

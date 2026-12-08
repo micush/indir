@@ -35,6 +35,9 @@ func TestTechnitiumClusterInventory(t *testing.T) {
 	if cs[0].Name != "ns1.example.com" || cs[0].Descr != "Primary · answered · 192.0.2.1" || cs[0].Software != "15.0" || cs[1].Descr != "Secondary · unreachable · 192.0.2.2" {
 		t.Fatalf("%+v", cs)
 	}
+	if cs[0].Role != "Primary" || cs[0].Status != "answered" || cs[0].IP != "192.0.2.1" || cs[1].Role != "Secondary" || cs[1].Status != "unreachable" || cs[1].IP != "192.0.2.2" {
+		t.Fatalf("%+v", cs)
+	}
 	answer = `{"status":"ok","response":{"clusterInitialized":false,"dnsServerDomain":"lone","version":"15.0"}}`
 	if cs, err = inv.Inventory(context.Background()); err != nil || len(cs) != 1 || cs[0].Name != "lone" || cs[0].Descr != "not in a cluster" {
 		t.Fatalf("%v %+v", err, cs)

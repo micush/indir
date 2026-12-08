@@ -1036,12 +1036,18 @@ VIEWS.devices = (() => {
       const orgCols = ["Site", "Name", "Status", "IP address", "Public IP", "MAC address", "Model", "Serial", "Firmware"].concat(tags ? ["Tags"] : []);
       const live = Object.fromEntries((sn.members || []).map((m) => [m.serial, m.status]));   // read every poll; the rest of the list with the inventory
       const orgRow = (c) => [c.site, c.name, live[c.serial] || c.status, c.ip, c.public_ip, c.mac, c.model, c.serial, c.fw_rev].concat(tags ? [c.tags] : []).map((v) => v || "");
-      clear(el).append(org ? tableCard("Components", orgCols,
+      // a Technitium cluster's servers: what each is, how it answers and where
+      const cluster = devData.platform === "technitium" && inv.some((c) => c.role);
+      const clCols = ["Class", "Name", "Role", "Status", "IP address", "Model"];
+      const clRow = (c) => [c.class, c.name, c.role, c.status, c.ip, c.model].map((v) => v || "");
+      clear(el).append(cluster ? tableCard("Components", clCols,
+        inv.map((c) => h("tr", {}, ...clRow(c).map((v, i) => h("td", { class: i === 3 && v === "unreachable" ? "bad" : i === 4 ? "mono" : "" }, v || "–")))),
+        () => [clCols, ...inv.map(clRow)]) : org ? tableCard("Components", orgCols,
         inv.map((c) => h("tr", {}, ...orgRow(c).map((v, i) => h("td", { class: i === 2 && v === "offline" ? "bad" : i === 2 && v === "alerting" ? "warn" : i >= 3 && i <= 5 || i === 7 ? "mono" : "" }, v || "–")))),
         () => [orgCols, ...inv.map(orgRow)]) : tableCard("Components", ["Class", "Name", "Description", "Model", "Serial", "Hardware", "Firmware", "Software"],
         inv.map((c) => h("tr", {}, h("td", {}, c.class || "–"), h("td", {}, c.name || ""), h("td", { class: "trunc", title: c.descr || "" }, c.descr || ""), h("td", {}, c.model || ""), h("td", { class: "mono" }, c.serial || ""), h("td", {}, c.hw_rev || ""), h("td", {}, c.fw_rev || ""), h("td", {}, c.sw_rev || ""))),
         () => [["Index", "Parent", "Class", "Name", "Description", "Model", "Serial", "Vendor", "Hardware", "Firmware", "Software"], ...inv.map((c) => [c.index, c.parent || "", c.class, c.name, c.descr, c.model, c.serial, c.vendor, c.hw_rev, c.fw_rev, c.sw_rev])]),
-      h("p", { class: "hint" }, inv.length ? "Read with the facts" + (sn.inventory_at ? ", last " + NMS.ago(sn.inventory_at) : "") + ". A serial that changes is an event." : unsupported("inventory") ? "This platform's driver does not list components; the chassis serial is in the facts above." : "Not read yet."));
+      h("p", { class: "hint" }, inv.length ? "Read with the facts" + (sn.inventory_at ? ", last " + NMS.ago(sn.inventory_at) : "") + (cluster ? "." : ". A serial that changes is an event.") : unsupported("inventory") ? "This platform's driver does not list components; the chassis serial is in the facts above." : "Not read yet."));
       return;
     }
     case "Wireless": {

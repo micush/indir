@@ -231,8 +231,8 @@ func (t *technitium) Inventory(ctx context.Context) ([]Component, error) {
 		return nil, fmt.Errorf("the cluster's servers (the user needs Administration: View): %w", err)
 	}
 	m, _ := v.(map[string]any)
-	server := func(index, name, descr, version string) Component {
-		return Component{Index: index, Class: "server", Name: name, Descr: descr, Vendor: "Technitium", Model: "DNS Server", Software: version}
+	server := func(index, name, descr, version, role, state, addr string) Component {
+		return Component{Index: index, Class: "server", Name: name, Descr: descr, Vendor: "Technitium", Model: "DNS Server", Software: version, Role: role, Status: state, IP: addr}
 	}
 	var out []Component
 	for _, n := range rows(m["clusterNodes"]) {
@@ -254,10 +254,10 @@ func (t *technitium) Inventory(ctx context.Context) ([]Component, error) {
 				d = append(d, x)
 			}
 		}
-		out = append(out, server(strconv.Itoa(len(out)+1), str(n["name"]), strings.Join(d, " · "), str(n["version"])))
+		out = append(out, server(strconv.Itoa(len(out)+1), str(n["name"]), strings.Join(d, " · "), str(n["version"]), str(n["type"]), state, addr))
 	}
 	if len(out) == 0 {
-		out = append(out, server("1", str(m["dnsServerDomain"]), "not in a cluster", str(m["version"])))
+		out = append(out, server("1", str(m["dnsServerDomain"]), "not in a cluster", str(m["version"]), "not in a cluster", "", ""))
 	}
 	return out, nil
 }
