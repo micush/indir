@@ -1,5 +1,37 @@
 # Changelog
 
+## [v229] - 2026-12-08 — Palo Alto: the passive unit's BGP and OSPF are not alerted
+
+### Changed
+- A firewall whose HA state is "passive" has its BGP and OSPF sessions shown but not alerted, counted as down or reported
+  as events. Open session alerts on it clear.
+- When it becomes active, the sessions are read at every poll for 3 minutes and then judged as usual.
+- The device page shows the HA state, and a change of it is an event.
+
+### Verified
+- Tests: the HA state read from a PAN-OS answer, and passive, takeover and a session still down afterwards in the poller.
+
+### Not verified
+- Not run against a real firewall pair.
+
+## [v228] - 2026-12-08 — DNS cache for the devices polled
+
+### Added
+- A device given by name is looked up once and the address reused, in place of lookups at every poll. On by default, 60
+  minutes: Configure ▸ Devices ▸ Checks, "Cache device DNS lookups" and "DNS cache time" (1 to 1440 minutes).
+- A device that stops answering is looked up again (at most every 5 minutes). While DNS fails the last address is used for
+  up to a day.
+- The device page shows the IP address polled, and says so when it is an old one because DNS is failing.
+- The network tools are not cached.
+
+### Verified
+- On a real daemon: four polls of an API, an SNMP and a ping device made one lookup per name; switched off, several per
+  poll. Tests for expiry, DNS failure, a name that is gone, and re-lookup.
+
+### Not verified
+- Not run against the user's DNS servers. The SSH platforms' use of the cached address is tested only as far as the
+  options given to ssh.
+
 ## [v227] - 2026-12-08 — Proxmox VE: Inventory lists the nodes, VMs and containers
 
 ### Added

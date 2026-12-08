@@ -196,7 +196,7 @@ func dnsAsk(ctx context.Context, server, name string, qtype uint16) (time.Durati
 	defer cancel()
 	t0 := time.Now()
 	for _, network := range []string{"udp", "tcp"} {
-		conn, err := (&net.Dialer{}).DialContext(ctx, network, server)
+		conn, err := DialName(ctx, &net.Dialer{}, network, server)
 		if err != nil {
 			return 0, 0, nil, err
 		}

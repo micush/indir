@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io/fs"
 	"math"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -174,6 +175,7 @@ func sshExec(ctx context.Context, t linuxTarget, script string, priv bool) (stri
 		args = append(args, "-o", "BatchMode=yes")
 	}
 	remote, in := remoteInvocation(t, script, priv)
+	args = append(args, sshAt(ctx, t.Host, t.Port)...)
 	args = append(args, "-p", strconv.Itoa(t.Port), "-l", t.User, "--", t.Host, remote)
 	cmd := exec.CommandContext(ctx, sshBinary(), args...)
 	cmd.Env = env
@@ -191,6 +193,23 @@ func sshExec(ctx context.Context, t linuxTarget, script string, priv bool) (stri
 		return "", "", errors.New("ssh is not installed on this node: install the OpenSSH client (openssh-client, or openssh-clients on RHEL/Fedora)")
 	}
 	return so, se, err
+}
+
+// sshAt has ssh connect to the cached address of a name, so that it does not look it up itself.  The name stays the one given
+// (an ssh_config entry for it still applies) and the host key is still looked for under it, written as ssh writes it.
+func sshAt(ctx context.Context, host string, port int) []string {
+	if _, err := netip.ParseAddr(host); err == nil || !nameCacheOn() {
+		return nil
+	}
+	ips, err := LookupName(ctx, host)
+	if err != nil {
+		return nil // ssh says what is wrong with the name
+	}
+	alias := strings.ToLower(host)
+	if port != 22 {
+		alias = "[" + alias + "]:" + strconv.Itoa(port)
+	}
+	return []string{"-o", "HostName=" + preferV4(ips).String(), "-o", "HostKeyAlias=" + alias}
 }
 
 // linuxErr turns a failed run into the line that says why.

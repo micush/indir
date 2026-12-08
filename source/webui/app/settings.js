@@ -146,6 +146,8 @@ const DEVCHECK_FIELDS = [
   { shared: true, k: "poll_s", unit: "s", l: "Poll interval", t: "int", min: 30, max: 3600, def: 60, hint: "Unless a device has its own." },
   { shared: true, k: "poll_timeout_s", unit: "s", l: "Poll time limit", t: "int", min: 10, max: 600, hint: "How long one poll may take; empty: automatic." },
   { shared: true, k: "device_neighbors_min", unit: "min", l: "Neighbors check", t: "int", min: 1, max: 1440, def: 5, hint: "Neighbors and routing protocols." },
+  { shared: true, k: "dns_cache", l: "Cache device DNS lookups", t: "bool", def: true },
+  { shared: true, k: "dns_cache_min", unit: "min", l: "DNS cache time", t: "int", min: 1, max: 1440, def: 60, hint: "How long an address is reused." },
   { shared: true, k: "backup_tags", l: "Backup tags", t: "rows", rows: "backuptags", wide: true, hint: "Devices with one are backed up. Empty: backup" },
   { shared: true, k: "nms_keep_days", unit: "days", l: "Keep", t: "int", min: 1, max: 3650, def: 30, hint: "What each node polled." },
   // facts, inventory and the routing table; a device is read again at once when it answers after not answering.  (The
@@ -1477,8 +1479,8 @@ const makeConfigView = (only) => {
     let tabsShow = () => {};
     const tagsTab = tagTable(() => devices.table("devices"), tagCol, () => { tabsShow(0); });
     devices.el.addEventListener("change", tagsTab.refresh);
-    const devcheck = fieldset(DEVCHECK_FIELDS, { nms_copies: set.nms_copies, poll_s: set.poll_s, poll_timeout_s: set.poll_timeout_s, device_neighbors_min: set.device_neighbors_min, nms_keep_days: set.nms_keep_days, backup_tags: set.backup_tags, device_check_s: set.device_check_s, device_facts_min: set.device_facts_min, device_live_check_s: set.device_live_check_s, device_live_facts_min: set.device_live_facts_min });
-    const devcheckShared = () => { const c = devcheck.get(), o = {}; for (const k of ["nms_copies", "poll_s", "poll_timeout_s", "device_neighbors_min", "nms_keep_days", "device_live_check_s", "device_live_facts_min", "device_check_s", "device_facts_min"]) if (c[k] > 0) o[k] = c[k]; if ((c.backup_tags || []).length) o.backup_tags = c.backup_tags; return o; };
+    const devcheck = fieldset(DEVCHECK_FIELDS, { nms_copies: set.nms_copies, poll_s: set.poll_s, dns_cache: set.dns_cache, dns_cache_min: set.dns_cache_min, poll_timeout_s: set.poll_timeout_s, device_neighbors_min: set.device_neighbors_min, nms_keep_days: set.nms_keep_days, backup_tags: set.backup_tags, device_check_s: set.device_check_s, device_facts_min: set.device_facts_min, device_live_check_s: set.device_live_check_s, device_live_facts_min: set.device_live_facts_min });
+    const devcheckShared = () => { const c = devcheck.get(), o = {}; for (const k of ["nms_copies", "poll_s", "dns_cache_min", "poll_timeout_s", "device_neighbors_min", "nms_keep_days", "device_live_check_s", "device_live_facts_min", "device_check_s", "device_facts_min"]) if (c[k] > 0) o[k] = c[k]; if ((c.backup_tags || []).length) o.backup_tags = c.backup_tags; if (c.dns_cache === false) o.dns_cache = false; return o; };
     // the device list of a gateway, from the Gateways column of the devices table (by the gateway's name or number)
     const gwDevices = (orig, devs) => {
       const me = [String(orig.group_id), (orig.name || "").toLowerCase()].filter(Boolean);

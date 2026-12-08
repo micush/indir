@@ -44,7 +44,7 @@ type Health struct {
 // dialFn opens the TCP connection of a reach check (replaceable in tests).
 var dialFn = func(ctx context.Context, addr string) (net.Conn, error) {
 	var d net.Dialer
-	return d.DialContext(ctx, "tcp", addr)
+	return DialName(ctx, &d, "tcp", addr)
 }
 
 // Monitor keeps the health of every device.  Run calls Check on a timer; the GUI and the alerts read Snapshot.

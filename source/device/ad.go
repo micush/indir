@@ -97,7 +97,7 @@ func (a *ad) connect(ctx context.Context) error {
 		}
 	}
 	dl := net.Dialer{Timeout: 10 * time.Second}
-	raw, err := dl.DialContext(ctx, "tcp", net.JoinHostPort(a.d.Address, strconv.Itoa(port)))
+	raw, err := DialName(ctx, &dl, "tcp", net.JoinHostPort(a.d.Address, strconv.Itoa(port)))
 	if err != nil {
 		return err
 	}

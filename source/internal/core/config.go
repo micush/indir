@@ -514,6 +514,9 @@ type Settings struct {
 	// NMSCopies is how many nodes keep what a device answered: 1 (the node that polls it) or 2 (and the next node of its site, so
 	// the history survives the loss of a node).  0 is the default, 2.
 	NMSCopies int `json:"nms_copies,omitempty"`
+	// DNSCache keeps the addresses of the device names polled (nil: on), DNSCacheMin minutes each (1 to 1440; 0 is 60).
+	DNSCache    *bool `json:"dns_cache,omitempty"`
+	DNSCacheMin int   `json:"dns_cache_min,omitempty"`
 	// Devices are the switches, routers and firewalls that are polled, and DeviceCredentials the logins they use (device/).
 	Devices           []device.Device     `json:"devices,omitempty"`
 	DeviceCredentials []device.Credential `json:"device_credentials,omitempty"`
@@ -857,6 +860,9 @@ func (dc *DaemonConfig) Validate() error {
 		}
 		if n := dc.Settings.PollSec; n != 0 && (n < 30 || n > 3600) {
 			return fmt.Errorf("settings.poll_s: 30 to 3600 seconds (empty is 60)")
+		}
+		if n := dc.Settings.DNSCacheMin; n != 0 && (n < 1 || n > 1440) {
+			return fmt.Errorf("settings.dns_cache_min: 1 to 1440 minutes (empty is 60)")
 		}
 		if n := dc.Settings.NMSCopies; n != 0 && (n < 1 || n > 2) {
 			return fmt.Errorf("settings.nms_copies: 1 or 2 (empty is 2)")

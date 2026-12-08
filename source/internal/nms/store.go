@@ -103,6 +103,9 @@ type Snapshot struct {
 	Inventory    []device.Component   `json:"inventory,omitempty"`
 	InventoryAt  int64                `json:"inventory_at,omitempty"`
 	Errors       map[string]string    `json:"errors,omitempty"`
+	TookOver     int64                `json:"took_over,omitempty"`   // when a passive HA unit last became the active one
+	IP           string               `json:"ip,omitempty"`          // the address a device given by name was polled at
+	IPOld        int64                `json:"ip_old,omitempty"`      // while DNS fails: when that address was answered
 	Reads        map[string]ReadStat  `json:"reads,omitempty"`       // what each read took, the last time it ran
 	Unsupported  map[string]bool      `json:"unsupported,omitempty"` // reads the platform has no driver for: not asked again
 }

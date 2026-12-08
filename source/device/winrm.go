@@ -87,7 +87,7 @@ func newWinRM(d Device, c Credential) (Driver, error) {
 	if i := strings.Index(user, `\`); i > 0 {
 		domain, user = user[:i], user[i+1:]
 	}
-	tr := &http.Transport{TLSClientConfig: tc, Proxy: nil, MaxConnsPerHost: 1, MaxIdleConnsPerHost: 1, IdleConnTimeout: 30 * time.Second, TLSHandshakeTimeout: 10 * time.Second}
+	tr := &http.Transport{TLSClientConfig: tc, Proxy: nil, DialContext: dialCached, MaxConnsPerHost: 1, MaxIdleConnsPerHost: 1, IdleConnTimeout: 30 * time.Second, TLSHandshakeTimeout: 10 * time.Second}
 	rc := &winrmClient{d: d, url: scheme + "://" + hostPort(Device{Address: d.Address, Port: port}, port) + "/wsman", user: user, domain: domain, pass: c.Password, basic: basic, now: time.Now,
 		hc: &http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	if strings.Contains(c.Username, "@") { // user@domain: the whole is the user name, no domain

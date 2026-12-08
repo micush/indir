@@ -671,7 +671,7 @@ func (s *Service) AlertStates() []AlertState {
 		if sn.Status == "bad" {
 			continue // what it said last time is not news
 		}
-		if sn.Peers != nil {
+		if sn.Peers != nil && !sn.peersQuiet() {
 			for _, p := range sn.Peers.Peers {
 				if p.AdminDown {
 					continue

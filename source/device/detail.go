@@ -360,6 +360,7 @@ type Resources struct {
 	Storage []Storage `json:"storage,omitempty"`
 	Sensors []Sensor  `json:"sensors,omitempty"`
 	Details Routing   `json:"details"`
+	HA      string    `json:"ha,omitempty"` // this unit's high-availability state ("active", "passive"); empty: not in a pair
 }
 
 // VLAN is one VLAN of a switch, or one VLAN interface of a firewall.  Ports are the interfaces in it (a firewall: the

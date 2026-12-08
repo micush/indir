@@ -41,7 +41,7 @@ func newAPIClient(d Device, defPort int) (*apiClient, error) {
 		tc.RootCAs = pool
 	}
 	jar, _ := cookiejar.New(nil)
-	tr := &http.Transport{TLSClientConfig: tc, Proxy: nil, MaxIdleConnsPerHost: 2, IdleConnTimeout: 30 * time.Second,
+	tr := &http.Transport{TLSClientConfig: tc, Proxy: nil, DialContext: dialCached, MaxIdleConnsPerHost: 2, IdleConnTimeout: 30 * time.Second,
 		TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 60 * time.Second}
 	return &apiClient{
 		base: "https://" + hostPort(d, defPort),

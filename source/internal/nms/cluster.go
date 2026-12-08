@@ -84,7 +84,7 @@ func light(sn *Snapshot) *Snapshot {
 			switch {
 			case p.Up:
 				cp.PeersUp++
-			case !p.AdminDown:
+			case !p.AdminDown && !sn.peersQuiet():
 				cp.PeersDown++
 			}
 		}

@@ -3,7 +3,6 @@ package nms
 import (
 	"context"
 	"fmt"
-	"net"
 	"net/netip"
 	"regexp"
 	"sort"
@@ -115,12 +114,10 @@ func (s *Service) deviceIdentity(ctx context.Context, name string) (addrs []neti
 		add(a)
 	} else if host != "" {
 		rctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-		ips, _ := net.DefaultResolver.LookupHost(rctx, host)
+		ips, _ := device.LookupName(rctx, host)
 		cancel()
-		for _, ip := range ips {
-			if a, err := netip.ParseAddr(ip); err == nil {
-				add(a)
-			}
+		for _, a := range ips {
+			add(a)
 		}
 		names = append(names, strings.ToLower(host))
 	}

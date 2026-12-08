@@ -214,6 +214,8 @@ func (s *Service) settings() (pollEvery, slowEvery time.Duration, keep int) {
 	if dc == nil {
 		return
 	}
+	on := dc.Settings.DNSCache == nil || *dc.Settings.DNSCache
+	device.SetNameCache(on, time.Duration(dc.Settings.DNSCacheMin)*time.Minute)
 	if n := dc.Settings.PollSec; n > 0 {
 		pollEvery = time.Duration(n) * time.Second
 	}
@@ -428,6 +430,7 @@ func (s *Service) pollOne(ctx context.Context, d device.Device, c device.Credent
 		return
 	}
 	nu.DurationMS = time.Since(t0).Milliseconds()
+	nu.IP, nu.IPOld = device.NameState(d.Address)
 	nu.LateS = 0
 	if !dueAt.IsZero() && now.Sub(dueAt) >= lateAfter {
 		nu.LateS = int64(now.Sub(dueAt) / time.Second) // the poll waited for a free slot: the node has more to poll than it keeps up with
@@ -458,6 +461,9 @@ func (s *Service) pollOne(ctx context.Context, d device.Device, c device.Credent
 		} else {
 			nu.Detail += "; " + down
 		}
+	}
+	if nu.Status == "bad" {
+		device.RecheckName(d.Address) // it may have moved
 	}
 	smp := SampleOf(nu)
 	if nu.Status == "bad" { // what a device that does not answer "read" is not kept, only that the poll failed
@@ -573,7 +579,7 @@ func tryPort(ctx context.Context, addr string, pc device.PortCheck) device.PortR
 	cctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
 	t0 := time.Now()
-	conn, err := (&net.Dialer{}).DialContext(cctx, "tcp", net.JoinHostPort(addr, strconv.Itoa(pc.Port)))
+	conn, err := device.DialName(cctx, &net.Dialer{}, "tcp", net.JoinHostPort(addr, strconv.Itoa(pc.Port)))
 	if err != nil {
 		r.State = "timeout"
 		if strings.Contains(err.Error(), "refused") {
@@ -699,6 +705,7 @@ func (s *Service) read(ctx context.Context, d device.Device, c device.Credential
 	if ctx.Err() != nil {
 		return
 	}
+	wasStandby := nu.standby()
 	if r, ok := drv.(device.Resourcer); ok && !nu.Unsupported["resources"] {
 		asked++
 		start("resources")
@@ -711,6 +718,12 @@ func (s *Service) read(ctx context.Context, d device.Device, c device.Credential
 		} else {
 			nu.Resources, nu.ResAt = &res, now
 		}
+	}
+	if wasStandby && !nu.standby() {
+		nu.TookOver = nu.At
+	}
+	if !nu.standby() && nu.peersQuiet() {
+		med = true // just taken over: the sessions are read again now, not in five minutes
 	}
 	if p, ok := drv.(device.SLAer); ok && !nu.Unsupported["sla"] {
 		asked++

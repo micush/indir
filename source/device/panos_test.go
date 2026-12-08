@@ -152,7 +152,7 @@ tmpfs           2.0G     0  2.0G   0% /dev/shm
 		"<show><system><environmentals><thermal></thermal></environmentals></system></show>": ok(`<Slot1><entry><slot>1</slot><description>Temperature @ U6</description><alarm>False</alarm><DegreesC>31.0</DegreesC></entry></Slot1>`),
 		"<show><system><environmentals><fans></fans></environmentals></system></show>":       ok(`<Slot1><entry><slot>1</slot><description>Fan #1 RPM</description><alarm>False</alarm><RPMs>5000</RPMs></entry></Slot1>`),
 		"<show><system><environmentals><power></power></environmentals></system></show>":     ok(`<Slot1><entry><description>PS #1 Voltage</description><alarm>True</alarm><Volts>11.9</Volts></entry></Slot1>`),
-		"<show><high-availability><state></state></high-availability></show>":                ok(`<enabled>no</enabled>`),
+		"<show><high-availability><state></state></high-availability></show>":                ok(`<enabled>yes</enabled><group><mode>Active-Passive</mode><local-info><state>passive</state></local-info><peer-info><state>active</state></peer-info></group>`),
 		"config:/config": `<response status="success" code="19"><result total-count="1" count="1"><config version="10.2.0" urldb="paloaltonetworks"><devices><entry name="localhost.localdomain"/></devices></config></result></response>`,
 	}
 }
@@ -316,6 +316,9 @@ func TestPANOSDetail(t *testing.T) {
 	if len(r.Sensors) != 3 || r.Sensors[0].Kind != "temperature" || *r.Sensors[0].Reading != 31 || r.Sensors[0].State != "ok" ||
 		r.Sensors[1].Kind != "fan" || *r.Sensors[1].Reading != 5000 || r.Sensors[2].Kind != "psu" || r.Sensors[2].State != "alarm" || *r.Sensors[2].Reading != 11.9 {
 		t.Errorf("sensors: %+v", r.Sensors)
+	}
+	if r.HA != "passive" {
+		t.Errorf("HA state %q", r.HA)
 	}
 	if r.Details.Protocols["ha_state"] == nil || r.Details.Unavailable["dataplane_cpu_minute"] == "" {
 		t.Errorf("details: %+v", r.Details)

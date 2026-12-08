@@ -1007,6 +1007,7 @@ func (p *panos) Resources(ctx context.Context) (Resources, error) {
 	if err != nil {
 		return out, err
 	}
+	out.HA = panHA(d.Protocols["ha_state"])
 	if t, ok := d.Protocols["system_resources"].(string); ok {
 		out.CPU, out.Memory = panTop(t)
 	}
@@ -1017,6 +1018,18 @@ func (p *panos) Resources(ctx context.Context) (Resources, error) {
 	out.Sensors = append(out.Sensors, panSensors("fan", "rpm", "rpms", d.Protocols["fans"])...)
 	out.Sensors = append(out.Sensors, panSensors("psu", "V", "volts", d.Protocols["power"])...)
 	return out, nil
+}
+
+// panHA is this unit's state in "show high-availability state": active, passive, active-primary, suspended ...
+func panHA(v any) string {
+	m, _ := v.(map[string]any)
+	if s, _ := m["enabled"].(string); s != "yes" {
+		return ""
+	}
+	g, _ := m["group"].(map[string]any)
+	l, _ := g["local-info"].(map[string]any)
+	s, _ := l["state"].(string)
+	return strings.ToLower(strings.TrimSpace(s))
 }
 
 // ActiveAlerts are the managed firewalls a Panorama says are not connected to it (show devices all: connected no).  A firewall

@@ -524,7 +524,7 @@ func (s *snmpConn) close() {
 func (s *snmpConn) exchange(ctx context.Context, msg []byte) ([]byte, error) {
 	if s.conn == nil {
 		var d net.Dialer
-		c, err := d.DialContext(ctx, "udp", s.addr)
+		c, err := DialName(ctx, &d, "udp", s.addr)
 		if err != nil {
 			return nil, err
 		}

@@ -44,11 +44,15 @@ func Changes(old, nu *Snapshot) []Event {
 	if old.NeighAt > 0 && nu.NeighAt > old.NeighAt {
 		out = append(out, neighborChanges(old, nu)...)
 	}
-	if old.PeersAt > 0 && nu.PeersAt > old.PeersAt && old.Peers != nil && nu.Peers != nil {
+	if old.PeersAt > 0 && nu.PeersAt > old.PeersAt && old.Peers != nil && nu.Peers != nil && !old.peersQuiet() && !nu.peersQuiet() {
 		out = append(out, peerChanges(old, nu)...)
 	}
 	if old.ResAt > 0 && nu.ResAt > old.ResAt && old.Resources != nil && nu.Resources != nil {
 		out = append(out, sensorChanges(old, nu)...)
+	}
+	if old.Resources != nil && nu.Resources != nil && old.Resources.HA != "" && nu.Resources.HA != "" && old.Resources.HA != nu.Resources.HA {
+		out = append(out, Event{T: nu.At, Device: nu.Device, Node: nu.Node, Kind: "ha", Subject: nu.Device, From: old.Resources.HA, To: nu.Resources.HA,
+			Severity: "warn", Text: "HA state: " + old.Resources.HA + " → " + nu.Resources.HA})
 	}
 	if old.ProbesAt > 0 && nu.ProbesAt > old.ProbesAt {
 		out = append(out, probeChanges(old, nu)...)

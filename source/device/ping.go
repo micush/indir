@@ -79,7 +79,7 @@ func pingResolve(ctx context.Context, host string) (netip.Addr, error) {
 	if a, err := netip.ParseAddr(host); err == nil {
 		return a.Unmap(), nil
 	}
-	as, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	as, err := LookupName(ctx, host)
 	if err != nil || len(as) == 0 {
 		return netip.Addr{}, fmt.Errorf("%s does not resolve: %v", host, err)
 	}
