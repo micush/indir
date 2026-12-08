@@ -90,7 +90,8 @@ func (m *meraki) Inventory(ctx context.Context) ([]Component, error) {
 				d = append(d, p)
 			}
 		}
-		out = append(out, Component{Index: strconv.Itoa(i + 1), Class: "module", Name: x.Name, Descr: strings.Join(d, " · "), Model: x.Model, Serial: x.Serial, Vendor: "Cisco Meraki", Firmware: x.Firmware})
+		out = append(out, Component{Index: strconv.Itoa(i + 1), Class: "module", Name: x.Name, Descr: strings.Join(d, " · "), Model: x.Model, Serial: x.Serial, Vendor: "Cisco Meraki", Firmware: x.Firmware,
+			Site: x.Network, Status: x.Status, IP: x.LanIP, PublicIP: x.PublicIP, MAC: x.MAC, Tags: x.Tags})
 	}
 	return out, nil
 }

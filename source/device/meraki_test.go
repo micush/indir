@@ -371,6 +371,9 @@ func TestMerakiInventory(t *testing.T) {
 	if got[1].Name != "mx1" || got[1].Model != "MX68" || got[1].Serial != "Q2MX-1111-2222" || !strings.Contains(got[1].Descr, "edge hq") || got[1].Firmware != "wired-18" {
 		t.Errorf("%+v", got[1])
 	}
+	if got[0].Site != "HQ" || got[0].Status != "online" || got[0].MAC != "aa:bb:cc:00:00:01" || got[1].Tags != "edge hq" {
+		t.Errorf("columns: %+v", got)
+	}
 	one := d
 	one.Options = map[string]string{"serial": "Q2AA-BBBB-CCCC"}
 	c, err := openMeraki(t, one, "KEY").(Inventorier).Inventory(ctx)

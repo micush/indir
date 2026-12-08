@@ -34,6 +34,13 @@ type Component struct {
 	Hardware string `json:"hw_rev,omitempty"`
 	Firmware string `json:"fw_rev,omitempty"`
 	Software string `json:"sw_rev,omitempty"`
+	// where a listed member of an organization (Meraki) is, and what it is reached by; Descr holds the same in one line
+	Site     string `json:"site,omitempty"`
+	Status   string `json:"status,omitempty"`
+	IP       string `json:"ip,omitempty"`
+	PublicIP string `json:"public_ip,omitempty"`
+	MAC      string `json:"mac,omitempty"`
+	Tags     string `json:"tags,omitempty"`
 }
 
 // SLAer is a driver that reads the probes the device runs (IP SLA, RPM, DISMAN-PING).

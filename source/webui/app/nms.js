@@ -1006,7 +1006,13 @@ VIEWS.devices = (() => {
     }
     case "Inventory": {
       const inv = sn.inventory || [];
-      clear(el).append(tableCard("Components", ["Class", "Name", "Description", "Model", "Serial", "Hardware", "Firmware", "Software"],
+      // an organization's list (Meraki) has its own columns: the site and the addresses of each member
+      const org = devData.platform === "meraki" && inv.some((c) => c.site || c.mac), tags = org && inv.some((c) => c.tags);
+      const orgCols = ["Site", "Name", "Status", "IP address", "Public IP", "MAC address", "Model", "Serial", "Firmware"].concat(tags ? ["Tags"] : []);
+      const orgRow = (c) => [c.site, c.name, c.status, c.ip, c.public_ip, c.mac, c.model, c.serial, c.fw_rev].concat(tags ? [c.tags] : []).map((v) => v || "");
+      clear(el).append(org ? tableCard("Components", orgCols,
+        inv.map((c) => h("tr", {}, ...orgRow(c).map((v, i) => h("td", { class: i >= 3 && i <= 5 || i === 7 ? "mono" : "" }, v || "–")))),
+        () => [orgCols, ...inv.map(orgRow)]) : tableCard("Components", ["Class", "Name", "Description", "Model", "Serial", "Hardware", "Firmware", "Software"],
         inv.map((c) => h("tr", {}, h("td", {}, c.class || "–"), h("td", {}, c.name || ""), h("td", { class: "trunc", title: c.descr || "" }, c.descr || ""), h("td", {}, c.model || ""), h("td", { class: "mono" }, c.serial || ""), h("td", {}, c.hw_rev || ""), h("td", {}, c.fw_rev || ""), h("td", {}, c.sw_rev || ""))),
         () => [["Index", "Parent", "Class", "Name", "Description", "Model", "Serial", "Vendor", "Hardware", "Firmware", "Software"], ...inv.map((c) => [c.index, c.parent || "", c.class, c.name, c.descr, c.model, c.serial, c.vendor, c.hw_rev, c.fw_rev, c.sw_rev])]),
       h("p", { class: "hint" }, inv.length ? "Read with the facts" + (sn.inventory_at ? ", last " + NMS.ago(sn.inventory_at) : "") + ". A serial that changes is an event." : unsupported("inventory") ? "This platform's driver does not list components; the chassis serial is in the facts above." : "Not read yet."));

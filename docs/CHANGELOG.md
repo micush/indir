@@ -1,5 +1,16 @@
 # Changelog
 
+## [v212] - 2026-12-08 — Meraki inventory: site and address columns
+
+### Changed
+- Meraki organization, Inventory tab: columns are now Site, Name, Status, IP address, Public IP, MAC address, Model, Serial, Firmware (and Tags when any device has them). Class, Description and the empty Hardware and Software columns are gone there. The download has the same columns.
+
+### Verified
+- Chrome with a mock API. gofmt, vet, tests with the race detector and with cgo off, builds for amd64, arm64, arm, 386 and riscv64. TestSessionHoldsOnEveryNode failed once with cgo off (a timing race in sign-in sharing, not touched here) and passed on the reruns.
+
+### Not verified
+- Against a real Meraki organization.
+
 ## [v211] - 2026-12-08 — Pages no longer stay blank when replies are slow
 
 ### Fixed
