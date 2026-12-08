@@ -210,15 +210,30 @@ function tagPicker(list, onChange, tagsNow, label) {
   return el;
 }
 // The device platforms an NMS polls (device/): what the list says, by the stored name; a new device starts with the first.
-const PORT_DEF = { ios: "161", junos: "3443", technitium: "53443", linux: "22", windows: "22", winrm: "5986", ping: "" };   // the API port of a platform that is not 443 (ping has none)
+const PORT_DEF = { ios: "161", junos: "3443", technitium: "53443", linux: "22", windows: "22", winrm: "5986", ping: "", dns: "53" };   // the API port of a platform that is not 443 (ping has none)
 const portDef = (platform) => (platform in PORT_DEF ? PORT_DEF[platform] : "443");
-const NO_LOGIN = new Set(["tools", "ping"]);   // platforms that work without a login (device.NoLogin)
+const NO_LOGIN = new Set(["tools", "ping", "dns"]);   // platforms that work without a login (device.NoLogin)
 const SERVICE_ADDR = { meraki: "api.meraki.com" };   // the API address of a platform that is a cloud service
 const PLATFORM_LABEL = {
   aci: "Cisco ACI", aoscx: "ArubaOS-CX", bigip: "F5 BigIP", eos: "Arista EOS", fortios: "Fortinet FortiOS", ios: "SNMP (any vendor)", iosxe: "Cisco IOS-XE",
-  junos: "Juniper Junos", linux: "Linux (SSH)", meraki: "Cisco Meraki", nios: "Infoblox NIOS", nxos: "Cisco NX-OS", panos: "Palo Alto PanOS", ping: "Ping (up or down)", technitium: "Technitium DNS", windows: "Windows (SSH)", winrm: "Windows (WinRM)",
+  junos: "Juniper Junos", linux: "Linux (SSH)", meraki: "Cisco Meraki", nios: "Infoblox NIOS", nxos: "Cisco NX-OS", panos: "Palo Alto PanOS", dns: "DNS check", ping: "Ping (up or down)", technitium: "Technitium DNS", windows: "Windows (SSH)", winrm: "Windows (WinRM)",
   flowdir: "FlowDirector (flows)", logdir: "LogDirector (logs)", cfgdir: "ConfigDirector (configs)",   // the collectors a device's Flows and Logs tabs read (nms/collect.go)
 };
+// A DNS check's own fields, kept as options of the device (device/dnscheck.go).
+const DNS_TYPES = ["A", "AAAA", "CNAME", "MX", "NS", "PTR", "SOA", "SRV", "TXT"];
+const DNS_KEYS = ["question", "type", "expect"];
+// A device's options as one line, key=value separated by spaces; a value with spaces is written in quotes.
+const fmtOpts = (o) => Object.entries(o || {}).map(([a, b]) => a + "=" + (/\s/.test(b) ? '"' + b + '"' : b)).join(" ");
+// parseOpts reads that line: the options, and whether something in it was not a key=value pair.
+function parseOpts(line) {
+  const opts = {};
+  let bad = false;
+  for (const p of String(line || "").match(/[^\s="]+="[^"]*"(?=\s|$)|\S+/g) || []) {
+    const m = /^([a-z_]{1,32})=(?:"([^"]{1,500})"|(\S{1,500}))$/.exec(p);
+    if (m) opts[m[1]] = m[2] !== undefined ? m[2] : m[3]; else bad = true;
+  }
+  return { opts, bad };
+}
 const platformName = (p) => PLATFORM_LABEL[p] || p;
 const PLATFORMS = Object.keys(PLATFORM_LABEL).sort((a, b) => PLATFORM_LABEL[a].localeCompare(PLATFORM_LABEL[b]));   // as the person reads them
 

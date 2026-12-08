@@ -433,8 +433,11 @@ func (s *Service) pollOne(ctx context.Context, d device.Device, c device.Credent
 	_, portsBad := nu.Errors["ports"]
 	_, factsBad := nu.Errors["facts"]
 	_, pingBad := nu.Errors["ping"]
+	if _, ok := nu.Errors["dns"]; ok {
+		pingBad = true
+	}
 	switch {
-	case pingBad: // a ping device that does not answer is down
+	case pingBad: // a ping device that does not answer, or a DNS check that fails, is down
 		nu.Status = "bad"
 		nu.Detail = firstError(nu.Errors)
 	case asked > 0 && failed == asked, portsBad && (factsBad || !slow): // nothing answered, or the interfaces (and on a slow poll the facts) did not: a driver may answer its other reads from nothing
@@ -533,7 +536,7 @@ func pollLimit(every time.Duration, slow bool, lastMS int64, explicit time.Durat
 }
 
 func firstError(m map[string]string) string {
-	for _, k := range []string{"login", "ping", "ports", "interfaces", "resources", "sla", "neighbors", "peers", "routing", "wireless", "services", "facts", "inventory", "routes"} {
+	for _, k := range []string{"login", "ping", "dns", "ports", "interfaces", "resources", "sla", "members", "neighbors", "peers", "routing", "wireless", "services", "facts", "inventory", "routes"} {
 		if e, ok := m[k]; ok {
 			return k + ": " + strings.TrimPrefix(e, k+": ") // a driver that names the read itself is not named twice ("resources: resources: …")
 		}
@@ -636,14 +639,24 @@ func (s *Service) read(ctx context.Context, d device.Device, c device.Credential
 	if r, ok := drv.(device.Reacher); ok { // ping: whether it answers is all there is
 		asked++
 		rtt, err := r.Reach(ctx)
-		if err != nil {
-			fail("ping", err)
-			return
+		what, kind, target := "ping", "icmp echo", d.Address
+		if p, ok := drv.(interface{ ProbeAs() (string, string) }); ok { // a DNS check
+			kind, target = p.ProbeAs()
+			what = "dns"
 		}
-		// the round trip is kept as a probe named ping, so the device page has a latency graph (SLA tab)
+		if err != nil {
+			fail(what, err)
+			if rtt <= 0 {
+				return
+			}
+		}
+		// the round trip is kept as a probe with the ID ping, so the device page has a latency graph (Latency tab)
 		ms := float64(rtt.Microseconds()) / 1000
-		loss := 0.0
-		nu.Probes, nu.ProbesAt = []device.Probe{{ID: "ping", Source: "ping", Tag: "ping", Type: "icmp echo", Target: d.Address, State: "ok", RTTms: &ms, LossPct: &loss}}, now
+		loss, state := 0.0, "ok"
+		if err != nil {
+			state = "wrong answer"
+		}
+		nu.Probes, nu.ProbesAt = []device.Probe{{ID: "ping", Source: what, Tag: what, Type: kind, Target: target, State: state, RTTms: &ms, LossPct: &loss}}, now
 		return
 	}
 	if p, ok := drv.(device.Porter); ok && !nu.Unsupported["ports"] {
@@ -698,6 +711,18 @@ func (s *Service) read(ctx context.Context, d device.Device, c device.Credential
 			}
 		} else {
 			nu.Probes, nu.ProbesAt = ps, now
+		}
+	}
+	if ms, ok := drv.(device.MemberStater); ok && !nu.Unsupported["members"] {
+		asked++
+		if l, err := ms.MemberStates(ctx); err != nil {
+			if unsupported("members", err) {
+				asked--
+			} else {
+				fail("members", err)
+			}
+		} else {
+			nu.Members, nu.MembersAt = l, now
 		}
 	}
 	if sv, ok := drv.(device.Servicer); ok { // the services the device's option "services" names (Linux, Windows)

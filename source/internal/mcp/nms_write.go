@@ -17,10 +17,10 @@ import (
 const mcpInventoryPath = "/api/nms/inventory"
 
 var invDeviceProps = []core.McpProp{
-	{Name: "platform", Typ: "string", Desc: "The driver: ios is SNMP for any vendor (v2c, or v3 with the options snmp_version, auth, priv); eos, nxos, iosxe, junos, aoscx, fortios, panos ... use the device's API; ping only says whether it answers (no login, no port). nms_inventory lists them."},
+	{Name: "platform", Typ: "string", Desc: "The driver: ios is SNMP for any vendor (v2c, or v3 with the options snmp_version, auth, priv); eos, nxos, iosxe, junos, aoscx, fortios, panos ... use the device's API; ping only says whether it answers (no login, no port); dns asks the server at the address a question (options question, type, expect; no login). nms_inventory lists them."},
 	{Name: "address", Typ: "string", Desc: "Management address or host name."},
 	{Name: "port", Typ: "integer", Desc: "Port; 0 is the platform's default (SNMP 161, APIs 443)."},
-	{Name: "credential", Typ: "string", Desc: "The login, by name (nms_inventory lists the logins; they are made in the GUI). For SNMP v2c its token is the community. Needed by every platform but ping."},
+	{Name: "credential", Typ: "string", Desc: "The login, by name (nms_inventory lists the logins; they are made in the GUI). For SNMP v2c its token is the community. Needed by every platform but ping and dns."},
 	{Name: "tags", Typ: "array", Desc: "Tags such as site=dc1, role=core."},
 	{Name: "options", Typ: "object", Desc: "Platform options, e.g. {\"snmp_version\":\"3\",\"auth\":\"sha256\",\"priv\":\"aes\"}; null removes one (change)."},
 	{Name: "insecure", Typ: "boolean", Desc: "Skip checking the API's certificate."},

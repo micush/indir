@@ -291,7 +291,8 @@ VIEWS.devices = (() => {
     const gws = inv.gateways || [];
     const f = {
       name: inp(d.name, "core-sw1"), platform: sel(PLATFORMS, d.platform, PLATFORM_LABEL), address: inp(d.address, "10.0.0.2"), port: inp(d.port ? String(d.port) : portDef(d.platform)),
-      opts: inp(Object.entries(d.options || {}).filter(([a]) => !a.startsWith("backup_")).map(([a, b]) => a + "=" + b).join(" "), "key=value, if the platform needs one"), tags: tagPicker(d.tags || [], () => {}, () => [...new Set(["backup", ...(inv.devices || []).flatMap((x) => x.tags || [])])], "Tags"),
+      opts: inp(fmtOpts(Object.fromEntries(Object.entries(d.options || {}).filter(([a]) => !a.startsWith("backup_") && !(d.platform === "dns" && DNS_KEYS.includes(a))))), "key=value, if the platform needs one"),
+      dq: inp(d.platform === "dns" ? (d.options || {}).question : "", "www.example.com"), dt: sel(DNS_TYPES, ((d.platform === "dns" && (d.options || {}).type) || "A").toUpperCase()), de: inp(d.platform === "dns" ? (d.options || {}).expect : "", "10.0.0.5"), tags: tagPicker(d.tags || [], () => {}, () => [...new Set(["backup", ...(inv.devices || []).flatMap((x) => x.tags || [])])], "Tags"),
       cert: sel(["skip check", "check"], d.insecure ? "skip check" : "check"), every: inp(d.poll_s ? String(d.poll_s) : ""),
       pin: sel([ANY, ...nodeNames], d.poll_node || ANY), login: sel(["", ...(inv.logins || []), NEWLOGIN], d.credential || (adding && ((inv.logins || [])[0] || NEWLOGIN)) || "", { "": "(none)" }),
       lname: inp("", "defaults to the device's name"), luser: inp("", "user name"), lpass: h("input", { type: "password", autocomplete: "new-password", value: "" }), ltoken: h("input", { type: "password", autocomplete: "new-password", value: "" }),
@@ -305,6 +306,16 @@ VIEWS.devices = (() => {
     // an SNMP device (platform ios) cannot be backed up over SNMP: it may say how else (another platform and login for the same address)
     const bkRows = [];
     const showBk = () => { for (const r of bkRows) r.hidden = f.platform.value !== "ios"; };
+    // a DNS check: the server, the question, the type and the answer expected, and no options or certificate
+    const dnsRows = [], plain = [];
+    let addrLabel = null;
+    const showDns = () => {
+      const on = f.platform.value === "dns";
+      for (const r of dnsRows) r.hidden = !on;
+      for (const r of plain) r.hidden = on;
+      addrLabel.firstChild.textContent = on ? "Server" : "Address";
+    };
+    f.platform.addEventListener("change", showDns);
     f.login.addEventListener("change", showLogin);
     f.platform.addEventListener("change", showLogin);
     f.platform.addEventListener("change", showBk);
@@ -326,11 +337,15 @@ VIEWS.devices = (() => {
       if (!v("address")) { errorBox(err, "Give the address or host name."); return; }
       if (v("port") && !(Number(v("port")) >= 1 && Number(v("port")) <= 65535)) { errorBox(err, "The port is 1 to 65535."); return; }
       const port = v("port") && v("port") !== portDef(v("platform")) ? Number(v("port")) : 0;
-      const opts = {};
-      for (const p of v("opts").split(/\s+/).filter(Boolean)) {
-        const m = /^([a-z_]{1,32})=(\S{1,500})$/.exec(p);
-        if (!m) { errorBox(err, "Options are key=value pairs, separated by spaces, e.g. snmp_version=3 or services=sshd,nginx."); return; }
-        opts[m[1]] = m[2];
+      let opts = {};
+      if (v("platform") === "dns") {
+        if (!v("dq")) { errorBox(err, "Give the question: the name to ask the server for."); return; }
+        if (v("de").includes('"')) { errorBox(err, "The expected answer is written without quotes."); return; }
+        opts = { question: v("dq"), ...(v("dt") !== "A" ? { type: v("dt") } : {}), ...(v("de") ? { expect: v("de") } : {}) };
+      } else {
+        const p = parseOpts(v("opts"));
+        if (p.bad) { errorBox(err, "Options are key=value pairs, separated by spaces, e.g. snmp_version=3 or services=sshd,nginx."); return; }
+        opts = p.opts;
       }
       if (v("platform") === "ios" && v("bkp")) { opts.backup_platform = v("bkp"); if (v("bkl")) opts.backup_login = v("bkl"); }
       const tags = v("tags").split(/[\s,]+/).filter(Boolean);
@@ -372,14 +387,15 @@ VIEWS.devices = (() => {
         close(); if (set.new_name && dev === name) dev = set.new_name; load();
       } catch (ex) { errorBox(err, ex.message); }
     } },
-    h("div", { class: "grid" }, row("Name", f.name, adding ? (copyOf ? "A new name; everything else is copied from " + copyOf + "." : "") : "Renaming keeps the history under the old name."), row("Platform", f.platform), row("Address", f.address), row("Port (optional)", f.port),
+    h("div", { class: "grid" }, row("Name", f.name, adding ? (copyOf ? "A new name; everything else is copied from " + copyOf + "." : "") : "Renaming keeps the history under the old name."), row("Platform", f.platform), (addrLabel = row("Address", f.address)), row("Port (optional)", f.port),
+      ...[["Question", f.dq, "The name to ask for."], ["Record type", f.dt], ["Expected answer", f.de, "Commas between several. Empty: any."]].map(([l, el, hint]) => { const r = row(l, el, hint); dnsRows.push(r); return r; }),
       ...(adding ? [h("label", { class: "f wide" }, "Gateways", f.gw, h("span", { class: "hint" }, "The nodes of these gateways poll it (Ctrl-click for more than one)."))] : []),
-      row("Options (optional)", f.opts, "key=value, spaces between; services=a,b"), h("div", { class: "f" }, h("span", {}, "Tags (optional)"), f.tags, h("span", { class: "hint" }, "Space or Enter adds a tag.")), row("Certificate", f.cert), row("Poll every", f.every, "Seconds. Empty: the cluster's interval."),
+      (plain[0] = row("Options (optional)", f.opts, "key=value, spaces between; services=a,b")), h("div", { class: "f" }, h("span", {}, "Tags (optional)"), f.tags, h("span", { class: "hint" }, "Space or Enter adds a tag.")), (plain[1] = row("Certificate", f.cert)), row("Poll every", f.every, "Seconds. Empty: the cluster's interval."),
       row("Poll from", f.pin), row("Login", f.login, "Pick ＋ new login to make one here (or Configure ▸ Devices)."),
       ...[["Back up over", f.bkp, "SNMP cannot read a configuration. With the tag backup, ConfigDirector logs in with this platform instead."], ["Backup login", f.bkl, "A login made in Configure ▸ Devices: user name and password for SSH or the API."]].map(([l, el, hint]) => { const r = row(l, el, hint); bkRows.push(r); return r; }),
       ...[["Login name", f.lname, "Empty: the device's name."], ["User name", f.luser], ["Password", f.lpass], ["Token", f.ltoken, "Or a token instead; for SNMP v2c, the community."]].map(([l, el, hint]) => { const r = row(l, el, hint); lrows.push(r); return r; }), h("label", { class: "f check wide" }, f.off, "Off (not polled)")),
     err, h("div", { class: "toolbar" }, h("button", { class: "btn primary", type: "submit" }, adding ? "Add device" : "Save"), h("button", { class: "btn", type: "button", onclick: close }, "Cancel")))]);
-    showLogin(); showBk();
+    showLogin(); showBk(); showDns();
     f.name.focus();
   }
   const editDevice = (name) => deviceDialog(name);
@@ -521,9 +537,9 @@ VIEWS.devices = (() => {
         fact("Polled every", d.poll_s ? d.poll_s + " s" + (d.cluster_poll_s && d.poll_s !== d.cluster_poll_s ? " (its own; the cluster's is " + d.cluster_poll_s + " s)" : " (the cluster's interval)") : "–"),
         ...(sn.detail ? [h("div", { class: "nmsfact wide" }, h("span", { class: "muted" }, "Detail"), h("span", { class: sn.status === "bad" ? "bad" : "warn" }, sn.detail))] : [])));
     // Wireless is for a controller; Flows, Logs and Configs are there only when the inventory has a FlowDirector, LogDirector or ConfigDirector
-    const col = d.collectors || {}, hidden = (t) => (t === "Wireless" && !sn.wireless) || (t === "Layer 2" && !sn.l2 && sn.unsupported && (sn.unsupported.l2 || sn.unsupported.l2_nodriver)) || (t === "Flows" && !col.flow) || (t === "Logs" && !col.log) || (t === "Configs" && !col.cfg) || (t === "Services" && !["linux", "windows", "winrm"].includes(d.platform)) || (d.platform === "ping" && ["Interfaces", "Health", "Neighbors", "Layer 2", "Inventory", "Routing", "Wireless"].includes(t));   // a ping device has only its latency
+    const col = d.collectors || {}, hidden = (t) => (t === "Wireless" && !sn.wireless) || (t === "Layer 2" && !sn.l2 && sn.unsupported && (sn.unsupported.l2 || sn.unsupported.l2_nodriver)) || (t === "Flows" && !col.flow) || (t === "Logs" && !col.log) || (t === "Configs" && !col.cfg) || (t === "Services" && !["linux", "windows", "winrm"].includes(d.platform)) || ((d.platform === "ping" || d.platform === "dns") && ["Interfaces", "Health", "Neighbors", "Layer 2", "Inventory", "Routing", "Wireless"].includes(t)) || (d.platform === "dns" && (t === "Flows" || t === "Logs"));   // a ping device and a DNS check have only their latency
     if (hidden(TABS[kept.tab])) kept.tab = TABS.findIndex((t) => !hidden(t));
-    const buttons = TABS.map((t, i) => hidden(t) ? null : h("button", { type: "button", role: "tab", class: "dtab" + (i === kept.tab ? " on" : ""), "aria-selected": i === kept.tab ? "true" : "false", onclick: () => { kept.tab = i; drawDevice(); } }, t === "SLA" && d.platform === "ping" ? "Latency" : t)).filter(Boolean);
+    const buttons = TABS.map((t, i) => hidden(t) ? null : h("button", { type: "button", role: "tab", class: "dtab" + (i === kept.tab ? " on" : ""), "aria-selected": i === kept.tab ? "true" : "false", onclick: () => { kept.tab = i; drawDevice(); } }, t === "SLA" && (d.platform === "ping" || d.platform === "dns") ? "Latency" : t)).filter(Boolean);
     const tabsRow = h("div", { class: "dtabs nmsdevwide", role: "tablist", "aria-label": "Device parts" }, buttons), next = h("div", {});
     shownDev = dev;
     if (soft) {
@@ -991,7 +1007,7 @@ VIEWS.devices = (() => {
           h("td", { class: "num" }, ms(p.rtt_ms)), h("td", { class: "num" }, p.min_ms == null ? "–" : NMS.num(p.min_ms) + " / " + NMS.num(p.max_ms)), h("td", { class: "num" }, ms(p.jitter_ms)),
           h("td", { class: "num" + (p.loss_pct ? " bad" : "") }, p.loss_pct == null ? "–" : NMS.pct(p.loss_pct)), h("td", { class: "num" }, p.mos == null ? "–" : p.mos.toFixed(2)), h("td", { class: "num" }, p.freq_s ? p.freq_s + " s" : "–"))),
         () => [["ID", "Tag", "Type", "Target", "State", "RTT (ms)", "Min (ms)", "Max (ms)", "Jitter (ms)", "Loss (%)", "MOS", "Every (s)"], ...ps.map((p) => [p.id, p.tag, p.type, p.target, p.state, p.rtt_ms ?? "", p.min_ms ?? "", p.max_ms ?? "", p.jitter_ms ?? "", p.loss_pct ?? "", p.mos ?? "", p.freq_s || ""])], [4, 5, 6, 7, 8, 9]),
-      h("p", { class: "hint" }, ps.length ? "The probes the device runs itself (Cisco IP SLA, and DISMAN-PING-MIB tests such as Juniper RPM). Read every " + pollS + " s: a probe that runs more often than that is sampled." : unsupported("sla") ? "This platform's driver does not read probes." : "The device runs no probe this driver can read (IP SLA or DISMAN-PING-MIB, over SNMP)."));
+      h("p", { class: "hint" }, devData.platform === "dns" || devData.platform === "ping" ? "Checked every " + pollS + " s." : ps.length ? "The probes the device runs itself (Cisco IP SLA, and DISMAN-PING-MIB tests such as Juniper RPM). Read every " + pollS + " s: a probe that runs more often than that is sampled." : unsupported("sla") ? "This platform's driver does not read probes." : "The device runs no probe this driver can read (IP SLA or DISMAN-PING-MIB, over SNMP)."));
       if (!kept.probeSel) return;
       try {
         const s = await series("probe", kept.probeSel);
@@ -1009,9 +1025,10 @@ VIEWS.devices = (() => {
       // an organization's list (Meraki) has its own columns: the site and the addresses of each member
       const org = devData.platform === "meraki" && inv.some((c) => c.site || c.mac), tags = org && inv.some((c) => c.tags);
       const orgCols = ["Site", "Name", "Status", "IP address", "Public IP", "MAC address", "Model", "Serial", "Firmware"].concat(tags ? ["Tags"] : []);
-      const orgRow = (c) => [c.site, c.name, c.status, c.ip, c.public_ip, c.mac, c.model, c.serial, c.fw_rev].concat(tags ? [c.tags] : []).map((v) => v || "");
+      const live = Object.fromEntries((sn.members || []).map((m) => [m.serial, m.status]));   // read every poll; the rest of the list with the inventory
+      const orgRow = (c) => [c.site, c.name, live[c.serial] || c.status, c.ip, c.public_ip, c.mac, c.model, c.serial, c.fw_rev].concat(tags ? [c.tags] : []).map((v) => v || "");
       clear(el).append(org ? tableCard("Components", orgCols,
-        inv.map((c) => h("tr", {}, ...orgRow(c).map((v, i) => h("td", { class: i >= 3 && i <= 5 || i === 7 ? "mono" : "" }, v || "–")))),
+        inv.map((c) => h("tr", {}, ...orgRow(c).map((v, i) => h("td", { class: i === 2 && v === "offline" ? "bad" : i >= 3 && i <= 5 || i === 7 ? "mono" : "" }, v || "–")))),
         () => [orgCols, ...inv.map(orgRow)]) : tableCard("Components", ["Class", "Name", "Description", "Model", "Serial", "Hardware", "Firmware", "Software"],
         inv.map((c) => h("tr", {}, h("td", {}, c.class || "–"), h("td", {}, c.name || ""), h("td", { class: "trunc", title: c.descr || "" }, c.descr || ""), h("td", {}, c.model || ""), h("td", { class: "mono" }, c.serial || ""), h("td", {}, c.hw_rev || ""), h("td", {}, c.fw_rev || ""), h("td", {}, c.sw_rev || ""))),
         () => [["Index", "Parent", "Class", "Name", "Description", "Model", "Serial", "Vendor", "Hardware", "Firmware", "Software"], ...inv.map((c) => [c.index, c.parent || "", c.class, c.name, c.descr, c.model, c.serial, c.vendor, c.hw_rev, c.fw_rev, c.sw_rev])]),

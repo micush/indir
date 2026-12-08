@@ -41,6 +41,7 @@ You add devices under **Configure ▸ Devices** (or right-click the Devices list
 | Windows (SSH) | SSH and PowerShell | Same, with Windows services |
 | Windows (WinRM) | WinRM over HTTPS (port 5986), NTLM or Basic | For Windows servers without SSH; same reads as the SSH driver |
 | Ping | ICMP | For anything that only needs to be up or down. No login, and you get a latency chart |
+| DNS check | DNS | Asks a server one question and checks the answer is what you expect. No login, and you get a latency chart |
 | FlowDirector, LogDirector, ConfigDirector | their MCP endpoint, with a key | Adds Flows, Logs and Configs tabs to the devices they know about |
 
 A device that doesn't answer raises an alert, and so do the things you'd expect: a routing session going down, a failed power supply or fan, a probe failing, a busy CPU, a nearly full disk, and a watched service that stops running.

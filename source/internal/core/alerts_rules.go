@@ -14,6 +14,7 @@ var AlertDefs = []alertDef{
 	{ID: "device_session_down", Title: "Routing session down", Subject: "session", Kind: "updown", Sev: "critical", On: true, DefMode: "minutes", DefAfter: 1, Go: "devices"},
 	{ID: "device_bfd_down", Title: "BFD session down", Subject: "session", Kind: "updown", Sev: "warning", On: true, DefMode: "minutes", DefAfter: 1, Go: "devices"},
 	{ID: "device_part_failed", Title: "Power supply, fan or sensor failed", Subject: "part", Kind: "updown", Sev: "critical", On: true, DefMode: "minutes", DefAfter: 2, Go: "devices"},
+	{ID: "device_member_down", Title: "Meraki device offline", Subject: "member", Kind: "updown", Sev: "critical", On: true, DefMode: "minutes", DefAfter: 2, Go: "devices"},
 	{ID: "device_port_closed", Title: "Port not answering", Subject: "port", Kind: "updown", Sev: "warning", On: true, DefMode: "minutes", DefAfter: 2, Go: "devices"},
 	{ID: "device_probe_failing", Title: "SLA probe failing", Subject: "probe", Kind: "updown", Sev: "warning", On: true, DefMode: "minutes", DefAfter: 3, Go: "devices"},
 	{ID: "device_service_down", Title: "Service not running", Subject: "service", Kind: "updown", Sev: "warning", On: true, DefMode: "minutes", DefAfter: 2, Go: "devices"},

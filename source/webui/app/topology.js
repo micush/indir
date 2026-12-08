@@ -637,7 +637,7 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
   const pasteDevice = (g) => quick(() => { const add = clipNew(g); g.devices = (g.devices || []).concat(add); cv.sel = { kind: "dev", addr: add[add.length - 1] }; });
   const pasteItem = (g) => [devClip.length > 1 ? "Paste " + devClip.length + " devices" : "Paste device" + (devClip.length ? " " + devClip[0] : ""), () => pasteDevice(g), "", null, pasteWhy(g)];
   // Open: the device's own web page in a new tab (not for the platforms that have none, such as SNMP)
-  const NO_WEB = ["ios", "linux", "windows", "winrm", "ad", "tools", "ping"];
+  const NO_WEB = ["ios", "linux", "windows", "winrm", "ad", "tools", "ping", "dns"];
   const devURL = (d) => {
     const host = d.address.includes(":") && !d.address.startsWith("[") ? "[" + d.address + "]" : d.address;
     return (d.options && d.options.scheme === "http" ? "http://" : "https://") + host + (d.port ? ":" + d.port : "") + (d.options && d.options.url_base ? d.options.url_base.replace(/\/+$/, "") : "") + "/";
@@ -698,7 +698,10 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
       const bare = NO_LOGIN.has(els.platform.value);   // ping: an address is all it takes, no port, options, certificate or login
       for (const k of ["many", "enable"]) if (els[k]) els[k].closest(".f").style.display = fresh ? "none" : "";
       for (const k of ["name", "platform", "address", "tags", "pin", "every"]) els[k].closest(".f").style.display = fresh ? "" : "none";
-      for (const k of ["port", "opts", "cert", "login"]) els[k].closest(".f").style.display = fresh && !bare ? "" : "none";
+      const dns = els.platform.value === "dns";
+      for (const k of ["port", "opts", "cert", "login"]) els[k].closest(".f").style.display = fresh && (!bare || (dns && k === "port")) ? "" : "none";
+      for (const k of ["dq", "dt", "de"]) els[k].closest(".f").style.display = fresh && dns ? "" : "none";
+      els.address.closest(".f").firstChild.textContent = dns ? "Server" : "Address";
       for (const k of ["user", "pass", "token"]) els[k].closest(".f").style.display = fresh && !bare && newLogin ? "" : "none";
       const lh = LOGIN_HINTS[els.platform.value] || LOGIN_HINT_DEF;
       ["user", "pass", "token"].forEach((k, i) => {
@@ -726,8 +729,11 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
       { k: "address", l: "Address", v: d ? d.address : "", ph: "10.0.0.2", on: (els) => {
         if (!els.name.value.trim()) els.name.value = nameFromAddr(els.address.value);   // the name is filled in, never changed
       } },
+      { k: "dq", l: "Question", v: pre && pre.platform === "dns" ? (pre.options || {}).question || "" : "", ph: "www.example.com", hint: "The name to ask for." },
+      { k: "dt", l: "Record type", options: DNS_TYPES, v: ((pre && pre.platform === "dns" && (pre.options || {}).type) || "A").toUpperCase() },
+      { k: "de", l: "Expected answer", v: pre && pre.platform === "dns" ? (pre.options || {}).expect || "" : "", ph: "10.0.0.5", hint: "Commas between several. Empty: any." },
       { k: "port", l: "Port (optional)", v: pre && pre.port ? String(pre.port) : portDef(pre ? pre.platform : firstPlat), ph: "443" },
-      { k: "opts", l: "Options (optional)", v: pre ? Object.entries(pre.options || {}).map(([a, b]) => a + "=" + b).join(" ") : "", ph: "snmp_version=3 auth=sha256 priv=aes" },
+      { k: "opts", l: "Options (optional)", v: pre && pre.platform !== "dns" ? fmtOpts(pre.options) : "", ph: "snmp_version=3 auth=sha256 priv=aes" },
       { k: "tags", l: "Tags (optional)", v: pre ? (pre.tags || []).join(" ") : "", pills: () => [...new Set(["backup", ...((cv.cfg.settings && cv.cfg.settings.backup_tags) || []), ...((cv.cfg.settings && cv.cfg.settings.devices) || []).flatMap((x) => x.tags || [])])],
         hint: "Space or Enter adds a tag." },
       { k: "cert", l: "Certificate", options: ["skip check", "check"], v: pre && !pre.insecure ? "check" : "skip check", hint: "Skip allows self-signed API certificates." },
@@ -752,7 +758,9 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
       if (!v.address && SERVICE_ADDR[v.platform]) v.address = SERVICE_ADDR[v.platform];
       if (!v.address || /[\s/:@]/.test(v.address) && !v.address.includes("::") && v.address.split(":").length < 3) return "Give the address or host name, without a port or a scheme.";
       const bare = NO_LOGIN.has(v.platform);
-      if (bare) { v.port = ""; v.opts = ""; }
+      if (bare) { if (v.platform !== "dns") v.port = ""; v.opts = ""; }
+      if (v.platform === "dns" && !v.dq.trim()) return "Give the question: the name to ask the server for.";
+      if (v.platform === "dns" && v.de.includes('"')) return "The expected answer is written without quotes.";
       if (v.port && !(Number(v.port) >= 1 && Number(v.port) <= 65535)) return "The port is 1 to 65535.";
       let cred = bare ? "" : v.login;
       if (cred === NEW_LOGIN) {
@@ -764,11 +772,13 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
       const x = { ...(d || src || {}), name: v.name, platform: v.platform, address: v.address, credential: cred };
       if (!cred) delete x.credential;
       if (v.port && v.port !== portDef(v.platform)) x.port = Number(v.port); else delete x.port;   // the platform's default port is not written
-      const opts = {};
-      for (const p of v.opts.split(/\s+/).filter(Boolean)) {
-        const m = /^([a-z_]{1,32})=(\S{1,500})$/.exec(p);
-        if (!m) return "Options are key=value pairs, e.g. snmp_version=3.";
-        opts[m[1]] = m[2];
+      let opts = {};
+      if (v.platform === "dns") {
+        opts = { question: v.dq.trim(), ...(v.dt !== "A" ? { type: v.dt } : {}), ...(v.de.trim() ? { expect: v.de.trim() } : {}) };
+      } else {
+        const p = parseOpts(v.opts);
+        if (p.bad) return "Options are key=value pairs, e.g. snmp_version=3.";
+        opts = p.opts;
       }
       if (Object.keys(opts).length) x.options = opts; else delete x.options;
       const tags = v.tags.split(/[\s,]+/).filter(Boolean);

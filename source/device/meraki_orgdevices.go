@@ -67,6 +67,40 @@ func (m *meraki) orgDevices(ctx context.Context) ([]OrgDevice, error) {
 	return out, nil
 }
 
+// MemberState is whether one device of a cloud organization is up, as the cloud says it now.
+type MemberState struct {
+	Serial string `json:"serial"`
+	Name   string `json:"name,omitempty"`
+	Status string `json:"status"` // the cloud's word: online, alerting, offline, dormant
+}
+
+// MemberStater is a driver of a cloud organization (Meraki) that can say which of its devices are up.  The poller asks on
+// every poll; a device that is offline raises an alert.
+type MemberStater interface {
+	MemberStates(ctx context.Context) ([]MemberState, error)
+}
+
+// MemberStates is one read of the organization's device statuses (the first 1000), or of the one device the option serial names.
+func (m *meraki) MemberStates(ctx context.Context) ([]MemberState, error) {
+	org, err := m.orgID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	v, err := m.get(ctx, "/organizations/"+org+"/devices/statuses?perPage=1000")
+	if err != nil {
+		return nil, err
+	}
+	var out []MemberState
+	for _, d := range rows(v) {
+		s := MemberState{Serial: str(d["serial"]), Name: firstOf(str(d["name"]), str(d["mac"]), str(d["serial"])), Status: strings.ToLower(str(d["status"]))}
+		if s.Serial == "" || (m.serial != "" && !strings.EqualFold(s.Serial, m.serial)) {
+			continue
+		}
+		out = append(out, s)
+	}
+	return out, nil
+}
+
 // Inventory is the organization's devices with their serial numbers, as the FortiGate lists its FortiSwitches and FortiAPs: one
 // component each (class module).  One Meraki device (option serial) is a component of its own.
 func (m *meraki) Inventory(ctx context.Context) ([]Component, error) {

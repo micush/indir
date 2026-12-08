@@ -56,6 +56,9 @@ func Changes(old, nu *Snapshot) []Event {
 	if old.ServicesAt > 0 && nu.ServicesAt > old.ServicesAt {
 		out = append(out, serviceChanges(old, nu)...)
 	}
+	if old.MembersAt > 0 && nu.MembersAt > old.MembersAt {
+		out = append(out, memberChanges(old, nu)...)
+	}
 	if old.PortChecksAt > 0 && nu.PortChecksAt > old.PortChecksAt {
 		out = append(out, portCheckChanges(old, nu)...)
 	}
@@ -224,6 +227,37 @@ func portCheckChanges(old, nu *Snapshot) []Event {
 			sev, text = "warn", "Port "+k+" is "+p.State
 		}
 		out = append(out, Event{T: nu.At, Device: nu.Device, Node: nu.Node, Kind: "port", Subject: k, From: o, To: p.State, Severity: sev, Text: text})
+	}
+	return out
+}
+
+// memberName is how a member of an organization is written: its name, and its site when the inventory has it.
+func memberName(sn *Snapshot, m device.MemberState) string {
+	for _, c := range sn.Inventory {
+		if c.Serial == m.Serial && c.Site != "" {
+			return m.Name + " (" + c.Site + ")"
+		}
+	}
+	return m.Name
+}
+
+// memberChanges: a device of the organization that went offline, or came back.
+func memberChanges(old, nu *Snapshot) []Event {
+	was := map[string]string{}
+	for _, m := range old.Members {
+		was[m.Serial] = m.Status
+	}
+	var out []Event
+	for _, m := range nu.Members {
+		o, ok := was[m.Serial]
+		if !ok || (o == "offline") == (m.Status == "offline") {
+			continue
+		}
+		sev, text := "ok", memberName(nu, m)+" is "+m.Status+" again"
+		if m.Status == "offline" {
+			sev, text = "bad", memberName(nu, m)+" is offline"
+		}
+		out = append(out, Event{T: nu.At, Device: nu.Device, Node: nu.Node, Kind: "member", Subject: m.Name, From: o, To: m.Status, Severity: sev, Text: text})
 	}
 	return out
 }

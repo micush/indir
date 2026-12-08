@@ -657,6 +657,10 @@ func (s *Service) AlertStates() []AlertState {
 			k := fmt.Sprintf("%s/%d", p.Proto, p.Port)
 			out = append(out, AlertState{Rule: "device_port_closed", Subject: d + " " + k, Bad: p.State != "open", Message: d + ": port " + k + " is " + p.State})
 		}
+		for _, m := range sn.Members {
+			out = append(out, AlertState{Rule: "device_member_down", Subject: d + " " + m.Serial, Bad: m.Status == "offline",
+				Message: d + ": " + memberName(sn, m) + " is " + m.Status})
+		}
 		for _, v := range sn.Services {
 			out = append(out, AlertState{Rule: "device_service_down", Subject: d + " " + v.Name, Bad: !v.Up, Message: d + ": service " + v.Name + " is " + v.State})
 		}

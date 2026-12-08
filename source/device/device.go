@@ -163,7 +163,9 @@ type Reacher interface {
 }
 
 // NoLogin says whether a platform works without a login: the tools run on the node, and ping needs none.
-func NoLogin(platform string) bool { return platform == "tools" || platform == "ping" }
+func NoLogin(platform string) bool {
+	return platform == "tools" || platform == "ping" || platform == "dns"
+}
 
 // Factory makes the driver of a platform for one device.
 type Factory func(d Device, c Credential) (Driver, error)
@@ -290,6 +292,11 @@ func Validate(devs []Device, creds []Credential) error {
 		if err := checkHost(d.Address); err != nil {
 			return fmt.Errorf("device %s: %v", d.Name, err)
 		}
+		if d.Platform == "dns" {
+			if _, _, _, err := dnsQuestion(d.Options); err != nil {
+				return fmt.Errorf("device %s: %v", d.Name, err)
+			}
+		}
 		if len(d.PollNode) > 128 || strings.ContainsAny(d.PollNode, " \t,") {
 			return fmt.Errorf("device %s: poll_node: one node's ID or host name", d.Name)
 		}
@@ -397,7 +404,7 @@ func checkHost(h string) error {
 
 // defaultPorts is the API port of a platform that is not 443.  The drivers dial it when the device has no port, and the health
 // check connects to it (a Proxmox node listens on 8006, not 443: connecting to 443 reported it down).
-var defaultPorts = map[string]int{"proxmox": 8006, "junos": 3443, "technitium": 53443, "dnsdir": 53853, "ntpdir": 12380, "mediaencoder": 8765, "pbs": 8007, "pdm": 8443, "linux": 22, "windows": 22, "winrm": 5986}
+var defaultPorts = map[string]int{"proxmox": 8006, "junos": 3443, "technitium": 53443, "dnsdir": 53853, "ntpdir": 12380, "mediaencoder": 8765, "pbs": 8007, "pdm": 8443, "linux": 22, "windows": 22, "winrm": 5986, "dns": 53}
 
 // DefaultPort is the API port of the platform when the device names none.
 func DefaultPort(platform string) int {

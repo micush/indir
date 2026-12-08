@@ -531,7 +531,7 @@ const ROW_TABLES = {
       { name: "Login", ph: "a login's name", list: "device-logins" }, { name: "Gateways", tags: true, tagsNow: () => devChoices.gateways.map(gwWord) }, { name: "Poll from", ph: "any node", list: "poll-nodes" }, { name: "Tags", ph: "site=dc1 role=core", tags: true }, { name: "Certificate", opts: ["skip check", "check"] }, { name: "Options", ph: "snmp_version=3 auth=sha256 priv=aes" }, { name: "Poll every (s)", ph: "cluster" }, { name: "Time limit (s)", ph: "cluster" }],
     parse: (d) => {
       if (typeof d === "string") { const f = d.split(/\s+/); return [f[0] || "", f[1] || PLATFORMS[0], f[2] || "", f[3] || "", f[4] || "", defaultGw(), "", "", "skip check", "", "", ""]; }
-      return [d.name || "", d.platform || PLATFORMS[0], d.address || "", d.port ? String(d.port) : portDef(d.platform), d.credential || "", d.name in devGw ? devGw[d.name].join(" ") : defaultGw(), d.poll_node || "", (d.tags || []).join(" "), d.insecure || !d.ca_pem ? "skip check" : "check", Object.entries(d.options || {}).map(([a, b]) => a + "=" + b).join(" "), d.poll_s ? String(d.poll_s) : "", d.poll_timeout_s ? String(d.poll_timeout_s) : ""];
+      return [d.name || "", d.platform || PLATFORMS[0], d.address || "", d.port ? String(d.port) : portDef(d.platform), d.credential || "", d.name in devGw ? devGw[d.name].join(" ") : defaultGw(), d.poll_node || "", (d.tags || []).join(" "), d.insecure || !d.ca_pem ? "skip check" : "check", fmtOpts(d.options), d.poll_s ? String(d.poll_s) : "", d.poll_timeout_s ? String(d.poll_timeout_s) : ""];
     },
     format: (c) => {
       const x = { ...(devExtra[c[0]] || {}), name: c[0], platform: c[1], address: c[2], credential: c[4] };
@@ -541,10 +541,9 @@ const ROW_TABLES = {
       const tags = c[7].split(/[\s,]+/).filter(Boolean);
       if (tags.length) x.tags = tags; else delete x.tags;
       if (c[8] === "skip check") { x.insecure = true; delete x.ca_pem; } else delete x.insecure;
-      const opts = {};
       // the pairs are separated by white space only: a value may hold commas (services=apache2,chrony,ssh), and splitting on them kept
-      // the first service and dropped the rest on every save. 
-      for (const p of (c[9] || "").split(/\s+/).filter(Boolean)) { const m = /^([a-z_]{1,32})=(\S{1,500})$/.exec(p); if (m) opts[m[1]] = m[2]; }
+      // the first service and dropped the rest on every save.
+      const { opts } = parseOpts(c[9]);
       if (Object.keys(opts).length) x.options = opts; else delete x.options;
       // its own poll interval, 30 to 3600 s; empty (or anything else) is the cluster's
       const ps = Number(String(c[10] || "").trim().replace(/\s*s$/i, ""));

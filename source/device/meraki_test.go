@@ -374,6 +374,10 @@ func TestMerakiInventory(t *testing.T) {
 	if got[0].Site != "HQ" || got[0].Status != "online" || got[0].MAC != "aa:bb:cc:00:00:01" || got[1].Tags != "edge hq" {
 		t.Errorf("columns: %+v", got)
 	}
+	ms, err := openMeraki(t, d, "KEY").(MemberStater).MemberStates(ctx)
+	if err != nil || len(ms) == 0 || ms[0].Serial == "" || ms[0].Status == "" {
+		t.Errorf("states: %+v %v", ms, err)
+	}
 	one := d
 	one.Options = map[string]string{"serial": "Q2AA-BBBB-CCCC"}
 	c, err := openMeraki(t, one, "KEY").(Inventorier).Inventory(ctx)

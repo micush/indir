@@ -1,5 +1,18 @@
 # Changelog
 
+## [v213] - 2026-12-08 — DNS check device; Meraki devices up/down
+
+### Changed
+- New platform **DNS check**: Server, Question, Record type and Expected answer. No login, port 53. Down when there is no reply or the answer differs; Latency tab.
+- Meraki: device statuses are read on every poll. A device that goes offline is an event and a "Meraki device offline" alert (critical, after 2 minutes, on by default); the Inventory tab's Status is that reading.
+- A device option with spaces is written in quotes (expect="v=spf1 -all").
+
+### Verified
+- DNS check against a test server; both features in Go tests; the DNS form and Meraki inventory in Chrome with a mock API. gofmt, vet, tests with the race detector and with cgo off, builds for amd64, arm64, arm, 386 and riscv64.
+
+### Not verified
+- Against a real DNS server or Meraki organization. Meraki statuses are the first 1000 devices of an organization.
+
 ## [v212] - 2026-12-08 — Meraki inventory: site and address columns
 
 ### Changed
