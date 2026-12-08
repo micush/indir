@@ -2,6 +2,7 @@ package nms
 
 import (
 	"bufio"
+	"bytes"
 	"compress/gzip"
 	"encoding/json"
 	"errors"
@@ -131,6 +132,15 @@ type Store struct {
 	dir string
 	mu  sync.Mutex // the files: one writer at a time
 	now func() time.Time
+
+	lightMu sync.Mutex // the short form of each snapshot, so that listing the devices does not read them all again
+	light   map[string]lightEntry
+}
+
+type lightEntry struct {
+	mod  time.Time
+	size int64
+	sn   *Snapshot
 }
 
 // NewStore opens (makes) the store under dir.
@@ -224,6 +234,10 @@ func readSamples(path string, from, to int64) []Sample {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 1<<20), 64<<20)
 	for sc.Scan() {
+		// a day's file is long: a line outside the time asked for is passed over by the time it begins with, without reading it all
+		if t, ok := lineTime(sc.Bytes()); ok && (t < from || t > to) {
+			continue
+		}
 		var x Sample
 		if json.Unmarshal(sc.Bytes(), &x) != nil || x.T < from || x.T > to {
 			continue // a line cut short by a crash is skipped
@@ -231,6 +245,19 @@ func readSamples(path string, from, to int64) []Sample {
 		out = append(out, x)
 	}
 	return out
+}
+
+// lineTime is the time at the start of a sample's line ({"t":123,…).
+func lineTime(b []byte) (int64, bool) {
+	if !bytes.HasPrefix(b, []byte(`{"t":`)) {
+		return 0, false
+	}
+	var t int64
+	i := 5
+	for ; i < len(b) && b[i] >= '0' && b[i] <= '9'; i++ {
+		t = t*10 + int64(b[i]-'0')
+	}
+	return t, i > 5 && i < len(b) && (b[i] == ',' || b[i] == '}')
 }
 
 // SaveSnapshot keeps the latest snapshot of a device (written whole, then renamed into place).
@@ -279,6 +306,39 @@ func (s *Store) Snapshots() []*Snapshot {
 			}
 		}
 	}
+	return out
+}
+
+// LightSnapshots is every snapshot this node kept, in the short form the lists and the other nodes are given (light).  A file is
+// read again only when it has changed.
+func (s *Store) LightSnapshots() []*Snapshot {
+	ents, _ := os.ReadDir(filepath.Join(s.dir, "snap"))
+	s.lightMu.Lock()
+	defer s.lightMu.Unlock()
+	keep := make(map[string]lightEntry, len(ents))
+	var out []*Snapshot
+	for _, e := range ents {
+		n, ok := strings.CutSuffix(e.Name(), ".json")
+		if !ok {
+			continue
+		}
+		fi, err := e.Info()
+		if err != nil {
+			continue
+		}
+		c, ok := s.light[n]
+		if !ok || !c.mod.Equal(fi.ModTime()) || c.size != fi.Size() {
+			sn := s.LoadSnapshot(n)
+			if sn == nil {
+				continue
+			}
+			c = lightEntry{mod: fi.ModTime(), size: fi.Size(), sn: light(sn)}
+		}
+		keep[n] = c
+		cp := *c.sn
+		out = append(out, &cp)
+	}
+	s.light = keep
 	return out
 }
 

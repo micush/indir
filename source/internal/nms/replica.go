@@ -25,6 +25,8 @@ const (
 	maxQueued       = 240 // samples a device keeps waiting for its second node (4 hours at 60 s)
 	maxQueuedEvents = 2000
 	costStep        = 0.25 // seconds: the smallest cost step; costs are published in powers of two of it
+
+	replMaxBytes = cluster.MaxPeerBody * 3 / 4 // one message of copies; what is more goes in further messages
 )
 
 // replBatch is what one node hands another: samples and the latest snapshot by device, and events.
@@ -60,6 +62,83 @@ func (s *Service) queueReplica(node, dev string, smp *Sample, evs []Event, sn *S
 	b.Snaps[dev] = sn
 }
 
+// splitBatch cuts a batch into messages the other node will take (max bytes each, roughly).  The copies of a few dozen large
+// switches are many times what one message may hold.
+func splitBatch(b *replBatch, max int) []*replBatch {
+	var out []*replBatch
+	var cur *replBatch
+	n := 0
+	next := func() {
+		cur, n = &replBatch{From: b.From, Samples: map[string][]Sample{}, Snaps: map[string]*Snapshot{}}, 0
+		out = append(out, cur)
+	}
+	next()
+	room := func(size int) {
+		if n > 0 && n+size > max {
+			next()
+		}
+		n += size
+	}
+	size := func(v any) int {
+		j, err := json.Marshal(v)
+		if err != nil {
+			return 0 // it cannot be sent at all; sending it says so
+		}
+		return len(j)
+	}
+	devs := map[string]bool{}
+	for d := range b.Samples {
+		devs[d] = true
+	}
+	for d := range b.Snaps {
+		devs[d] = true
+	}
+	for _, dev := range sortedMapKeys(devs) {
+		for q := b.Samples[dev]; len(q) > 0; {
+			k := len(q)
+			sz := size(q[:k])
+			for sz > max && k > 1 {
+				k /= 2
+				sz = size(q[:k])
+			}
+			room(sz)
+			cur.Samples[dev] = append(cur.Samples[dev], q[:k]...)
+			q = q[k:]
+		}
+		if sn := b.Snaps[dev]; sn != nil {
+			sz := size(sn)
+			if sz > max { // one device too big by itself: its copy goes without the long tables
+				sn = light(sn)
+				sz = size(sn)
+			}
+			room(sz)
+			cur.Snaps[dev] = sn
+		}
+	}
+	for ev := b.Events; len(ev) > 0; {
+		k := min(len(ev), 500)
+		room(size(ev[:k]))
+		cur.Events = append(cur.Events, ev[:k]...)
+		ev = ev[k:]
+	}
+	return out
+}
+
+// joinBatches puts the messages that were not taken back into one.
+func joinBatches(l []*replBatch) *replBatch {
+	out := &replBatch{Samples: map[string][]Sample{}, Snaps: map[string]*Snapshot{}}
+	for _, b := range l {
+		for d, q := range b.Samples {
+			out.Samples[d] = append(out.Samples[d], q...)
+		}
+		for d, sn := range b.Snaps {
+			out.Snaps[d] = sn
+		}
+		out.Events = append(out.Events, b.Events...)
+	}
+	return out
+}
+
 // flushReplicas hands every second node what was queued for it; what a node did not take waits for the next flush (in front of
 // what was polled since).  It runs in the background, one flush at a time.
 func (s *Service) flushReplicas(ctx context.Context) {
@@ -82,11 +161,16 @@ func (s *Service) flushReplicas(ctx context.Context) {
 				continue
 			}
 			b.From = self
-			cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-			err := s.replSend(cctx, node, b)
-			cancel()
-			if err != nil {
-				failed[node] = b
+			parts := splitBatch(b, replMaxBytes)
+			for i, p := range parts {
+				cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+				err := s.replSend(cctx, node, p)
+				cancel()
+				if err != nil {
+					core.Warnf("nms: handing copies to the second node %s: %v", node, err)
+					failed[node] = joinBatches(parts[i:])
+					break
+				}
 			}
 		}
 		s.mu.Lock()

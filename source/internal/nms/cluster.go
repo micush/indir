@@ -135,14 +135,10 @@ func (s *Service) answer(m queryMsg) queryReply {
 		}
 		s.mu.Unlock()
 	case "overview": // what the Devices list and the Dashboard show of the devices this node keeps, in one answer
-		for _, sn := range s.Store.Snapshots() {
-			r.Snaps = append(r.Snaps, light(sn))
-		}
-		r.Dash = s.dashParts()
+		r.Snaps = s.Store.LightSnapshots()
+		r.Dash = s.dashCached() // never waited for: the caller gives this answer a few seconds only
 	case "snaps":
-		for _, sn := range s.Store.Snapshots() {
-			r.Snaps = append(r.Snaps, light(sn))
-		}
+		r.Snaps = s.Store.LightSnapshots()
 	case "samples":
 		r.Samples = s.Store.Samples(m.Device, m.From, m.To)
 	case "billing":

@@ -58,25 +58,51 @@ const (
 	dashTopPer  = 5 // the busiest interfaces each device hands over
 	dashTop     = 10
 	dashHours   = 6
-	dashStep    = 300 // seconds a bucket of the throughput chart covers
-	dashCacheTT = 15 * time.Second
+	dashStep    = 300              // seconds a bucket of the throughput chart covers
+	dashCacheTT = 60 * time.Second // a poll a minute: working it out more often finds nothing new
 )
 
 var dashCache struct {
 	sync.Mutex
-	svc *Service
-	at  time.Time
-	val []dashPart
+	svc  *Service
+	at   time.Time
+	val  []dashPart
+	busy bool // being worked out in the background
+}
+
+// dashCached is the part as last worked out, at once; when it is old (or there is none) it is worked out again in the background.
+func (s *Service) dashCached() []dashPart {
+	dashCache.Lock()
+	defer dashCache.Unlock()
+	now := s.now()
+	var have []dashPart
+	if dashCache.svc == s {
+		have = dashCache.val
+	}
+	fresh := have != nil && now.Sub(dashCache.at) < dashCacheTT && !now.Before(dashCache.at)
+	if !fresh && !dashCache.busy {
+		dashCache.busy = true
+		s.wg.Add(1)
+		go func() {
+			defer s.wg.Done()
+			s.dashParts()
+			dashCache.Lock()
+			dashCache.busy = false
+			dashCache.Unlock()
+		}()
+	}
+	return have
 }
 
 // dashParts is this node's part, worked out at most every dashCacheTT.
 func (s *Service) dashParts() []dashPart {
-	dashCache.Lock()
-	defer dashCache.Unlock()
 	now := s.now()
+	dashCache.Lock()
 	if dashCache.svc == s && dashCache.val != nil && now.Sub(dashCache.at) < dashCacheTT && !now.Before(dashCache.at) {
+		defer dashCache.Unlock()
 		return dashCache.val
 	}
+	dashCache.Unlock() // not held while working it out: dashCached must never wait for this
 	out := []dashPart{}
 	from := now.Unix() - dashHours*3600
 	for _, sn := range s.Store.Snapshots() {
@@ -127,7 +153,9 @@ func (s *Service) dashParts() []dashPart {
 		p.dashTraffic(smp, desc, speed, lrates)
 		out = append(out, p)
 	}
+	dashCache.Lock()
 	dashCache.svc, dashCache.at, dashCache.val = s, now, out
+	dashCache.Unlock()
 	return out
 }
 

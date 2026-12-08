@@ -1,5 +1,22 @@
 # Changelog
 
+## [v226] - 2026-12-08 — devices going "not yet known" on the map: nodes answered too slowly, and copies were never delivered
+
+### Fixed
+- A node asked for its devices' state re-read every snapshot and 6 hours of samples of each (parsing the whole day's files)
+  before answering, which on a large gateway took longer than the 4 s it is given. Its devices then showed as not yet known.
+  Snapshots are now kept in short form and re-read only when they change, the dashboard's figures are worked out in the
+  background (at most once a minute), and a sample outside the time asked for is passed over without being parsed.
+- The copies a node hands the second node went in one message. Over 8 MB it was refused, kept, and grew: the second node
+  never got them. They now go in as many messages as needed, and a failure is logged.
+
+### Verified
+- 60 devices of 100 ports with a day of samples: answering another node 11.1 s before, 0.06 s now.
+- Tests for the message splitting, the short snapshots, the background figures and the line times.
+
+### Not verified
+- Not run on a cluster. The 8 MB refusal is worked out from the code and the table sizes; the old code did not log it.
+
 ## [v225] - 2026-12-08 — a device with alerts opens as fast as any other
 
 ### Fixed
