@@ -1,5 +1,18 @@
 # Changelog
 
+## [v230] - 2026-12-08 — Palo Alto inventory
+
+### Added
+- Palo Alto devices had no inventory. It now lists both members of an HA pair with serial numbers and state (or the one
+  chassis), power supplies, fans, transceivers and content versions; a Panorama lists its managed firewalls.
+- The list is read again when the unit's HA state changes.
+
+### Verified
+- Tests against made-up PAN-OS answers.
+
+### Not verified
+- Not run against a real firewall or Panorama; the transceiver output in particular is read from its expected form.
+
 ## [v229] - 2026-12-08 — Palo Alto: the passive unit's BGP and OSPF are not alerted
 
 ### Changed

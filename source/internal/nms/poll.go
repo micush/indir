@@ -705,7 +705,10 @@ func (s *Service) read(ctx context.Context, d device.Device, c device.Credential
 	if ctx.Err() != nil {
 		return
 	}
-	wasStandby := nu.standby()
+	wasStandby, wasHA := nu.standby(), ""
+	if nu.Resources != nil {
+		wasHA = nu.Resources.HA
+	}
 	if r, ok := drv.(device.Resourcer); ok && !nu.Unsupported["resources"] {
 		asked++
 		start("resources")
@@ -719,6 +722,7 @@ func (s *Service) read(ctx context.Context, d device.Device, c device.Credential
 			nu.Resources, nu.ResAt = &res, now
 		}
 	}
+	haChanged := wasHA != "" && nu.Resources != nil && nu.Resources.HA != wasHA
 	if wasStandby && !nu.standby() {
 		nu.TookOver = nu.At
 	}
@@ -764,7 +768,8 @@ func (s *Service) read(ctx context.Context, d device.Device, c device.Credential
 			nu.Services, nu.ServicesAt = nil, 0
 		}
 	}
-	if inv, ok := drv.(device.LiveInventory); ok && !slow && !nu.Unsupported["inventory"] {
+	_, live := drv.(device.LiveInventory) // and an HA pair's members are read again when the unit changes state
+	if inv, ok := drv.(device.Inventorier); ok && !slow && (live || haChanged) && !nu.Unsupported["inventory"] {
 		asked++
 		start("inventory")
 		if cs, err := inv.Inventory(ctx); err != nil {
