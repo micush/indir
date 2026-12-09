@@ -78,7 +78,7 @@ type Snapshot struct {
 	ServicesAt   int64                `json:"services_at,omitempty"`
 	Members      []device.MemberState `json:"members,omitempty"` // a cloud organization's devices, up or not (Meraki)
 	MembersAt    int64                `json:"members_at,omitempty"`
-	PortChecks   []device.PortResult  `json:"port_checks,omitempty"` // the ports the device is tested on (Ports tab), tried on every poll
+	PortChecks   []device.PortResult  `json:"port_checks,omitempty"` // the ports the device is tested on (TCP tab), tried on every poll
 	PortChecksAt int64                `json:"port_checks_at,omitempty"`
 	Probes       []device.Probe       `json:"probes,omitempty"`
 	ProbesAt     int64                `json:"probes_at,omitempty"`

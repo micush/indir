@@ -1,5 +1,16 @@
 # Changelog
 
+## [v248] - 2026-12-09 — The device's Ports tab is the TCP tab
+
+### Changed
+- The device page's **Ports** tab (the TCP ports the polling node tries to connect to) is now **TCP**, its card **TCP ports**, so that it is not taken for the interfaces' ports next to it. The help text of the alert that mentions it says so too.
+
+### Verified
+- node --check, gofmt, build, tests.
+
+### Not verified
+- Not clicked through on a running daemon. A browser that had the old tab open on its page goes to the first tab.
+
 ## [v247] - 2026-12-09 — The global search is 12 times quicker on a node with many devices
 
 ### Changed

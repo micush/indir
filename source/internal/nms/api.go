@@ -568,7 +568,7 @@ func (s *Service) IfTagsOf(name string) map[string][]string {
 	return nil
 }
 
-// PortChecksOf are the ports a device is tested on (Ports tab).
+// PortChecksOf are the ports a device is tested on (TCP tab).
 func (s *Service) PortChecksOf(name string) []device.PortCheck {
 	devs, _, _ := s.inventory()
 	for _, d := range devs {

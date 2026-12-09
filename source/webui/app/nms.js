@@ -543,7 +543,7 @@ VIEWS.devices = (() => {
     h("div", { class: "toolbar" }, h("button", { class: "btn primary", type: "submit" }, "Save"), h("button", { class: "btn", type: "button", onclick: close }, "Cancel")))]);
   }
 
-  // Ports tab: the TCP ports the polling node tries to connect to on the device's address, every poll
+  // TCP tab: the TCP ports the polling node tries to connect to on the device's address, every poll
   const portText = (l) => (l || []).map((p) => p.port).join(" ");
   // how: "all" (the whole list), "add" (more ports, added to it) or a port number (that one is replaced by what is typed)
   function portsDialog(name, cur, how = "all") {
@@ -577,7 +577,7 @@ VIEWS.devices = (() => {
     dev = name; devData = null; shownDev = null; kept.ifSel = ifName || null; kept.ifScroll = !!ifName; kept.probeSel = null; kept.portSel = null; draw(); load(); }
   function back() { dev = null; devData = null; shownDev = null; draw(); load(); }
   // Configs hold what the network keeps secret: only a read/write account is offered the tab (the server refuses a read-only one too)
-  const TABS = ["Health", "Interfaces", "Services", "Ports", "Neighbors", "Layer 2", "SLA", "Inventory", "Routing", "Wireless", "Flows", "Logs", "Polling", "Events", "Alerts"].concat(state.session && state.session.read_only ? [] : ["Configs"]);
+  const TABS = ["Health", "Interfaces", "Services", "TCP", "Neighbors", "Layer 2", "SLA", "Inventory", "Routing", "Wireless", "Flows", "Logs", "Polling", "Events", "Alerts"].concat(state.session && state.session.read_only ? [] : ["Configs"]);
   // The page of a device is refreshed every 30 s.  That must not cost the reader the place: the scroll position, what was typed
   // in a filter box and where the cursor was are taken before the refresh and put back after it.
   function saveView() {
@@ -970,7 +970,7 @@ VIEWS.devices = (() => {
       } catch (e) { if (fresh()) fail(charts)(e); }
       return;
     }
-    case "Ports": {
+    case "TCP": {
       const cfg = devData.port_checks || [], got = new Map((sn.port_checks || []).map((r) => [r.proto + "/" + r.port, r]));
       const charts = h("div", { class: "ifstrip" });
       // right-click a port: Add (more ports), Edit (change this one), Delete (stop testing it)
@@ -992,7 +992,7 @@ VIEWS.devices = (() => {
       clear(el).append(
         h("div", { class: "toolbar" }, canEdit() ? h("button", { class: "btn primary", type: "button", onclick: () => portsDialog(dev, cfg, cfg.length ? "all" : "add") }, cfg.length ? "Choose ports…" : "Add ports…") : null,
           h("span", { class: "muted small" }, cfg.length ? cfg.length + " tested" : "none tested")),
-        cfg.length ? tableCard("Ports", ["Port", "State", "Connect time", "Detail"], rows, () => [["Port", "State", "Connect time (ms)", "Detail"], ...cfg.map((c) => { const r = got.get((c.proto || "tcp") + "/" + c.port) || {}; return [c.port, r.state || "", r.rtt_ms ?? "", r.error || ""]; })], [2], "nmsports")
+        cfg.length ? tableCard("TCP ports", ["Port", "State", "Connect time", "Detail"], rows, () => [["Port", "State", "Connect time (ms)", "Detail"], ...cfg.map((c) => { const r = got.get((c.proto || "tcp") + "/" + c.port) || {}; return [c.port, r.state || "", r.rtt_ms ?? "", r.error || ""]; })], [2], "nmsports")
           : h("p", { class: "hint" }, "Choose the TCP ports to test on this device, e.g. 22 80 443. Each is tried on every poll; one that does not answer raises an alert and an event."),
         ...(cfg.length && !kept.portSel ? [h("p", { class: "hint" }, "Click a port to see its history under it.")] : []));
       if (!kept.portSel) return;
