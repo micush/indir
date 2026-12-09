@@ -1,5 +1,17 @@
 # Changelog
 
+## [v245] - 2026-12-09 — Long charts read a fraction of the samples
+
+### Changed
+- A chart of a span the chart cannot draw in full (more than 4 samples for each of its 600 points: a week or more at a minute's interval) is read with the samples a quarter of a point apart: one in about 5 for a week, one in 54 for ninety days. The lines that are not wanted are passed over without being decoded. A week of a 56-port switch reads in 35 ms and 23 MB (122 ms, 86 MB in v244, 770 ms, 160 MB before); ninety days no longer holds 130 000 decoded samples in memory. A gap in a chart is drawn after more than two of the longer stretches. The poll chart (which counts every poll) and spans up to a day are read as before.
+- A node of an older version answers the same request with every sample; the chart is the same, only slower.
+
+### Verified
+- Unit tests of the thinned read (spacing, first sample kept, counters of the sample that was kept); gofmt, vet, five architectures, tests.
+
+### Not verified
+- Not looked at on a running cluster: a point of a week's chart is now the average of fewer samples (it was the average of all in its stretch), so a brief peak shows a little less.
+
 ## [v244] - 2026-12-09 — Faster reading of the samples, for the charts and the dashboard
 
 Profiled the polling, storing, comparing, copying and reading paths with benchmarks (internal/nms/perf_test.go) on a 56-port switch. Polling, comparing and saving cost milliseconds. Reading samples back was the cost: a week of one device took 0.77 s and 160 MB, and the Dashboard reads six hours of every device every minute.

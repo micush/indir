@@ -154,12 +154,12 @@ func TestCachedSamplesShared(t *testing.T) {
 	for k := 0; k < 10; k++ {
 		st.Append("sw1", Sample{T: t0 + int64(k*60)})
 	}
-	a := cachedSamples(st, "sw1", t0, t0+600)
-	b := cachedSamples(st, "sw1", t0+1, t0+601)
+	a := cachedSamples(st, "sw1", t0, t0+600, 0)
+	b := cachedSamples(st, "sw1", t0+1, t0+601, 0)
 	if len(a) != 10 || len(b) != 10 || &a[0] != &b[0] {
 		t.Fatalf("%d %d, not one read", len(a), len(b))
 	}
-	if c := cachedSamples(st, "sw2", t0, t0+600); len(c) != 0 {
+	if c := cachedSamples(st, "sw2", t0, t0+600, 0); len(c) != 0 {
 		t.Fatal("another device")
 	}
 }
@@ -191,5 +191,38 @@ func TestEventsByDevice(t *testing.T) {
 	}
 	if got := st.Events("", 0, 1000, 0); len(got) != 50 {
 		t.Fatalf("all: %d", len(got))
+	}
+}
+
+func TestSamplesGap(t *testing.T) {
+	st, _ := NewStore(t.TempDir())
+	t0 := int64(86400 * 20000)
+	for k := 0; k < 600; k++ {
+		st.Append("sw1", Sample{T: t0 + int64(k*60), If: IfCounters{"a": {int64(k)}}})
+	}
+	all := st.Samples("sw1", t0, t0+36000)
+	thin := st.SamplesGap("sw1", t0, t0+36000, 600)
+	if len(all) != 600 || len(thin) < 55 || len(thin) > 61 {
+		t.Fatalf("%d of %d", len(thin), len(all))
+	}
+	for i := 1; i < len(thin); i++ {
+		if d := thin[i].T - thin[i-1].T; d < 600 || d > 660 {
+			t.Fatalf("%d apart", d)
+		}
+		if thin[i].If["a"][0] != (thin[i].T-t0)/60 {
+			t.Fatal("counters of another sample")
+		}
+	}
+	if thin[0].T != t0 {
+		t.Fatal("first not kept")
+	}
+}
+
+func BenchmarkSamples7dThin(b *testing.B) {
+	st, t0, t1 := perfStore(b, 7)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		st.SamplesGap("sw1", t0, t1, 252)
 	}
 }

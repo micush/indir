@@ -31,8 +31,9 @@ type queryMsg struct {
 	From   int64  `json:"from,omitempty"`
 	To     int64  `json:"to,omitempty"`
 	Max    int    `json:"max,omitempty"`
-	Query  string `json:"query,omitempty"` // search: what was typed
-	Bill   string `json:"bill,omitempty"`  // billing: one bill (empty: all of them)
+	MinGap int64  `json:"min_gap,omitempty"` // samples: the least time between two samples wanted (0: all)
+	Query  string `json:"query,omitempty"`   // search: what was typed
+	Bill   string `json:"bill,omitempty"`    // billing: one bill (empty: all of them)
 }
 
 type queryReply struct {
@@ -141,7 +142,7 @@ func (s *Service) answer(m queryMsg) queryReply {
 	case "snaps":
 		r.Snaps = s.Store.LightSnapshots()
 	case "samples":
-		r.Samples = cachedSamples(s.Store, m.Device, m.From, m.To)
+		r.Samples = cachedSamples(s.Store, m.Device, m.From, m.To, m.MinGap)
 	case "billing":
 		r.Roll = s.answerBilling(m)
 	case "events":

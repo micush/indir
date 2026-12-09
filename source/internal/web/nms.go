@@ -160,7 +160,16 @@ func (w *WebServer) handleNMSSeries(rw http.ResponseWriter, r *http.Request, s *
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	smp, errs := nms.Svc.MergedSamples(ctx, dev, from, to)
+	// a span that holds many times what the chart can draw (max points, each the average of a stretch) is read with the samples a
+	// quarter of a stretch apart: ninety days of one-minute samples are read as one in 54 (a week as one in 4).  The poll chart
+	// counts every poll, so it reads them all.
+	var minGap int64
+	if kind != "poll" {
+		if g := (to - from) / int64(max*4); g > int64(nms.Svc.PollEvery()/time.Second)*2 {
+			minGap = g
+		}
+	}
+	smp, errs := nms.Svc.MergedSamplesGap(ctx, dev, from, to, minGap)
 	if kind == "poll" {
 		ser := nms.EndGap(nms.Thin(nms.PollSeries(smp), max), to, int64(nms.Svc.PollEvery()/time.Second)*3)
 		core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"series": ser, "stats": nms.StatsOfPolls(smp), "from": from, "to": to, "node_errors": errs}})
@@ -168,6 +177,11 @@ func (w *WebServer) handleNMSSeries(rw http.ResponseWriter, r *http.Request, s *
 	}
 	smp = nms.DataOnly(smp)
 	gap := int64(nms.Svc.PollEvery()/time.Second) * 3
+	if minGap > 0 { // the samples are a stretch apart: a gap is more than two of them
+		if g := minGap*2 + int64(nms.Svc.PollEvery()/time.Second); g > gap {
+			gap = g
+		}
+	}
 	var ser nms.Series
 	switch kind {
 	case "if":
