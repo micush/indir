@@ -1,5 +1,27 @@
 # Changelog
 
+## [v236] - 2026-12-09 — Dashboard: a busy interface opens its device's Interfaces tab
+
+### Changed
+- Dashboard ▸ Busiest interfaces: clicking a row opens that device on its Interfaces tab (it opened the tab the device was last on).
+
+### Verified
+- `gofmt -l .`, `go build`, `go vet ./...`, `go test -race -count=1 ./...`, `CGO_ENABLED=0` vet and test, cross-compiles, `node --check` on every script. On the real daemon (with a busy interface put into the dashboard answer, as the test config has no traffic): a click on the row opens the device on the Interfaces tab.
+
+### Not verified
+- Nothing else.
+
+## [v235] - 2026-12-09 — Dashboard: an event opens its device's Events tab
+
+### Changed
+- Dashboard ▸ Events: clicking an event (the row, or the device name) opens that device on its Events tab. It used to open the device on whichever tab it was last on.
+
+### Verified
+- `gofmt -l .`, `go build`, `go vet ./...`, `go test -race -count=1 ./...`, `CGO_ENABLED=0` vet and test, cross-compiles, `node --check` on every script. On the real daemon: a click on an event of the Dashboard feed opens Devices on the Events tab.
+
+### Not verified
+- Nothing else.
+
 ## [v234] - 2026-12-09 — A web check: platform "HTTP(S) check"
 
 ### Added

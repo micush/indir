@@ -1209,6 +1209,7 @@ button.dash-tile { cursor: pointer; }
 .fd-dot.sev-bad { background: var(--g-bad); box-shadow: 0 0 0 3px var(--bad-bg); } .fd-dot.sev-warn { background: var(--g-warn); box-shadow: 0 0 0 3px var(--warn-bg); }
 .fd-dot.sev-ok { background: var(--g-ok); box-shadow: 0 0 0 3px var(--ok-bg); } .fd-dot.sev-info { background: var(--t1); box-shadow: 0 0 0 3px var(--info-bg); }
 .fd-when { color: var(--muted); font-variant-numeric: tabular-nums; } .fd-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.dash-feed li.clk { cursor: pointer; } .dash-feed li.clk:hover a { color: var(--accent); }
 .dash-feed a { font-weight: 600; color: var(--text); text-decoration: none; } .dash-feed a:hover { color: var(--accent); }
 
 /* the cluster */

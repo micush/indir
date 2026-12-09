@@ -243,7 +243,7 @@ VIEWS.dashboard = (() => {
     return card("span-5 dash-pair", "Busiest interfaces", "right now",
       l.length ? h("ol", { class: "dash-top" }, l.map((x, i) => {
         const u = Math.max(x.in_util == null ? -1 : x.in_util, x.out_util == null ? -1 : x.out_util);
-        return h("li", { onclick: () => NMS.open(x.device), title: x.device + " " + x.name + (x.desc ? " (" + x.desc + ")" : "") + (x.speed_mbps ? " · " + x.speed_mbps + " Mb/s link" : "") },
+        return h("li", { onclick: () => VIEWS.devices.openAt(x.device, "Interfaces"), title: x.device + " " + x.name + (x.desc ? " (" + x.desc + ")" : "") + (x.speed_mbps ? " · " + x.speed_mbps + " Mb/s link" : "") },
           h("span", { class: "dt-rank" }, i + 1),
           h("span", { class: "dt-name" }, h("b", {}, x.device), " ", x.name, x.desc ? h("span", { class: "dt-desc" }, " · " + x.desc) : null),
           u >= 0 ? h("span", { class: "dt-util lv-" + level(u) }, NMS.pct(u)) : h("span", { class: "dt-util" }, ""),
@@ -290,9 +290,9 @@ VIEWS.dashboard = (() => {
     return card("span-7 dash-pair", "Events", total + " in the last 24 hours" + (probs ? " · " + probs + " problems" : ""),
       sv("svg", { class: "dash-ev", viewBox: `0 0 ${W} ${H + 16}`, preserveAspectRatio: "none", role: "img", "aria-label": "Events by hour" }, bars,
         hrs.map((x, i) => (i % 6 === 0 ? sv("text", { x: i * bw + 2, y: H + 13, class: "tp-ax" }, hhmm(x.t)) : null))),
-      (d.recent || []).length ? h("ul", { class: "dash-feed" }, d.recent.slice(0, 7).map((e, i) => h("li", { style: drawn ? null : "animation-delay:" + (300 + i * 60) + "ms" },
+      (d.recent || []).length ? h("ul", { class: "dash-feed" }, d.recent.slice(0, 7).map((e, i) => h("li", { class: "clk", title: "Open the device's events", style: drawn ? null : "animation-delay:" + (300 + i * 60) + "ms", onclick: () => VIEWS.devices.openAt(e.device, "Events") },
         h("i", { class: "fd-dot sev-" + (e.severity || "info") }), h("span", { class: "fd-when" }, NMS.ago(e.t)),
-        h("a", { href: "#", onclick: (ev) => { ev.preventDefault(); NMS.open(e.device); } }, e.device), h("span", { class: "fd-text", title: e.text + (e.node ? " · " + (nodes[e.node] || e.node) : "") }, e.text))))
+        h("a", { href: "#", onclick: (ev) => ev.preventDefault() }, e.device), h("span", { class: "fd-text", title: e.text + (e.node ? " · " + (nodes[e.node] || e.node) : "") }, e.text))))
         : h("div", { class: "dash-empty" }, "Nothing has changed."));
   }
 
