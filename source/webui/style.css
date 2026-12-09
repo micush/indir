@@ -1218,6 +1218,7 @@ button.dash-tile { cursor: pointer; }
 .dash-nodes { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: .5rem; }
 .dash-node { position: relative; padding: .55rem .7rem .55rem 2rem; border-radius: 10px; background: var(--surface-2); font-size: .86rem; }
 .dash-node.down { background: var(--bad-bg); }
+.dash-node.clk { cursor: pointer; } .dash-node.clk:hover { background: var(--border); } .dash-node.clk:focus-visible { outline: 2px solid var(--accent); }
 .dash-node-s { color: var(--muted); font-size: .76rem; }
 .dn-pulse { position: absolute; left: .75rem; top: .85rem; width: .6rem; height: .6rem; border-radius: 50%; background: var(--g-ok); }
 .dn-pulse::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--g-ok); animation: dash-ping 2s cubic-bezier(0, 0, .2, 1) infinite; }

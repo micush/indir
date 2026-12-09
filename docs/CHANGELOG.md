@@ -1,5 +1,16 @@
 # Changelog
 
+## [v238] - 2026-12-09 — Dashboard: a cluster node opens in Monitor ▸ Node
+
+### Changed
+- Dashboard ▸ Cluster: clicking a node (or Enter on it) opens Monitor ▸ Node for that node: the node picker is set to it, or to this node when it is the one you are signed in to. A node that does not answer is not a link.
+
+### Verified
+- `gofmt -l .`, `go build`, `go vet ./...`, `go test -race -count=1 ./...`, `CGO_ENABLED=0` vet and test, cross-compiles, `node --check` on every script. On the real daemon: a click on this node opens Monitor ▸ Node on this node; with a second node added to the cluster answer in the browser, a click on it opens Monitor ▸ Node with that node as the target (its page then fails, as the node does not exist).
+
+### Not verified
+- Not with a second real node.
+
 ## [v237] - 2026-12-09 — Dashboard: a busy interface opens expanded
 
 ### Changed

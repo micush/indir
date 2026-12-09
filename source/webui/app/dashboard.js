@@ -297,12 +297,14 @@ VIEWS.dashboard = (() => {
   }
 
   // ── the cluster: its nodes, its gateways and what the assistants asked ──
+  // a node: Monitor ▸ Node, driving that node (this one when it is the node you are signed in to)
+  function goNode(p) { selectTab("host"); setTarget(p.self ? null : p.addr); }
   function clusterCard(cl, gws, mcp) {
     const peers = (cl && cl.peers) || [];
     const hours = ((mcp && mcp.hours) || []).slice(-24), mx = Math.max(1, ...hours.map((x) => x.calls)), calls = hours.reduce((a, x) => a + x.calls, 0);
     return card("span-12", "Cluster", peers.length ? peers.length + (peers.length === 1 ? " node" : " nodes") + " · " + gws.length + (gws.length === 1 ? " gateway" : " gateways") : "",
       h("div", { class: "dash-cluster" },
-        h("div", { class: "dash-nodes" }, peers.map((p) => h("div", { class: "dash-node" + (p.reachable ? "" : " down") },
+        h("div", { class: "dash-nodes" }, peers.map((p) => h("div", { class: "dash-node" + (p.reachable ? " clk" : " down"), ...(p.reachable ? { role: "button", tabindex: "0", title: "Open " + (p.hostname || p.addr) + " in Monitor ▸ Node", onclick: () => goNode(p), onkeydown: (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); goNode(p); } } } : {}) },
           h("span", { class: "dn-pulse" + (p.reachable ? "" : " down") }),
           h("div", {}, h("b", {}, p.hostname || p.addr), p.self ? h("span", { class: "dash-chip" }, "this node") : null, p.is_primary ? h("span", { class: "dash-chip pri" }, "primary") : null),
           h("div", { class: "dash-node-s" }, (p.reachable ? "v" + p.version : "unreachable") + (p.updating ? " · updating" : ""))))),
