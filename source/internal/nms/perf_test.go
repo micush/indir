@@ -254,3 +254,56 @@ func TestSamplesGapPollsWithoutCounters(t *testing.T) {
 		}
 	}
 }
+
+func BenchmarkSearchHere300(b *testing.B) {
+	st, _ := NewStore(b.TempDir())
+	for i := 0; i < 300; i++ {
+		sn := perfSnap(56, 1000)
+		sn.Device = fmt.Sprintf("sw%03d", i)
+		for k := 0; k < 200; k++ {
+			sn.Routes = append(sn.Routes, device.Route{Prefix: fmt.Sprintf("10.%d.%d.0/24", i%250, k), NextHop: "10.0.0.1", Interface: "1/1/1", Protocol: "bgp"})
+		}
+		sn.Facts = &device.Facts{Hostname: sn.Device, Vendor: "Aruba", Model: "8360"}
+		st.SaveSnapshot(sn)
+	}
+	s := &Service{Store: st, devs: map[string]*devState{}}
+	q := ParseQuery("10.77.5.1")
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		s.searchHere(q)
+	}
+}
+
+// What a search reads of a snapshot is the same with and without the interfaces' properties and counters.
+func TestStripPortExtras(t *testing.T) {
+	sn := perfSnap(5, 1000)
+	sn.Routes = []device.Route{{Prefix: "10.0.0.0/24", NextHop: "10.0.0.1"}}
+	sn.Facts = &device.Facts{Hostname: "a\"b{c}", Vendor: "x"}
+	sn.Ports[0].Description = `has "properties": and {braces} in it`
+	sn.Ports[2].Properties = nil
+	sn.Ports[3].Counters = device.Counters{}
+	b, _ := json.Marshal(sn)
+	var full, lite Snapshot
+	if err := json.Unmarshal(b, &full); err != nil {
+		t.Fatal(err)
+	}
+	sb := stripPortExtras(b)
+	if len(sb) > len(b)/3 {
+		t.Errorf("%d of %d bytes left", len(sb), len(b))
+	}
+	if err := json.Unmarshal(sb, &lite); err != nil {
+		t.Fatal(err, string(sb[:300]))
+	}
+	for i := range full.Ports {
+		full.Ports[i].Properties, full.Ports[i].Counters = nil, device.Counters{}
+	}
+	fj, _ := json.Marshal(full)
+	lj, _ := json.Marshal(lite)
+	if string(fj) != string(lj) {
+		t.Errorf("differs:\n%s\n%s", fj[:400], lj[:400])
+	}
+	if string(stripPortExtras([]byte(`{"a":"unfinished`))) != `{"a":"unfinished` {
+		t.Error("odd input changed")
+	}
+}

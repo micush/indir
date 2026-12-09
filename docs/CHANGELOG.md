@@ -1,5 +1,17 @@
 # Changelog
 
+## [v247] - 2026-12-09 — The global search is 12 times quicker on a node with many devices
+
+### Changed
+- A search read and decoded every snapshot file the node keeps (a 56-port switch: 100 KB, nine tenths of it the interfaces' properties and counters, which the search does not look in). On a node with 300 switches that was half a second and 280 MB of garbage for every search, on every node, at once. The search now takes those two parts out of the text before decoding it (a test checks that what is left reads the same), and keeps what it read for 30 seconds (up to 8 MB of text), so that the next go at the same search, typed a letter further, does not read the files again. 300 switches: 515 ms and 282 MB before, 160 ms and 85 MB with the first change, 42 ms and 19 MB with both (the second go).
+
+### Verified
+- Benchmark before and after (perf_test.go); unit test of the stripping, with braces and quoted key names in the text; gofmt, vet, tests.
+
+### Not verified
+- Not timed on a cluster. Search time is also the slowest node's: a node that is down or slow is waited for up to 2 seconds once it has failed (20 seconds the first time). A hit may be up to 30 seconds old.
+- Not done: the events of the last seven days are still read in full by every search; the hits that are an address or a prefix are worked out for every route of every device.
+
 ## [v246] - 2026-12-09 — The week's charts are whole again
 
 ### Fixed

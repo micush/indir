@@ -386,7 +386,7 @@ func SearchEvents(evs []Event, q Query) []Hit {
 // searchHere is this node's part of a search: the newest snapshot it keeps of each device, and its events.
 func (s *Service) searchHere(q Query) []Hit {
 	var out []Hit
-	for _, sn := range s.Store.Snapshots() {
+	for _, sn := range s.Store.SnapshotsForSearch() {
 		s.mu.Lock()
 		if st := s.devs[sn.Device]; st != nil && st.last != nil && st.last.At >= sn.At {
 			sn = st.last
