@@ -1,5 +1,16 @@
 # Changelog
 
+## [v237] - 2026-12-09 — Dashboard: a busy interface opens expanded
+
+### Changed
+- Dashboard ▸ Busiest interfaces: a click opens the device on its Interfaces tab with that interface already open (its charts under it) and scrolled into view.
+
+### Verified
+- `gofmt -l .`, `go build`, `go vet ./...`, `go test -race -count=1 ./...`, `CGO_ENABLED=0` vet and test, cross-compiles, `node --check` on every script. On the real daemon (a device with 60 interfaces and a busy one, the 48th, put into the answers in the browser): the click opens the Interfaces tab, the interface is open with its charts row, and it is in view.
+
+### Not verified
+- Nothing else.
+
 ## [v236] - 2026-12-09 — Dashboard: a busy interface opens its device's Interfaces tab
 
 ### Changed

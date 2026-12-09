@@ -570,11 +570,11 @@ VIEWS.devices = (() => {
   // ── one device ──
   let dev = null, devData = null, tabEls = null;
   let shownDev = null;   // the device whose page is on screen: the next refresh of it is drawn aside and swapped in, in place
-  function open(name, tab) {
+  function open(name, tab, ifName) {   // ifName: on the Interfaces tab, that interface is open
     // a device with alerts opens on its Alerts tab, one without on Health; a caller that names a tab gets that tab
     const want = tab || ((alerting[name] || []).length ? "Alerts" : "Health"), i = TABS.indexOf(want);   // (a tab the device does not have: its first one)
     if (i >= 0) kept.tab = i;
-    dev = name; devData = null; shownDev = null; kept.ifSel = null; kept.probeSel = null; kept.portSel = null; draw(); load(); }
+    dev = name; devData = null; shownDev = null; kept.ifSel = ifName || null; kept.ifScroll = !!ifName; kept.probeSel = null; kept.portSel = null; draw(); load(); }
   function back() { dev = null; devData = null; shownDev = null; draw(); load(); }
   // Configs hold what the network keeps secret: only a read/write account is offered the tab (the server refuses a read-only one too)
   const TABS = ["Health", "Interfaces", "Services", "Ports", "Neighbors", "Layer 2", "SLA", "Inventory", "Routing", "Wireless", "Flows", "Logs", "Polling", "Events", "Alerts"].concat(state.session && state.session.read_only ? [] : ["Configs"]);
@@ -821,6 +821,7 @@ VIEWS.devices = (() => {
       clear(el).append(tableCard("Interfaces", ["Name", "Description", "Tags", "Addresses", "State", "Speed", "In", "Out", "In use", "Out use", "Errors", "Discards"], rows,
         () => [["Name", "Description", "Tags", "Addresses", "Admin up", "Oper up", "Speed (Mb/s)", "In (b/s)", "Out (b/s)", "Errors (/s)", "Discards (/s)"], ...ports.map((p) => { const r = rates[p.name] || {}; return [p.name, p.description || "", (itags[p.name] || []).join(" "), (p.addresses || []).join(" "), p.admin_up, p.oper_up, p.speed_mbps || "", r.in_bps ?? "", r.out_bps ?? "", r.in_err + r.out_err || "", r.in_disc + r.out_disc || ""]; })], [5, 6, 7, 8, 9, 10, 11], "tight nmsports"),
         ...(kept.ifSel ? [] : [h("p", { class: "hint" }, "Click an interface to see its traffic over time under it; point at a chart to enlarge it. Right-click one to set the rate your provider sells on it or to tag it (a bill can charge every interface with a tag).")]));
+      if (kept.ifScroll) { kept.ifScroll = false; const t = el.querySelector("tr.sel"); if (t) t.scrollIntoView({ block: "center" }); }   // opened from the Dashboard: the interface is in view
       if (!kept.ifSel) return;
       charts.append(h("div", { class: "empty" }, "Loading…"));
       try {
@@ -1428,7 +1429,7 @@ VIEWS.devices = (() => {
     async poll() { if (!busy && Date.now() - lastAt >= (dev ? 30000 : REFRESH_MS)) await load(); },
     open(name) { selectTab("devices"); open(name); },
     // openAt: a device on one of its tabs (the global search: "Routing", "Interfaces", …; "" keeps the tab it was on)
-    openAt(name, tab) { selectTab("devices"); open(name, TABS.includes(tab) ? tab : TABS[kept.tab]); },
+    openAt(name, tab, ifName) { selectTab("devices"); open(name, TABS.includes(tab) ? tab : TABS[kept.tab], ifName); },
     // all: Devices on the list of all devices (not the device last opened)
     // (the device is dropped first, so the list is drawn straight away and never the device for a moment)
     all() { dev = null; devData = null; selectTab("devices"); },

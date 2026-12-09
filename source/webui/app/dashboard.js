@@ -243,7 +243,7 @@ VIEWS.dashboard = (() => {
     return card("span-5 dash-pair", "Busiest interfaces", "right now",
       l.length ? h("ol", { class: "dash-top" }, l.map((x, i) => {
         const u = Math.max(x.in_util == null ? -1 : x.in_util, x.out_util == null ? -1 : x.out_util);
-        return h("li", { onclick: () => VIEWS.devices.openAt(x.device, "Interfaces"), title: x.device + " " + x.name + (x.desc ? " (" + x.desc + ")" : "") + (x.speed_mbps ? " · " + x.speed_mbps + " Mb/s link" : "") },
+        return h("li", { onclick: () => VIEWS.devices.openAt(x.device, "Interfaces", x.name), title: x.device + " " + x.name + (x.desc ? " (" + x.desc + ")" : "") + (x.speed_mbps ? " · " + x.speed_mbps + " Mb/s link" : "") },
           h("span", { class: "dt-rank" }, i + 1),
           h("span", { class: "dt-name" }, h("b", {}, x.device), " ", x.name, x.desc ? h("span", { class: "dt-desc" }, " · " + x.desc) : null),
           u >= 0 ? h("span", { class: "dt-util lv-" + level(u) }, NMS.pct(u)) : h("span", { class: "dt-util" }, ""),
