@@ -795,7 +795,7 @@ VIEWS.devices = (() => {
       const rates = devData.rates || {};
       const lrates = devData.link_rates || {};
       const itags = devData.if_tags || {};
-      const ports = sn.ports || [];
+      const ports = [...(sn.ports || [])].sort((x, y) => x.name.localeCompare(y.name, undefined, { numeric: true })); // 1/1/2 before 1/1/10
       const rateTxt = (m) => (m >= 1000 ? m / 1000 + " Gb/s" : m + " Mb/s");
       // A click on an interface opens its charts in a row of their own just under it, small and side by side; a click on it
       // again closes them.  Pointing at a chart shows it large over the page until the pointer leaves it.

@@ -1,5 +1,16 @@
 # Changelog
 
+## [v243] - 2026-12-09 — Interfaces are in numerical order
+
+### Fixed
+- The Interfaces tab listed names as text (1/1/1, 1/1/10, 1/1/11 ... 1/1/2). The numbers in a name are now compared as numbers (1/1/2 before 1/1/10), also in the CSV download.
+
+### Verified
+- node --check, build, name order tried on AOS-CX style names.
+
+### Not verified
+- Not clicked through on a running daemon.
+
 ## [v242] - 2026-12-09 — A device's page no longer waits for the rates
 
 ### Fixed
