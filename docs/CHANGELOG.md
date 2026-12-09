@@ -1,5 +1,13 @@
 # Changelog
 
+## [v242] - 2026-12-09 — A device's page no longer waits for the rates
+
+### Fixed
+- A device's page could sit on "Loading..." for 15 seconds or more. The page asked the nodes for the snapshot and, at the same time, for the last two samples (the traffic rates), and waited for both. A device with no sample in the last three polls, or a node slow to answer, made the second ask wait for every node up to 20 seconds although the snapshot was there. The page now waits at most 2 seconds for the rates after the snapshot and shows without them; the next refresh has them.
+
+### Not verified
+- That this is the delay on your cluster. A request over 3 seconds is logged with its steps (and is in the bundle's request-timings.json): the step "rates (samples from the nodes)" or a node that took long will say which node is slow.
+
 ## [v241] - 2026-12-09 — A poll that finds no interfaces keeps the last list
 
 ### Fixed

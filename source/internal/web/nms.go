@@ -120,7 +120,14 @@ func (w *WebServer) handleNMSDevice(rw http.ResponseWriter, r *http.Request, s *
 	t1 := time.Now()
 	sn, owner, views, errs := nms.Svc.Device(ctx, name)
 	tr.Step(t1, "snapshot from the nodes")
-	rates := <-ratesCh
+	// the rates are a nicety: a node that is slow to hand over its samples (or a device with none in the last minutes, which makes
+	// the call wait for every node) does not hold the page up, which has the snapshot already
+	var rates map[string]nms.IfRate
+	select {
+	case rates = <-ratesCh:
+	case <-time.After(2 * time.Second):
+		tr.Step(t1, "rates not waited for")
+	}
 	t2 := time.Now()
 	platform, disabled := "", false
 	var watch []string // the services chosen to watch (the device's option services): what is configured, whether or not a poll has read them yet
