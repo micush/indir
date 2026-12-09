@@ -1,5 +1,21 @@
 # Changelog
 
+## [v244] - 2026-12-09 — Faster reading of the samples, for the charts and the dashboard
+
+Profiled the polling, storing, comparing, copying and reading paths with benchmarks (internal/nms/perf_test.go) on a 56-port switch. Polling, comparing and saving cost milliseconds. Reading samples back was the cost: a week of one device took 0.77 s and 160 MB, and the Dashboard reads six hours of every device every minute.
+
+### Changed
+- Reading a sample's interface counters (nearly all of a line) no longer goes through encoding/json: a week of a 56-port switch reads in 0.12 s and 86 MB (was 0.77 s, 160 MB), a day in 17 ms (was 103 ms). Anything the plain reader does not expect is read by encoding/json as before; a test compares the two.
+- The charts of one device page asked for the same samples once each. Requests for the same device and span (to 15 seconds) now share one read, and a read of up to 20 000 samples is kept for 10 seconds for the ones that follow.
+- The events of one device are looked up without reading the other devices' lines of the file.
+
+### Verified
+- Benchmarks before and after; gofmt, vet, five architectures, tests (also with -race) of the nms package.
+
+### Not verified
+- Not measured on a running cluster. A chart now shows samples up to 10 seconds old.
+- Not done: a 90-day chart of a large switch still reads every sample (over 1 GB at 56 ports for a minute's interval); reading every Nth line for long spans would need the gaps handled in the series.
+
 ## [v243] - 2026-12-09 — Interfaces are in numerical order
 
 ### Fixed

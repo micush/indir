@@ -1,0 +1,195 @@
+package nms
+
+import (
+	"encoding/json"
+	"fmt"
+	"testing"
+
+	"indir/device"
+)
+
+func perfSnap(n int, at int64) *Snapshot {
+	sn := &Snapshot{Device: "sw1", Node: "n1", At: at, Status: "ok", PortsAt: at, FactsAt: at}
+	for i := 0; i < n; i++ {
+		st := map[string]any{}
+		cf := map[string]any{}
+		for k := 0; k < 40; k++ {
+			st[fmt.Sprint("attr_", k)] = fmt.Sprint("value ", k, " of ", i)
+			cf[fmt.Sprint("cfg_", k)] = k * i
+		}
+		up := true
+		sn.Ports = append(sn.Ports, device.Port{Interface: device.Interface{Name: fmt.Sprintf("1/1/%d", i), Description: "uplink", AdminUp: &up, OperUp: &up, SpeedMbps: 25000, MAC: "aa:bb:cc:dd:ee:ff"},
+			Counters:   device.Counters{InOctets: int64(i) * at, OutOctets: int64(i) * at, InPackets: at, All: map[string]any{"rx_bytes": at, "tx_bytes": at, "rx_dropped": 1, "tx_dropped": 2}},
+			Properties: map[string]any{"status": st, "configuration": cf}})
+	}
+	return sn
+}
+
+func perfSample(at int64, n int) Sample {
+	s := Sample{T: at, Node: "n1", If: map[string][10]int64{}}
+	for i := 0; i < n; i++ {
+		s.If[fmt.Sprintf("1/1/%d", i)] = [10]int64{at * 100, at * 90, at, at, 0, 0, 0, 0, 0, 0}
+	}
+	return s
+}
+
+func BenchmarkSnapshotMarshal(b *testing.B) {
+	sn := perfSnap(56, 1000)
+	j, _ := json.Marshal(sn)
+	b.SetBytes(int64(len(j)))
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		json.Marshal(sn)
+	}
+}
+
+func BenchmarkSnapshotUnmarshal(b *testing.B) {
+	j, _ := json.Marshal(perfSnap(56, 1000))
+	b.SetBytes(int64(len(j)))
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		var s Snapshot
+		json.Unmarshal(j, &s)
+	}
+}
+
+func BenchmarkChanges(b *testing.B) {
+	o, n := perfSnap(56, 1000), perfSnap(56, 1060)
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		Changes(o, n)
+	}
+}
+
+func BenchmarkSampleOf(b *testing.B) {
+	n := perfSnap(56, 1060)
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		SampleOf(n)
+	}
+}
+
+func BenchmarkLight(b *testing.B) {
+	n := perfSnap(56, 1060)
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		light(n)
+	}
+}
+
+func BenchmarkSaveSnapshot(b *testing.B) {
+	st, _ := NewStore(b.TempDir())
+	n := perfSnap(56, 1060)
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		st.SaveSnapshot(n)
+	}
+}
+
+func BenchmarkAppend(b *testing.B) {
+	st, _ := NewStore(b.TempDir())
+	s := perfSample(86400*20000+5, 56)
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		st.Append("sw1", s)
+	}
+}
+
+func perfStore(b *testing.B, days int) (*Store, int64, int64) {
+	st, _ := NewStore(b.TempDir())
+	t0 := int64(86400 * 20000)
+	for d := 0; d < days; d++ {
+		for k := 0; k < 1440; k++ {
+			st.Append("sw1", perfSample(t0+int64(d*86400+k*60), 56))
+		}
+	}
+	return st, t0, t0 + int64(days*86400)
+}
+
+func BenchmarkSamplesDay(b *testing.B) {
+	st, t0, t1 := perfStore(b, 1)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		st.Samples("sw1", t0, t1)
+	}
+}
+
+func BenchmarkSamples7d(b *testing.B) {
+	st, t0, t1 := perfStore(b, 7)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		st.Samples("sw1", t0, t1)
+	}
+}
+
+func BenchmarkIfSeries7d(b *testing.B) {
+	st, t0, t1 := perfStore(b, 7)
+	smp := st.Samples("sw1", t0, t1)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		ser := IfSeriesRates(DataOnly(smp), "1/1/7", 180, device.LinkRate{})
+		Thin(ser, 600)
+	}
+}
+
+func BenchmarkSplitBatch(b *testing.B) {
+	bt := &replBatch{From: "n", Samples: map[string][]Sample{}, Snaps: map[string]*Snapshot{}}
+	for d := 0; d < 40; d++ {
+		name := fmt.Sprintf("sw%02d", d)
+		bt.Snaps[name] = perfSnap(56, 1000)
+		bt.Samples[name] = []Sample{perfSample(1000, 56), perfSample(1060, 56)}
+	}
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		splitBatch(bt, replMaxBytes)
+	}
+}
+
+func TestCachedSamplesShared(t *testing.T) {
+	st, _ := NewStore(t.TempDir())
+	t0 := int64(86400 * 20000)
+	for k := 0; k < 10; k++ {
+		st.Append("sw1", Sample{T: t0 + int64(k*60)})
+	}
+	a := cachedSamples(st, "sw1", t0, t0+600)
+	b := cachedSamples(st, "sw1", t0+1, t0+601)
+	if len(a) != 10 || len(b) != 10 || &a[0] != &b[0] {
+		t.Fatalf("%d %d, not one read", len(a), len(b))
+	}
+	if c := cachedSamples(st, "sw2", t0, t0+600); len(c) != 0 {
+		t.Fatal("another device")
+	}
+}
+
+func BenchmarkSamplesLast3min(b *testing.B) {
+	st, t0, t1 := perfStore(b, 1)
+	_ = t0
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		st.Samples("sw1", t1-180-3600*12, t1-3600*12)
+	}
+}
+
+func TestEventsByDevice(t *testing.T) {
+	st, _ := NewStore(t.TempDir())
+	var evs []Event
+	for i := 0; i < 50; i++ {
+		evs = append(evs, Event{T: int64(100 + i), Device: fmt.Sprint("sw", i%5), Kind: "k", Severity: "info", Text: `a "device":"sw1" in the text`})
+	}
+	if err := st.AddEvents(evs); err != nil {
+		t.Fatal(err)
+	}
+	if got := st.Events("sw1", 0, 1000, 0); len(got) != 10 {
+		t.Fatalf("%d", len(got))
+	}
+	if got := st.Events("sw", 0, 1000, 0); len(got) != 0 {
+		t.Fatalf("a part of a name: %d", len(got))
+	}
+	if got := st.Events("", 0, 1000, 0); len(got) != 50 {
+		t.Fatalf("all: %d", len(got))
+	}
+}

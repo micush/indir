@@ -141,7 +141,7 @@ func (s *Service) answer(m queryMsg) queryReply {
 	case "snaps":
 		r.Snaps = s.Store.LightSnapshots()
 	case "samples":
-		r.Samples = s.Store.Samples(m.Device, m.From, m.To)
+		r.Samples = cachedSamples(s.Store, m.Device, m.From, m.To)
 	case "billing":
 		r.Roll = s.answerBilling(m)
 	case "events":

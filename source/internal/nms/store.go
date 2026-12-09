@@ -35,7 +35,7 @@ import (
 type Sample struct {
 	T     int64                  `json:"t"`
 	Node  string                 `json:"n,omitempty"`
-	If    map[string][10]int64   `json:"if,omitempty"`
+	If    IfCounters             `json:"if,omitempty"`
 	CPU   *float64               `json:"cpu,omitempty"`
 	Mem   *float64               `json:"mem,omitempty"`
 	Sens  map[string]float64     `json:"sens,omitempty"`
@@ -235,6 +235,7 @@ func readSamples(path string, from, to int64) []Sample {
 		r = gz
 	}
 	var out []Sample
+	in := &ifIntern{}
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 1<<20), 64<<20)
 	for sc.Scan() {
@@ -243,7 +244,12 @@ func readSamples(path string, from, to int64) []Sample {
 			continue
 		}
 		var x Sample
-		if json.Unmarshal(sc.Bytes(), &x) != nil || x.T < from || x.T > to {
+		if rest, m, ok := splitIf(sc.Bytes(), in); ok {
+			if json.Unmarshal(rest, &x) != nil || x.T < from || x.T > to {
+				continue
+			}
+			x.If = m
+		} else if json.Unmarshal(sc.Bytes(), &x) != nil || x.T < from || x.T > to {
 			continue // a line cut short by a crash is skipped
 		}
 		out = append(out, x)
@@ -373,6 +379,12 @@ func (s *Store) AddEvents(evs []Event) error {
 // Events reads the events from..to of one device ("" for all), newest first, at most max.
 func (s *Store) Events(dev string, from, to int64, max int) []Event {
 	var out []Event
+	var want []byte
+	if dev != "" {
+		if j, err := json.Marshal(dev); err == nil {
+			want = append([]byte(`"device":`), j...)
+		}
+	}
 	for _, n := range []string{"events.1.jsonl", "events.jsonl"} {
 		f, err := os.Open(filepath.Join(s.dir, n))
 		if err != nil {
@@ -381,6 +393,9 @@ func (s *Store) Events(dev string, from, to int64, max int) []Event {
 		sc := bufio.NewScanner(f)
 		sc.Buffer(make([]byte, 0, 1<<16), 1<<20)
 		for sc.Scan() {
+			if want != nil && !bytes.Contains(sc.Bytes(), want) { // another device's line is not read (a line says its device as Marshal writes it)
+				continue
+			}
 			var e Event
 			if json.Unmarshal(sc.Bytes(), &e) != nil || e.T < from || e.T > to || (dev != "" && e.Device != dev) {
 				continue
