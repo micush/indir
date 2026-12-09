@@ -210,16 +210,16 @@ function tagPicker(list, onChange, tagsNow, label) {
   return el;
 }
 // The device platforms an NMS polls (device/): what the list says, by the stored name; a new device starts with the first.
-const PORT_DEF = { ios: "161", junos: "3443", technitium: "53443", linux: "22", windows: "22", winrm: "5986", proxmox: "8006", pdm: "8443", ping: "", dns: "53" };   // the API port of a platform that is not 443 (ping has none)
+const PORT_DEF = { ios: "161", junos: "3443", technitium: "53443", linux: "22", windows: "22", winrm: "5986", proxmox: "8006", pdm: "8443", ping: "", dns: "53", http: "" };   // the API port of a platform that is not 443 (ping has none)
 const portDef = (platform) => (platform in PORT_DEF ? PORT_DEF[platform] : "443");
-const NO_LOGIN = new Set(["tools", "ping", "dns"]);   // platforms that work without a login (device.NoLogin)
+const NO_LOGIN = new Set(["tools", "ping", "dns", "http"]);   // platforms that work without a login (device.NoLogin)
 const SERVICE_ADDR = { meraki: "api.meraki.com" };   // the API address of a platform that is a cloud service
 // how an SNMP device may be backed up: the option backup_platform
 const BACKUP_PLATFORMS = ["iosxe", "ios", "nxos", "eos", "aoscx", "junos", "fortios", "panos", "bigip"];
 const BACKUP_LABEL = { "": "(not backed up this way)", ios: "Cisco IOS (SSH)", iosxe: "Cisco IOS XE (SSH)", nxos: "Cisco NX-OS", eos: "Arista EOS", aoscx: "Aruba CX", junos: "Juniper Junos", fortios: "FortiOS", panos: "PAN-OS", bigip: "F5 BIG-IP" };
 const PLATFORM_LABEL = {
   aci: "Cisco ACI", aoscx: "ArubaOS-CX", bigip: "F5 BigIP", eos: "Arista EOS", fortios: "Fortinet FortiOS", ios: "SNMP (any vendor)", iosxe: "Cisco IOS-XE",
-  junos: "Juniper Junos", linux: "Linux (SSH)", meraki: "Cisco Meraki", nios: "Infoblox NIOS", nxos: "Cisco NX-OS", panos: "Palo Alto PanOS", dns: "DNS check", ping: "Ping (up or down)", technitium: "Technitium DNS", windows: "Windows (SSH)", winrm: "Windows (WinRM)",
+  junos: "Juniper Junos", linux: "Linux (SSH)", meraki: "Cisco Meraki", nios: "Infoblox NIOS", nxos: "Cisco NX-OS", panos: "Palo Alto PanOS", dns: "DNS check", http: "HTTP(S) check", ping: "Ping (up or down)", technitium: "Technitium DNS", windows: "Windows (SSH)", winrm: "Windows (WinRM)",
   flowdir: "FlowDirector (flows)", logdir: "LogDirector (logs)", cfgdir: "ConfigDirector (configs)",   // the collectors a device's Flows and Logs tabs read (nms/collect.go)
   // servers devices are imported from (IMPORT_FROM)
   observium: "Observium", ipfabric: "IP Fabric", centreon: "Centreon", panorama: "Palo Alto Panorama", proxmox: "Proxmox VE", pdm: "Proxmox Datacenter Manager", vcenter: "VMware vCenter",
@@ -230,6 +230,9 @@ const PLATFORM_LABEL = {
 const IMPORT_FROM = new Set(["observium", "ipfabric", "centreon", "panorama", "pdm", "afc", "unimus", "device42", "proxmox", "vcenter"]);
 const DNS_TYPES = ["A", "AAAA", "CNAME", "MX", "NS", "PTR", "SOA", "SRV", "TXT"];
 const DNS_KEYS = ["question", "type", "expect"];
+// An HTTP check's own fields (device/httpcheck.go); host, method and cert_days stay in the options line.
+const HTTP_KEYS = ["scheme", "path", "status", "expect"];
+const httpOptions = (v) => ({ ...(v.hs === "http" ? { scheme: "http" } : {}), ...(v.hp && v.hp !== "/" ? { path: v.hp } : {}), ...(v.ht ? { status: v.ht } : {}), ...(v.he ? { expect: v.he } : {}) });
 // A device's options as one line, key=value separated by spaces; a value with spaces is written in quotes.
 const fmtOpts = (o) => Object.entries(o || {}).map(([a, b]) => a + "=" + (/\s/.test(b) ? '"' + b + '"' : b)).join(" ");
 // parseOpts reads that line: the options, and whether something in it was not a key=value pair.

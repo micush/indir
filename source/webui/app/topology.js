@@ -714,10 +714,11 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
       const bare = NO_LOGIN.has(els.platform.value);   // ping: an address is all it takes, no port, options, certificate or login
       for (const k of ["many", "enable"]) if (els[k]) els[k].closest(".f").style.display = fresh ? "none" : "";
       for (const k of ["name", "platform", "address", "tags", "pin", "every"]) els[k].closest(".f").style.display = fresh ? "" : "none";
-      const dns = els.platform.value === "dns";
+      const dns = els.platform.value === "dns", web = els.platform.value === "http";
       for (const k of ["bkp", "bkl"]) els[k].closest(".f").style.display = fresh && els.platform.value === "ios" ? "" : "none";
-      for (const k of ["port", "opts", "cert", "login"]) els[k].closest(".f").style.display = fresh && (!bare || (dns && k === "port")) ? "" : "none";
+      for (const k of ["port", "opts", "cert", "login"]) els[k].closest(".f").style.display = fresh && (!bare || (dns && k === "port") || (web && k !== "login")) ? "" : "none";
       for (const k of ["dq", "dt", "de"]) els[k].closest(".f").style.display = fresh && dns ? "" : "none";
+      for (const k of ["hs", "hp", "ht", "he"]) els[k].closest(".f").style.display = fresh && web ? "" : "none";
       els.address.closest(".f").firstChild.textContent = dns ? "Server" : "Address";
       for (const k of ["user", "pass", "token"]) els[k].closest(".f").style.display = fresh && !bare && newLogin ? "" : "none";
       const lh = LOGIN_HINTS[els.platform.value] || LOGIN_HINT_DEF;
@@ -749,8 +750,12 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
       { k: "dq", l: "Question", v: pre && pre.platform === "dns" ? (pre.options || {}).question || "" : "", ph: "www.example.com", hint: "The name to ask for." },
       { k: "dt", l: "Record type", options: DNS_TYPES, v: ((pre && pre.platform === "dns" && (pre.options || {}).type) || "A").toUpperCase() },
       { k: "de", l: "Expected answer", v: pre && pre.platform === "dns" ? (pre.options || {}).expect || "" : "", ph: "10.0.0.5", hint: "Commas between several. Empty: any." },
+      { k: "hs", l: "Scheme", options: ["https", "http"], v: pre && pre.platform === "http" ? (pre.options || {}).scheme || "https" : "https" },
+      { k: "hp", l: "Path", v: pre && pre.platform === "http" ? (pre.options || {}).path || "" : "", ph: "/", hint: "Empty: /" },
+      { k: "ht", l: "Expected status", v: pre && pre.platform === "http" ? (pre.options || {}).status || "" : "", ph: "200-399", hint: "200, 200,204 or 200-299." },
+      { k: "he", l: "Expected text", v: pre && pre.platform === "http" ? (pre.options || {}).expect || "" : "", ph: "ok", hint: "Must be on the page. Empty: any." },
       { k: "port", l: "Port (optional)", v: pre && pre.port ? String(pre.port) : portDef(pre ? pre.platform : firstPlat), ph: "443" },
-      { k: "opts", l: "Options (optional)", v: pre && pre.platform !== "dns" ? fmtOpts(Object.fromEntries(Object.entries(pre.options || {}).filter(([a]) => !a.startsWith("backup_")))) : "", ph: "snmp_version=3 auth=sha256 priv=aes" },
+      { k: "opts", l: "Options (optional)", v: pre && pre.platform !== "dns" ? fmtOpts(Object.fromEntries(Object.entries(pre.options || {}).filter(([a]) => !a.startsWith("backup_") && !(pre.platform === "http" && HTTP_KEYS.includes(a))))) : "", ph: "snmp_version=3 auth=sha256 priv=aes" },
       { k: "tags", l: "Tags (optional)", v: pre ? (pre.tags || []).join(" ") : "", pills: () => [...new Set(["backup", ...((cv.cfg.settings && cv.cfg.settings.backup_tags) || []), ...((cv.cfg.settings && cv.cfg.settings.devices) || []).flatMap((x) => x.tags || [])])],
         hint: "Space or Enter adds a tag." },
       { k: "cert", l: "Certificate", options: ["skip check", "check"], v: pre && !pre.insecure ? "check" : "skip check", hint: "Skip allows self-signed API certificates." },
@@ -777,7 +782,9 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
       if (!v.address && SERVICE_ADDR[v.platform]) v.address = SERVICE_ADDR[v.platform];
       if (!v.address || /[\s/:@]/.test(v.address) && !v.address.includes("::") && v.address.split(":").length < 3) return "Give the address or host name, without a port or a scheme.";
       const bare = NO_LOGIN.has(v.platform);
-      if (bare) { if (v.platform !== "dns") v.port = ""; v.opts = ""; }
+      if (bare) { if (v.platform !== "dns" && v.platform !== "http") v.port = ""; if (v.platform !== "http") v.opts = ""; }
+      if (v.platform === "http" && v.hp && !v.hp.startsWith("/")) return "The path starts with /.";
+      if (v.platform === "http" && v.he.includes('"')) return "The expected text is written without quotes.";
       if (v.platform === "dns" && !v.dq.trim()) return "Give the question: the name to ask the server for.";
       if (v.platform === "dns" && v.de.includes('"')) return "The expected answer is written without quotes.";
       if (v.port && !(Number(v.port) >= 1 && Number(v.port) <= 65535)) return "The port is 1 to 65535.";
@@ -798,6 +805,7 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
         const p = parseOpts(v.opts);
         if (p.bad) return "Options are key=value pairs, e.g. snmp_version=3.";
         opts = p.opts;
+        if (v.platform === "http") opts = { ...opts, ...httpOptions(v) };
       }
       if (v.platform === "ios" && v.bkp) { opts.backup_platform = v.bkp; if (v.bkl) opts.backup_login = v.bkl; }
       if (Object.keys(opts).length) x.options = opts; else delete x.options;

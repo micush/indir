@@ -441,8 +441,11 @@ func (s *Service) pollOne(ctx context.Context, d device.Device, c device.Credent
 	if _, ok := nu.Errors["dns"]; ok {
 		pingBad = true
 	}
+	if _, ok := nu.Errors["http"]; ok {
+		pingBad = true
+	}
 	switch {
-	case pingBad: // a ping device that does not answer, or a DNS check that fails, is down
+	case pingBad: // a ping device that does not answer, or a DNS or HTTP check that fails, is down
 		nu.Status = "bad"
 		nu.Detail = firstError(nu.Errors)
 	case asked > 0 && failed == asked, portsBad && (factsBad || !slow): // nothing answered, or the interfaces (and on a slow poll the facts) did not: a driver may answer its other reads from nothing
@@ -543,7 +546,7 @@ func pollLimit(every time.Duration, slow bool, lastMS int64, explicit time.Durat
 }
 
 func firstError(m map[string]string) string {
-	for _, k := range []string{"login", "ping", "dns", "ports", "interfaces", "resources", "sla", "members", "neighbors", "peers", "routing", "wireless", "services", "facts", "inventory", "routes"} {
+	for _, k := range []string{"login", "ping", "dns", "http", "ports", "interfaces", "resources", "sla", "members", "neighbors", "peers", "routing", "wireless", "services", "facts", "inventory", "routes"} {
 		if e, ok := m[k]; ok {
 			return k + ": " + strings.TrimPrefix(e, k+": ") // a driver that names the read itself is not named twice ("resources: resources: …")
 		}
@@ -654,9 +657,9 @@ func (s *Service) read(ctx context.Context, d device.Device, c device.Credential
 		start("ping")
 		rtt, err := r.Reach(ctx)
 		what, kind, target := "ping", "icmp echo", d.Address
-		if p, ok := drv.(interface{ ProbeAs() (string, string) }); ok { // a DNS check
+		if p, ok := drv.(interface{ ProbeAs() (string, string) }); ok { // a DNS or an HTTP check
 			kind, target = p.ProbeAs()
-			what = "dns"
+			what = d.Platform
 		}
 		if err != nil {
 			fail(what, err)

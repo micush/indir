@@ -164,7 +164,7 @@ type Reacher interface {
 
 // NoLogin says whether a platform works without a login: the tools run on the node, and ping needs none.
 func NoLogin(platform string) bool {
-	return platform == "tools" || platform == "ping" || platform == "dns"
+	return platform == "tools" || platform == "ping" || platform == "dns" || platform == "http"
 }
 
 // Factory makes the driver of a platform for one device.
@@ -294,6 +294,11 @@ func Validate(devs []Device, creds []Credential) error {
 		}
 		if d.Platform == "dns" {
 			if _, _, _, err := dnsQuestion(d.Options); err != nil {
+				return fmt.Errorf("device %s: %v", d.Name, err)
+			}
+		}
+		if d.Platform == "http" {
+			if _, err := httpOptions(d.Options); err != nil {
 				return fmt.Errorf("device %s: %v", d.Name, err)
 			}
 		}

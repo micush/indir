@@ -1,5 +1,18 @@
 # Changelog
 
+## [v234] - 2026-12-09 — A web check: platform "HTTP(S) check"
+
+### Added
+- A device platform `http` (HTTP(S) check), beside Ping and DNS check: it asks a web server for one page and is down when the server does not answer, answers with a status that is not expected, lacks the text the page must hold, or has a certificate that ends in fewer than 14 days. It needs no login, polls like the others (a latency graph on the SLA tab, the round trip kept as a probe, "https GET" and the address as its type and target) and shows as "HTTP check" on the Dashboard.
+- Fields in Topology ▸ Add/Edit device and in Devices ▸ Edit: Scheme (https, port 443, or http, port 80), Path, Expected status (`200`, `200,204`, `200-299`; empty is 200 to 399, and a redirect is not followed) and Expected text (in the first 256 KB of the page). The port and the Certificate setting (skip the check, or the device's own CA) work as for any API. Options on the line: `host` (the Host header and the name the certificate is checked for, for a check by IP address), `method=HEAD` and `cert_days` (`0` turns the expiry check off; the end date is read whatever the Certificate setting says).
+- Help and README list it.
+
+### Verified
+- `gofmt -l .`, `go build`, `go vet ./...`, `go test -race -count=1 ./...`, `CGO_ENABLED=0` vet and test, cross-compiles for linux amd64, arm64, arm, 386 and riscv64, `node --check` on every script. New tests: the driver against a real TLS and a plain web server (status, range, redirect, text, host header, query, HEAD, closed port, untrusted certificate, certificate dates, options refused), and a poll that turns a wrong answer into a down device with the reason and the time it took.
+- On the real daemon: the device added from Topology ▸ Add ▸ Device and changed from Devices ▸ Edit (fields shown and hidden by platform, no login row, values filled in again, saved as options), polled against a local HTTPS server (answering, probe `https GET`), then down with `http: https://127.0.0.1:8443/health answered 200, but the page has no "nothere"` after the expected text was changed.
+
+### Not verified
+- Not run against a real service behind a proxy or a load balancer. No login (Basic or a token) is sent: a page that needs one is checked by its status (`status=401` is a right answer, if that is what proves it is up).
 ## [v233] - 2026-12-09 — CPU graph: smoothed, and all CPUs of a Cisco
 
 ### Fixed

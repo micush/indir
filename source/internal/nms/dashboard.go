@@ -389,6 +389,8 @@ func (s *Service) Dashboard(ctx context.Context) DashReply {
 			vendor = "ping only"
 		case vendor == "" && d.Platform == "dns":
 			vendor = "DNS check"
+		case vendor == "" && d.Platform == "http":
+			vendor = "HTTP check"
 		case vendor == "":
 			vendor = "unknown"
 		}
