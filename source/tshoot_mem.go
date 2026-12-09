@@ -14,7 +14,10 @@ import (
 // memoryReport is what the troubleshooting bundle says of the memory of this process: the Go runtime's numbers before and after a
 // collection (what the process holds when nothing is garbage), the limit it is held to, the process's and its cgroup's own numbers
 // from the kernel, the ZFS cache when there is one, and the places that hold the most heap.  Numbers and function names only.
-func memoryReport() string {
+//
+// force says whether to run a collection first: on a node that is swapping, with a heap of gigabytes, that takes minutes, so the
+// bundle first takes the report without it and then, if there is time, one with it.
+func memoryReport(force bool) string {
 	mb := func(b uint64) string { return fmt.Sprintf("%.1f MB", float64(b)/(1<<20)) }
 	var sb strings.Builder
 	stats := func(title string, m *runtime.MemStats) {
@@ -31,9 +34,13 @@ func memoryReport() string {
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
 	stats("Go runtime, as found", &before)
-	runtime.GC() // so that what follows is what the process holds, and the heap profile is of now
-	runtime.ReadMemStats(&after)
-	stats("Go runtime, after a collection (runtime.GC)", &after)
+	if force {
+		runtime.GC() // so that what follows is what the process holds, and the heap profile is of now
+		runtime.ReadMemStats(&after)
+		stats("Go runtime, after a collection (runtime.GC)", &after)
+	} else {
+		sb.WriteString("# (no collection was forced in this report: the heap profile below is as of the last one the runtime made)\n\n")
+	}
 	fmt.Fprintf(&sb, "# limits\nsoft limit (GOMEMLIMIT or indir's own) %s\nGOMEMLIMIT=%q GOGC=%q\ngoroutines %d, CPUs %d\n\n",
 		func() string {
 			if l := debug.SetMemoryLimit(-1); l > 1<<60 {

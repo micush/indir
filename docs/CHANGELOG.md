@@ -1,5 +1,25 @@
 # Changelog
 
+## [v250] - 2026-12-09 — The cluster's bundle no longer loses a node that is slow
+
+### Fixed
+- The cluster-wide troubleshooting bundle asks every node, but a node that is swapping or short of memory (the nodes with a heap of gigabytes) did not answer in time, and its folder said "context deadline exceeded" with nothing in it: 7 of 8 nodes in the last bundle, none of the others had memory.txt. A node waited for every section of its bundle, however long, and answered after the cluster had given up on it. Now a node leaves behind what is still running at its 60 seconds and answers with the rest, and its README says "some sections were still running after 60 s".
+- indir/memory.txt is written twice: first at once, without forcing a collection (the heap profile is as of the last collection the runtime made), then, if there is time, again with a collection forced. A forced collection of a heap of gigabytes that is partly in swap takes minutes, and was the first thing to lose the node its bundle.
+
+### Verified
+- gofmt, vet, the bundle tests.
+
+### Not verified
+- Not tried on a node that is slow. A bundle from several nodes of one site is still collected through the cluster relay, all at once; a node that cannot be reached at all still has its note.
+
+## [v249] - 2026-12-09 — The kept samples take less memory
+
+### Changed
+- The samples a device page asks for (v244) are kept 10 seconds for the next chart: up to 3000 samples an answer (was 20 000) and 8 answers at once (was 16). A 56-port switch's sample is about 10 KB decoded, so what could be held fell from several gigabytes at the worst to about 240 MB, and in practice to what one page needs.
+
+### Not verified
+- That this is what the node's memory is made of: it was a risk of v244 and later, not a finding. The bundle's indir/memory.txt (v239 and later) says what the heap holds.
+
 ## [v248] - 2026-12-09 — The device's Ports tab is the TCP tab
 
 ### Changed

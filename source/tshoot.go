@@ -283,7 +283,10 @@ func (m *Mgmt) TshootNode(capture bool, actor string) ([]byte, error) {
 		b.putText("system/services.txt", "# systemctl status indir frr\n"+tshootRun("systemctl", "status", "indir", "frr", "--no-pager", "-l"))
 	})
 	do(func() { b.putText("indir/goroutines.txt", goroutineDump()) })
-	do(func() { b.putText("indir/memory.txt", memoryReport()) })
+	do(func() {
+		b.putText("indir/memory.txt", memoryReport(false)) // at once; the one with a collection forced replaces it when it is done
+		b.putText("indir/memory.txt", memoryReport(true))
+	})
 	do(func() {
 		b.putText("system/journal-indir.txt", tshootRun("journalctl", "-u", "indir", "-n", "1500", "--no-pager"))
 	})
@@ -369,10 +372,26 @@ func (m *Mgmt) TshootNode(capture bool, actor string) ([]byte, error) {
 			}
 		}
 	}
-	wg.Wait()
+	// a section that does not end in the time (a node that is swapping: a collection of a heap of gigabytes, a read of the disk) is
+	// left behind: the bundle has what the others collected, and says so, instead of the whole node's bundle coming too late
+	done := make(chan struct{})
+	go func() { wg.Wait(); close(done) }()
+	late := false
+	select {
+	case <-done:
+	case <-ctx.Done():
+		select { // the sections that follow the time end by themselves: a moment for them to put what they have
+		case <-done:
+		case <-time.After(2 * time.Second):
+			late = true
+		}
+	}
 
 	// what is in it
 	b.mu.Lock()
+	if late {
+		b.problem = append(b.problem, fmt.Sprintf("some sections were still running after %d s (this node is slow) and are left out or have only what they had by then", int(tshootNodeTime/time.Second)))
+	}
 	var names []string
 	for n := range b.files {
 		names = append(names, n)
@@ -393,7 +412,10 @@ func (m *Mgmt) TshootNode(capture bool, actor string) ([]byte, error) {
 		}
 	}
 	b.files["README.txt"] = []byte(rd.String())
-	files := b.files
+	files := make(map[string][]byte, len(b.files)) // a section left behind may still put a file
+	for n, v := range b.files {
+		files[n] = v
+	}
 	b.mu.Unlock()
 
 	// the peer channel carries only so much: the larger of the log and the content log loses its oldest half until it fits

@@ -7,11 +7,11 @@ import (
 
 // A page of one device asks for the same samples again and again: every chart of the Interfaces tab is a request of its own, a few
 // seconds apart or at once, and each read a week of files (a second of work, 100 MB).  Requests for the same device and span
-// (to the quarter minute) share one read, and a read that was not large is kept for ten seconds for the ones that follow.
+// (to the quarter minute) share one read, and a read of up to 3000 samples is kept for ten seconds for the ones that follow.
 const (
 	sampleKeep    = 10 * time.Second
-	sampleKeepMax = 20000 // samples: a longer answer is shared with the requests that wait for it, not kept
-	sampleSlots   = 16
+	sampleKeepMax = 3000 // samples (about 30 MB of a 56-port switch): a longer answer is shared with the requests that wait for it, not kept
+	sampleSlots   = 8
 )
 
 type sampleKey struct {
