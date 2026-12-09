@@ -705,9 +705,16 @@ func (s *Service) read(ctx context.Context, d device.Device, c device.Credential
 	if ctx.Err() != nil {
 		return
 	}
-	wasStandby, wasHA := nu.standby(), ""
+	wasStandby, wasHA, oldAvg, oldAvgAt := nu.standby(), "", 0.0, int64(0)
 	if nu.Resources != nil {
 		wasHA = nu.Resources.HA
+		if nu.Resources.CPU != nil {
+			oldAvg = nu.Resources.CPU.Avg
+			if oldAvg == 0 {
+				oldAvg = nu.Resources.CPU.Now
+			}
+			oldAvgAt = nu.ResAt
+		}
 	}
 	if r, ok := drv.(device.Resourcer); ok && !nu.Unsupported["resources"] {
 		asked++
@@ -720,6 +727,7 @@ func (s *Service) read(ctx context.Context, d device.Device, c device.Credential
 			}
 		} else {
 			nu.Resources, nu.ResAt = &res, now
+			smoothCPU(res.CPU, oldAvg, oldAvgAt, now)
 		}
 	}
 	haChanged := wasHA != "" && nu.Resources != nil && nu.Resources.HA != wasHA

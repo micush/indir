@@ -272,7 +272,7 @@ VIEWS.devices = (() => {
       const alertPill = (r) => { const l = alerting[r.name] || []; return l.length ? h("span", { class: "pill " + (l.some((a) => a.severity === "critical") ? "bad" : "warn"), title: l.map((a) => a.title + ": " + a.message).join("\n") }, l.length + (l.length === 1 ? " alert" : " alerts")) : null; };
       if (kept.view === "cards") {
         clear(cards).append(...sorted.map((r, i) => {
-          const sn = r.snap || {}, res = sn.resources || {}, cpu = res.cpu ? res.cpu.now_percent : null, mem = NMS.memPct(res.memory), st = NMS.statusOf(r);
+          const sn = r.snap || {}, res = sn.resources || {}, cpu = res.cpu ? (res.cpu.one_min_percent || res.cpu.now_percent) : null, mem = NMS.memPct(res.memory), st = NMS.statusOf(r);
           return h("button", { type: "button", class: "devcard st-" + (st === "ok" && nal(r) ? "warn" : DEV_CLS[st]), style: listDrawn ? null : "animation-delay:" + Math.min(500, i * 20) + "ms",
             title: [r.name + " — " + platformName(r.platform), DEV_WORD[st] + (sn.detail ? ": " + sn.detail : ""), r.pin ? "pinned to " + r.pin : "", r.copy ? "backup node: " + nodeName(r.copy) : ""].filter(Boolean).join("\n"),
             onclick: () => open(r.name), ...middle(r.name), oncontextmenu: devMenu(r) },

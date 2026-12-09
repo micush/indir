@@ -415,7 +415,7 @@ func SampleOf(sn *Snapshot) Sample {
 	if sn.ResAt == sn.At && sn.Resources != nil {
 		r := sn.Resources
 		if r.CPU != nil {
-			v := r.CPU.Now
+			v := r.CPU.Level()
 			smp.CPU = &v
 		}
 		if v, ok := device.MemoryPercent(r.Memory); ok {

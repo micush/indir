@@ -693,7 +693,7 @@ func (s *Service) AlertStates() []AlertState {
 					Message: fmt.Sprintf("%s: %s %s is %s", d, x.Kind, x.Name, x.State)})
 			}
 			if r.CPU != nil {
-				out = append(out, AlertState{Rule: "device_cpu_high", Subject: d, Value: r.CPU.Now, Message: fmt.Sprintf("%s: CPU at %.0f%%", d, r.CPU.Now)})
+				out = append(out, AlertState{Rule: "device_cpu_high", Subject: d, Value: r.CPU.Level(), Message: fmt.Sprintf("%s: CPU at %.0f%%", d, r.CPU.Level())})
 			}
 			if hi, ok := device.MemoryPercent(r.Memory); ok {
 				out = append(out, AlertState{Rule: "device_memory_high", Subject: d, Value: hi, Message: fmt.Sprintf("%s: memory %.0f%% in use", d, hi)})

@@ -373,7 +373,7 @@ func (s *Service) Dashboard(ctx context.Context) DashReply {
 			}
 			if r := sn.Resources; r != nil {
 				if r.CPU != nil {
-					v := r.CPU.Now
+					v := r.CPU.Level()
 					d.CPU = &v
 				}
 				if v, ok := device.MemoryPercent(r.Memory); ok {

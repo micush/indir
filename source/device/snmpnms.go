@@ -183,9 +183,22 @@ func (i *ios) Resources(ctx context.Context) (Resources, error) {
 	col := func(o string) map[string]snmpVar { m, _ := i.c.column(ctx, o); return m }
 	// CPU
 	if c5 := col(oCpm5sec); len(c5) > 0 {
+		// every CPU of the device (a switch with four has four rows), averaged
 		c1, c5m := col(oCpm1min), col(oCpm5min)
-		k := snmpFirstKey(c5)
-		r.CPU = &CPU{Now: float64(c5[k].Int), OneMin: float64(c1[k].Int), FiveMin: float64(c5m[k].Int)}
+		avg := func(m map[string]snmpVar) float64 {
+			var s int64
+			for _, v := range m {
+				s += v.Int
+			}
+			return float64(s) / float64(len(m))
+		}
+		r.CPU = &CPU{Now: avg(c5)}
+		if len(c1) > 0 {
+			r.CPU.OneMin = avg(c1)
+		}
+		if len(c5m) > 0 {
+			r.CPU.FiveMin = avg(c5m)
+		}
 	} else if hl := col(oHrProcLoad); len(hl) > 0 {
 		var sum int64
 		for _, v := range hl {

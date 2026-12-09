@@ -293,6 +293,19 @@ type CPU struct {
 	Now     float64 `json:"now_percent"`
 	OneMin  float64 `json:"one_min_percent,omitempty"`
 	FiveMin float64 `json:"five_min_percent,omitempty"`
+	Avg     float64 `json:"avg_percent,omitempty"` // worked out from the polls, for a device that gives only the newest reading
+}
+
+// Level is the load to graph and to alert on: the device's one-minute average when it gives one, else the average the poller
+// keeps (about 3 minutes), since the newest reading of a switch jumps between nearly nothing and a full CPU.
+func (c *CPU) Level() float64 {
+	if c.OneMin > 0 {
+		return c.OneMin
+	}
+	if c.Avg > 0 {
+		return c.Avg
+	}
+	return c.Now
 }
 
 // Memory is one memory pool.  Total, Used and Free are bytes where the device reports sizes, else 0.

@@ -1,5 +1,16 @@
 # Changelog
 
+## [v233] - 2026-12-09 — CPU graph: smoothed, and all CPUs of a Cisco
+
+### Fixed
+- The CPU graph, the dashboard, the device list and the CPU alert used the newest CPU reading, which on an Aruba CX
+  (and Junos, FortiOS, Linux and others) swings between nearly 0 and 100 % from poll to poll, unlike the averages Observium
+  shows. They now use the device's one-minute average where it gives one, else an average of the polls over about 3 minutes.
+- A Cisco SNMP device's CPUs are averaged, not only the first.
+
+### Not verified
+- Not run against an Aruba CX. The CPU alert reacts a little later to a sudden rise, as it uses the average.
+
 ## [v232] - 2026-12-08 — Topology: alerts show as a dashed border, not a new colour
 
 ### Changed
