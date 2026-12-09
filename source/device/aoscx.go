@@ -396,7 +396,9 @@ func (a *aoscx) ifaceMaps(ctx context.Context, sel string) (map[string]map[strin
 	}
 	m := map[string]map[string]any{}
 	for _, r := range cxItems(v) {
-		m[str(r["name"])] = r
+		if n := str(r["name"]); n != "" { // an empty answer reads as one object with no name
+			m[n] = r
+		}
 	}
 	return m, nil
 }
@@ -419,6 +421,9 @@ func (a *aoscx) ifaces(ctx context.Context) ([]Interface, map[string]map[string]
 	}
 	for n := range cf {
 		names[n] = true
+	}
+	if len(names) == 0 { // an answer with no interface at all is the switch busy or throttling, not a switch without ports
+		return nil, nil, nil, errors.New("the switch answered with no interfaces")
 	}
 	var out []Interface
 	for n := range names {

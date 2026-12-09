@@ -685,6 +685,8 @@ func (s *Service) read(ctx context.Context, d device.Device, c device.Credential
 			} else {
 				asked--
 			}
+		} else if len(ports) == 0 && len(nu.Ports) > 0 {
+			fail("ports", errors.New("the device answered with no interfaces; the last list is kept"))
 		} else {
 			nu.Ports, nu.PortsAt = ports, now
 		}
@@ -702,7 +704,11 @@ func (s *Service) read(ctx context.Context, d device.Device, c device.Credential
 			for i, x := range ifs {
 				ports[i] = device.Port{Interface: x}
 			}
-			nu.Ports, nu.PortsAt = ports, now
+			if len(ports) == 0 && len(nu.Ports) > 0 {
+				fail("interfaces", errors.New("the device answered with no interfaces; the last list is kept"))
+			} else {
+				nu.Ports, nu.PortsAt = ports, now
+			}
 		}
 	}
 	if ctx.Err() != nil {

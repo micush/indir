@@ -501,3 +501,21 @@ func TestAOSCXBusyCPUNamesTheProcesses(t *testing.T) {
 		t.Fatalf("a refused read of the processes said nothing: %+v", none.Details)
 	}
 }
+
+// A switch that answers with no interface at all is an error, so the last list is kept.
+func TestAOSCXNoInterfaces(t *testing.T) {
+	a := cxAnswers()
+	a["/system/interfaces?depth=2&selector=status"] = J{}
+	a["/system/interfaces?depth=2&selector=configuration"] = J{}
+	cxConfTabs.Lock()
+	cxConfTabs.m = map[string]cxTable{} // what an earlier test read
+	cxConfTabs.Unlock()
+	d, _ := cxStub(t, a)
+	drv, err := Open(d, cxCred)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ps, err := drv.(Porter).Ports(context.Background()); err == nil {
+		t.Fatalf("no error for no interfaces: %+v", ps)
+	}
+}

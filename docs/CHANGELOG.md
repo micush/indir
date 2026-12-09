@@ -1,5 +1,16 @@
 # Changelog
 
+## [v241] - 2026-12-09 — A poll that finds no interfaces keeps the last list
+
+### Fixed
+- An Aruba AOS-CX switch that answered its interface table with nothing (busy, throttling) was taken as a switch with no interfaces and the list went empty until a later poll. That is now a failed read ("the switch answered with no interfaces"), and for every platform a read that finds no interfaces where the last poll found some fails with "the last list is kept" instead of replacing the list.
+
+### Verified
+- gofmt, build, vet, five architectures, device and nms tests (AOS-CX test with an empty answer).
+
+### Not verified
+- That this is what happens on nptxdcswi107 and nbuchdcswi114; the Polling tab's error for `ports` will say.
+
 ## [v240] - 2026-12-09 — Interfaces no longer come and go on a big device
 
 ### Fixed
