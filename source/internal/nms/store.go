@@ -200,11 +200,15 @@ func (s *Store) Append(dev string, smp Sample) error {
 }
 
 // Samples reads a device's samples from..to (unix seconds, both included), oldest first.
-func (s *Store) Samples(dev string, from, to int64) []Sample { return s.SamplesGap(dev, from, to, 0) }
+func (s *Store) Samples(dev string, from, to int64) []Sample {
+	return s.SamplesGap(dev, from, to, 0, false)
+}
 
 // SamplesGap is Samples with the samples at least minGap seconds apart (the first of each stretch is kept, the lines of the others
-// are not read): a chart of 90 days has no use for 130 000 samples.  0 keeps every one.
-func (s *Store) SamplesGap(dev string, from, to, minGap int64) []Sample {
+// are not read): a chart of 90 days has no use for 130 000 samples.  0 keeps every one.  Only a sample that has interface counters
+// starts a stretch, so that a poll that has none (a failed one) does not take the place of one that has.  noIf leaves the interface
+// counters out (a chart of the CPU does not need them, and they are most of a line).
+func (s *Store) SamplesGap(dev string, from, to, minGap int64, noIf bool) []Sample {
 	var out []Sample
 	dev, ok := devKey(dev)
 	if !ok {
@@ -216,14 +220,14 @@ func (s *Store) SamplesGap(dev string, from, to, minGap int64) []Sample {
 	for t := from - from%86400; t <= to; t += 86400 {
 		base := filepath.Join(s.dir, "series", dev, day(t)+".jsonl")
 		for _, p := range []string{base, base + ".gz"} {
-			out = append(out, readSamples(p, from, to, minGap)...)
+			out = append(out, readSamples(p, from, to, minGap, noIf)...)
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].T < out[j].T })
 	return out
 }
 
-func readSamples(path string, from, to, minGap int64) []Sample {
+func readSamples(path string, from, to, minGap int64, noIf bool) []Sample {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil
@@ -241,7 +245,7 @@ func readSamples(path string, from, to, minGap int64) []Sample {
 	var out []Sample
 	var kept int64 // the time of the sample kept last (when minGap is set)
 	have := false
-	in := &ifIntern{}
+	in := &ifIntern{skip: noIf}
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 1<<20), 64<<20)
 	for sc.Scan() {
@@ -260,7 +264,9 @@ func readSamples(path string, from, to, minGap int64) []Sample {
 			continue // a line cut short by a crash is skipped
 		}
 		out = append(out, x)
-		kept, have = x.T, true
+		if len(x.If) > 0 {
+			kept, have = x.T, true
+		}
 	}
 	return out
 }

@@ -216,14 +216,15 @@ type Series struct {
 // MergedSamples is a device's samples in the range from every node, oldest first; two samples closer than minGap (two nodes that
 // both polled it for a round) count as one.
 func (s *Service) MergedSamples(ctx context.Context, dev string, from, to int64) ([]Sample, []NodeError) {
-	return s.MergedSamplesGap(ctx, dev, from, to, 0)
+	return s.MergedSamplesGap(ctx, dev, from, to, 0, false)
 }
 
-// MergedSamplesGap is MergedSamples with the samples at least minGap seconds apart on each node (0: all of them).
-func (s *Service) MergedSamplesGap(ctx context.Context, dev string, from, to, minGap int64) ([]Sample, []NodeError) {
+// MergedSamplesGap is MergedSamples with the samples at least minGap seconds apart on each node (0: all of them), and without the
+// interface counters when noIf.
+func (s *Service) MergedSamplesGap(ctx context.Context, dev string, from, to, minGap int64, noIf bool) ([]Sample, []NodeError) {
 	// the node that polls a device (and the one that keeps its copy) has the samples: once one answered with some, the others have a
 	// few seconds to add theirs, and the page does not wait on the slowest of eight nodes
-	reps, errs := s.fanSome(ctx, queryMsg{Op: "samples", Device: dev, From: from, To: to, MinGap: minGap}, queryTimeout, 3*time.Second, func(r []queryReply) bool {
+	reps, errs := s.fanSome(ctx, queryMsg{Op: "samples", Device: dev, From: from, To: to, MinGap: minGap, NoIf: noIf}, queryTimeout, 3*time.Second, func(r []queryReply) bool {
 		for _, x := range r {
 			if len(x.Samples) > 0 {
 				return true

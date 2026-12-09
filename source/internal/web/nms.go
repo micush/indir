@@ -164,12 +164,12 @@ func (w *WebServer) handleNMSSeries(rw http.ResponseWriter, r *http.Request, s *
 	// quarter of a stretch apart: ninety days of one-minute samples are read as one in 54 (a week as one in 4).  The poll chart
 	// counts every poll, so it reads them all.
 	var minGap int64
-	if kind != "poll" {
+	if kind == "if" { // (the others have no use for the counters, and are read without them, every sample)
 		if g := (to - from) / int64(max*4); g > int64(nms.Svc.PollEvery()/time.Second)*2 {
 			minGap = g
 		}
 	}
-	smp, errs := nms.Svc.MergedSamplesGap(ctx, dev, from, to, minGap)
+	smp, errs := nms.Svc.MergedSamplesGap(ctx, dev, from, to, minGap, kind != "if" && kind != "poll")
 	if kind == "poll" {
 		ser := nms.EndGap(nms.Thin(nms.PollSeries(smp), max), to, int64(nms.Svc.PollEvery()/time.Second)*3)
 		core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"series": ser, "stats": nms.StatsOfPolls(smp), "from": from, "to": to, "node_errors": errs}})

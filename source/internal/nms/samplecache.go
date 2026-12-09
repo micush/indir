@@ -19,6 +19,7 @@ type sampleKey struct {
 	dev      string
 	from, to int64
 	gap      int64
+	noIf     bool
 }
 
 type sampleEntry struct {
@@ -34,9 +35,9 @@ var sampleCache = struct {
 
 // cachedSamples is st.Samples(dev, from, to) for the span widened to 15 seconds each side of the grid it falls on, read once for
 // the requests that come at the same time or within ten seconds.  What it returns must not be changed.
-func cachedSamples(st *Store, dev string, from, to, minGap int64) []Sample {
+func cachedSamples(st *Store, dev string, from, to, minGap int64, noIf bool) []Sample {
 	const grid = 15
-	k := sampleKey{st, dev, from - from%grid, to - to%grid + grid, minGap}
+	k := sampleKey{st, dev, from - from%grid, to - to%grid + grid, minGap, noIf}
 	now := time.Now()
 	sampleCache.Lock()
 	for kk, e := range sampleCache.m { // forget what is old (an entry still being read has no time yet)
@@ -51,12 +52,12 @@ func cachedSamples(st *Store, dev string, from, to, minGap int64) []Sample {
 	}
 	if len(sampleCache.m) >= sampleSlots { // too many different spans at once: this one is read alone
 		sampleCache.Unlock()
-		return st.SamplesGap(dev, from, to, minGap)
+		return st.SamplesGap(dev, from, to, minGap, noIf)
 	}
 	e := &sampleEntry{done: make(chan struct{})}
 	sampleCache.m[k] = e
 	sampleCache.Unlock()
-	e.smp = st.SamplesGap(dev, k.from, k.to, minGap)
+	e.smp = st.SamplesGap(dev, k.from, k.to, minGap, noIf)
 	e.at = time.Now()
 	close(e.done)
 	if len(e.smp) > sampleKeepMax {

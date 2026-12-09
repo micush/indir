@@ -37,7 +37,10 @@ func fastIf(b []byte, in *ifIntern) (IfCounters, int, bool) {
 		return nil, 0, false // null and the like: the plain reader
 	}
 	i++
-	out := make(IfCounters, in.size())
+	var out IfCounters
+	if !in.skipping() {
+		out = make(IfCounters, in.size())
+	}
 	skip()
 	if i < n && b[i] == '}' {
 		return out, i + 1, true
@@ -58,7 +61,10 @@ func fastIf(b []byte, in *ifIntern) (IfCounters, int, bool) {
 		if i >= n {
 			return nil, 0, false
 		}
-		key := in.key(b[s:i])
+		var key string
+		if !in.skipping() {
+			key = in.key(b[s:i])
+		}
 		i++
 		skip()
 		if i >= n || b[i] != ':' {
@@ -109,9 +115,11 @@ func fastIf(b []byte, in *ifIntern) (IfCounters, int, bool) {
 			return nil, 0, false
 		}
 		i++
-		out[key] = v
-		if in != nil && len(out) > in.n {
-			in.n = len(out)
+		if !in.skipping() {
+			out[key] = v
+			if in != nil && len(out) > in.n {
+				in.n = len(out)
+			}
 		}
 		skip()
 		if i >= n {
@@ -169,6 +177,7 @@ func splitIf(line []byte, in *ifIntern) (rest []byte, m IfCounters, ok bool) {
 type ifIntern struct {
 	names map[string]string
 	n     int
+	skip  bool // the counters are passed over, not kept (what is returned is empty)
 }
 
 func (in *ifIntern) key(b []byte) string {
@@ -194,3 +203,5 @@ func (in *ifIntern) size() int {
 	}
 	return in.n
 }
+
+func (in *ifIntern) skipping() bool { return in != nil && in.skip }

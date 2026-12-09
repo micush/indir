@@ -1,5 +1,16 @@
 # Changelog
 
+## [v246] - 2026-12-09 — The week's charts are whole again
+
+### Fixed
+- v245 broke the charts of a week or more that are not interface traffic (CPU and memory, temperatures, probes ...): they were nearly empty. The samples were thinned for every chart, and the sample that was kept in each stretch was often one that does not hold the value charted (a failed poll, or a round that did not read it). Now only the interface chart is thinned, and only a sample that has interface counters starts a stretch; the other charts read every sample, without the interface counters (most of a line), which is the cost that mattered.
+
+### Verified
+- Unit tests of both (a poll without counters does not take a stretch; the read without counters has none and keeps the CPU); gofmt, vet, five architectures, tests.
+
+### Not verified
+- Not looked at on a running cluster.
+
 ## [v245] - 2026-12-09 — Long charts read a fraction of the samples
 
 ### Changed

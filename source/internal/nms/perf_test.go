@@ -154,12 +154,12 @@ func TestCachedSamplesShared(t *testing.T) {
 	for k := 0; k < 10; k++ {
 		st.Append("sw1", Sample{T: t0 + int64(k*60)})
 	}
-	a := cachedSamples(st, "sw1", t0, t0+600, 0)
-	b := cachedSamples(st, "sw1", t0+1, t0+601, 0)
+	a := cachedSamples(st, "sw1", t0, t0+600, 0, false)
+	b := cachedSamples(st, "sw1", t0+1, t0+601, 0, false)
 	if len(a) != 10 || len(b) != 10 || &a[0] != &b[0] {
 		t.Fatalf("%d %d, not one read", len(a), len(b))
 	}
-	if c := cachedSamples(st, "sw2", t0, t0+600, 0); len(c) != 0 {
+	if c := cachedSamples(st, "sw2", t0, t0+600, 0, false); len(c) != 0 {
 		t.Fatal("another device")
 	}
 }
@@ -201,7 +201,7 @@ func TestSamplesGap(t *testing.T) {
 		st.Append("sw1", Sample{T: t0 + int64(k*60), If: IfCounters{"a": {int64(k)}}})
 	}
 	all := st.Samples("sw1", t0, t0+36000)
-	thin := st.SamplesGap("sw1", t0, t0+36000, 600)
+	thin := st.SamplesGap("sw1", t0, t0+36000, 600, false)
 	if len(all) != 600 || len(thin) < 55 || len(thin) > 61 {
 		t.Fatalf("%d of %d", len(thin), len(all))
 	}
@@ -223,6 +223,34 @@ func BenchmarkSamples7dThin(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		st.SamplesGap("sw1", t0, t1, 252)
+		st.SamplesGap("sw1", t0, t1, 252, false)
+	}
+}
+
+// A poll that carries no interface counters does not take the place of one that does, and the counters can be left out.
+func TestSamplesGapPollsWithoutCounters(t *testing.T) {
+	st, _ := NewStore(t.TempDir())
+	t0 := int64(86400 * 20000)
+	for k := 0; k < 100; k++ {
+		s := Sample{T: t0 + int64(k*60), CPU: new(float64)}
+		if k%2 == 0 {
+			s.If = IfCounters{"a": {int64(k)}}
+		}
+		st.Append("sw1", s)
+	}
+	thin := st.SamplesGap("sw1", t0, t0+6000, 600, false)
+	n := 0
+	for _, x := range thin {
+		if len(x.If) > 0 {
+			n++
+		}
+	}
+	if n < 8 {
+		t.Fatalf("%d samples with counters of %d", n, len(thin))
+	}
+	for _, x := range st.SamplesGap("sw1", t0, t0+6000, 0, true) {
+		if x.If != nil || x.CPU == nil {
+			t.Fatalf("no_if: %+v", x)
+		}
 	}
 }
