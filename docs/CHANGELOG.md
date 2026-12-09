@@ -1,5 +1,23 @@
 # Changelog
 
+## [v232] - 2026-12-08 — Topology: alerts show as a dashed border, not a new colour
+
+### Changed
+- A device square keeps the colour of its last poll. An open alert gives it a dashed border: red for critical, amber for
+  a warning. Replaces v231's recolouring.
+
+### Verified
+- In Chrome on a real daemon, with alert answers made up in the browser.
+
+## [v231] - 2026-12-08 — Topology: open alerts colour the device squares
+
+### Changed
+- A device with an open critical alert is red on Topology and one with a warning amber, even when it answers its polls.
+  Silenced and closed alerts do not count; acknowledged ones do. Hovering the square lists the alerts.
+
+### Verified
+- In Chrome on a real daemon, with alert answers made up in the browser.
+
 ## [v230] - 2026-12-08 — Palo Alto inventory
 
 ### Added

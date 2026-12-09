@@ -114,13 +114,27 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
   const DEV_WORD = { ok: "answering", warn: "answering, some reads failed", bad: "not answering", none: "not polled yet", off: "paused (no node polls it)", orphan: "no node of its site answers" };
   const DEV_CLASS = { ok: "ok", warn: "warn", bad: "bad", none: "idle", off: "paused", orphan: "bad" };
   const devState = (d) => { if (d.disabled) return "off"; const r = nmsRow(d.name); if (!r || !r.poller) return r && !r.pending ? "orphan" : "none"; return (r.snap && r.snap.status) || "none"; };
+  // The open alerts of each device, from every node (a device alert's subject starts with the device's name).  A square keeps
+  // the colour of its last poll; its border is dashed, red for a critical alert and amber for a warning.  A silenced one does not count.
+  function alertsByDev() {
+    const m = {};
+    for (const a of (alertsAll.last && alertsAll.last.alerts) || []) {
+      if (a.closed || a.silenced_until || !String(a.rule).startsWith("device_") || (a.severity !== "critical" && a.severity !== "warning")) continue;
+      const n = String(a.subject).split(" ")[0];
+      (m[n] = m[n] || []).push(a);
+    }
+    return m;
+  }
+  const alertClass = (st, list) => (st === "off" || !list ? "" : list.some((a) => a.severity === "critical") ? " al-bad" : " al-warn");
+  let alertSig = "";
   function itemsOf(g) {
+    const alerts = alertsByDev();
     const items = [];
     for (const n of g.devices || []) {
       const d = devByName(n);
       if (!d) continue;
       const st = devState(d), r = nmsRow(d.name), poller = r && r.poller ? nodeName(r.poller) : "";
-      items.push({ dev: d, devState: st, addr: d.address, nodes: new Set(poller ? [poller] : []), status: DEV_CLASS[st] });
+      items.push({ dev: d, devState: st, addr: d.address, nodes: new Set(poller ? [poller] : []), alerts: alerts[d.name] || [], status: DEV_CLASS[st], border: alertClass(st, alerts[d.name]) });
     }
     return items;   // in the order of the gateway's device list: drag a square to change it, Edit ▸ Arrange sorts it by name
   }
@@ -128,6 +142,7 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
     const d = x.dev, r = nmsRow(d.name), sn = r && r.snap;
     return [d.name + " — " + platformName(d.platform) + ", " + d.address + (d.port ? ":" + d.port : ""),
       "State: " + DEV_WORD[x.devState] + (sn && sn.detail && x.devState !== "ok" ? " (" + sn.detail + ")" : ""),
+      ...(x.alerts.length ? [x.alerts.length === 1 ? "1 open alert:" : x.alerts.length + " open alerts:", ...x.alerts.slice(0, 5).map((a) => "  " + a.message), x.alerts.length > 5 ? "  …" : ""] : []),
       r && r.poller ? "Polling node: " + nodeName(r.poller) + (d.poll_node ? " (pinned)" : "") : d.poll_node ? "Pinned to " + d.poll_node : "",
       sn && sn.at ? "Last poll " + spanText(Date.now() / 1000 - sn.at) + " ago" : "",
       (d.tags || []).length ? "Tags: " + d.tags.join(" ") : "",
@@ -184,7 +199,7 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
     // Up to DOT_FROM devices each is a square with its name.  More than that, each is a small square joined to the gateway, and the full-size square
     // comes when the pointer is on it, or when the filter matches it (the matches are drawn full size above the others).
     const DOT_FROM = ((cv.cfg && cv.cfg.settings) || {}).topology_squares_above || DOT_DEFAULT, dotMode = allExps.length > DOT_FROM;
-    const problem = (x) => x.status !== "ok";   // not answering, degraded, paused or not polled: drawn full size while the others are small
+    const problem = (x) => x.status !== "ok" || !!x.border;   // not answering, degraded, paused, not polled or alerting: drawn full size while the others are small
     const devs = !dotMode ? allExps.filter(expMatch) : words.length ? allExps.filter(expMatch) : allExps.filter(problem), COLW = 190, SW = 160, SH = 46, DEV_ROW = 6, RG = 20;   // at most six across, then a new row
     const fullSet = new Set(devs), dotted = dotMode ? allExps.filter((x) => !fullSet.has(x)) : [];
     const DS = 12, DP = 18, DOT_COLS = 48;   // a small square, the distance from one to the next, the most across
@@ -318,7 +333,7 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
         ghost: (k) => sv("rect", { class: "dropslot", x: devAt(k).x, y: devAt(k).y, width: SW, height: SH, rx: 4 }),
         drop: (k) => { const names = devs.map((e) => e.dev.name); reorder(names, i, k); g.devices = names.concat((g.devices || []).filter((n) => !names.includes(n))); cv.sel = { kind: "dev", addr: x.dev.name }; commit(); } };
       lines.push(sv("line", { x1: cx, y1: CY + R, x2: mx, y2: y, class: "edge" + (x.status === "bad" ? " down" : "") }));
-      shapes.push(sv("g", { class: "shape drag st-" + x.status + (sel("dev", x.dev.name) ? " sel" : ""), "data-col": "dev:" + x.dev.name, onpointerdown: dragStart(drag), tabindex: "0", role: "button", "aria-label": "Device " + expLabel(x),
+      shapes.push(sv("g", { class: "shape drag st-" + x.status + x.border + (sel("dev", x.dev.name) ? " sel" : ""), "data-col": "dev:" + x.dev.name, onpointerdown: dragStart(drag), tabindex: "0", role: "button", "aria-label": "Device " + expLabel(x),
         onclick: openDev(x), oncontextmenu: rightClick("dev", x.dev.name),
         onkeydown: (e) => { if (e.key === "Enter") openDev(x)(e); } },
         sv("title", {}, expTip(x)),
@@ -335,14 +350,14 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
       const { x: px, y } = dotAt(i), mx = px + DS / 2, c = x.status;
       const showHov = () => {
         const hx = Math.max(4, Math.min(W - SW - 4, mx - SW / 2)), hy = Math.max(2, y - SH - 6);   // above the dot, so the dots beside and below it stay in reach
-        hov.setAttribute("class", "shape hovcard st-" + c);
+        hov.setAttribute("class", "shape hovcard st-" + c + x.border);
         hov.setAttribute("transform", `translate(${hx} ${hy})`);
         hovT1.textContent = fitPx(expLabel(x), SW - 20, "600 13px system-ui, sans-serif");
         hovT2.textContent = fitPx(expSub(x), SW - 20, "400 11px system-ui, sans-serif");
         hov.setAttribute("visibility", "visible");
       };
       lines.push(sv("line", { x1: cx, y1: CY + R, x2: mx, y2: y, class: "edge thin" + (x.status === "bad" ? " down" : "") }));
-      shapes.push(sv("g", { class: "shape dotsq st-" + c + (sel("dev", x.dev.name) ? " sel" : ""), tabindex: "0", role: "button", "aria-label": "Device " + expLabel(x),
+      shapes.push(sv("g", { class: "shape dotsq st-" + c + x.border + (sel("dev", x.dev.name) ? " sel" : ""), tabindex: "0", role: "button", "aria-label": "Device " + expLabel(x),
         onclick: openDev(x), oncontextmenu: rightClick("dev", x.dev.name), onmouseenter: showHov, onmouseleave: hideHov, onfocus: showHov, onblur: hideHov,
         onkeydown: (e) => { if (e.key === "Enter") openDev(x)(e); } },
         sv("title", {}, expTip(x)),
@@ -1186,6 +1201,14 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
       cv.view = r.data || [];
     } catch (ex) { if (ex.message === "unauthenticated") throw ex; }
     try { const r = (await api("GET", "/api/nms/devices")).data || {}; cv.nms = r.devices || []; cv.nmsNodes = r.nodes || {}; } catch (ex) { if (ex.message === "unauthenticated") throw ex; cv.nms = []; }   // no poller here: the devices are drawn grey
+    // not waited for: a slow node must not hold the drawing.  A change is drawn when it is heard.
+    alertsAll().then(() => {
+      const sig = JSON.stringify(Object.entries(alertsByDev()).map(([n, l]) => [n, l.map((a) => a.severity + a.message)]).sort());
+      if (sig === alertSig) return;
+      alertSig = sig;
+      if (cv.loaded && state.tab === "topology" && !cv.drag && svgHost && !svgHost.querySelector(".shape:hover")) draw();
+      else alertSig = "";
+    }).catch(() => {});
     // Redrawing replaces every shape, and the browser's tooltip (the shape's <title>) only appears after the
     // pointer has rested on the same element for about a second: a redraw every poll while the pointer is on a
     // shape kept resetting it.  So leave the drawing alone while a shape is hovered and catch up when the
