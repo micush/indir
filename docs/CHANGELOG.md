@@ -1,5 +1,31 @@
 # Changelog
 
+## [v240] - 2026-12-09 — Interfaces no longer come and go on a big device
+
+### Fixed
+- A device's page could show "Nothing reported." for its interfaces on one refresh and the list on the next. When a device's snapshot is more than one cluster message may hold, the copy kept for the second node goes without its long tables (interfaces, routes, neighbors), and the page picked between the polling node's snapshot and that copy by site and age, so the copy won about as often as not. A snapshot with its tables now comes before a copy without them (unless it is over 15 minutes older).
+
+### Added
+- The log says (once an hour per device) when a copy goes without its tables and how big the snapshot is.
+
+### Verified
+- gofmt, build, vet, five architectures, unit test `TestBetterSnap`.
+
+### Not verified
+- That this is the cause on nbuchdcswi114: the log line `the snapshot of nbuchdcswi114 is ... MB` will say. If it does not appear, the list is being lost on the poll side (an AOS-CX answer with no interfaces).
+
+## [v239] - 2026-12-09 — The troubleshooting bundle says what the daemon's memory is
+
+### Added
+- Each node's bundle has `indir/memory.txt`: the Go runtime's numbers as found and again after a collection (what the daemon really holds: heap in use and objects, idle and returned heap, stacks, the whole from the system, the next collection, collections and their cost), the soft limit and GOMEMLIMIT/GOGC, the process's own `Vm*`/`Rss*` lines, its service's cgroup numbers (current, peak, max, anon, file, kernel, slab), the ZFS cache (`size`, `c_max`, hits and misses) when the node has one, and the 40 allocation sites that hold the most live heap with their first frames. Numbers and function names only. The bundle runs one garbage collection for it, so the figures are of now.
+- Help lists it.
+
+### Verified
+- `gofmt -l .`, `go build`, `go vet ./...`, `go test -race -count=1 ./...`, `CGO_ENABLED=0` vet and test, cross-compiles, `node --check` on every script. New tests: the bundle holds `memory.txt` with its parts, and the heap profile's text form is read into sites by live size. On the real daemon: `indir --tshoot` writes `indir/memory.txt` with the runtime numbers, the limit (6017.8 MB on this 8 GB machine), the process lines and the sites.
+
+### Not verified
+- Not on a node with ZFS or a systemd cgroup (this machine has neither, so those parts were empty); the figures that matter, from a node holding 3.8 GB, are the ones the next bundle will show.
+
 ## [v238] - 2026-12-09 — Dashboard: a cluster node opens in Monitor ▸ Node
 
 ### Changed

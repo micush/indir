@@ -283,6 +283,7 @@ func (m *Mgmt) TshootNode(capture bool, actor string) ([]byte, error) {
 		b.putText("system/services.txt", "# systemctl status indir frr\n"+tshootRun("systemctl", "status", "indir", "frr", "--no-pager", "-l"))
 	})
 	do(func() { b.putText("indir/goroutines.txt", goroutineDump()) })
+	do(func() { b.putText("indir/memory.txt", memoryReport()) })
 	do(func() {
 		b.putText("system/journal-indir.txt", tshootRun("journalctl", "-u", "indir", "-n", "1500", "--no-pager"))
 	})

@@ -12,9 +12,12 @@ package nms
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"log/slog"
 	"math"
 	"net/http"
 	"sort"
+	"sync"
 	"time"
 
 	"indir/internal/cluster"
@@ -60,6 +63,23 @@ func (s *Service) queueReplica(node, dev string, smp *Sample, evs []Event, sn *S
 		b.Events = b.Events[len(b.Events)-maxQueuedEvents:]
 	}
 	b.Snaps[dev] = sn
+}
+
+var lightWarned = struct {
+	sync.Mutex
+	at map[string]time.Time
+}{at: map[string]time.Time{}}
+
+// warnLight says (at most once an hour for a device) that a copy was too big to go whole: the node that keeps it has no interfaces,
+// routes or neighbors of the device, and the pages prefer the node that polls it.
+func warnLight(dev string, size, max int) {
+	lightWarned.Lock()
+	defer lightWarned.Unlock()
+	if t, ok := lightWarned.at[dev]; ok && time.Since(t) < time.Hour {
+		return
+	}
+	lightWarned.at[dev] = time.Now()
+	slog.Warn(fmt.Sprintf("nms: the snapshot of %s is %.1f MB, more than one message to the second node may hold (%.1f MB): its copy goes without the interfaces, routes and other long tables", dev, float64(size)/(1<<20), float64(max)/(1<<20)))
 }
 
 // splitBatch cuts a batch into messages the other node will take (max bytes each, roughly).  The copies of a few dozen large
@@ -108,6 +128,7 @@ func splitBatch(b *replBatch, max int) []*replBatch {
 		if sn := b.Snaps[dev]; sn != nil {
 			sz := size(sn)
 			if sz > max { // one device too big by itself: its copy goes without the long tables
+				warnLight(dev, sz, max)
 				sn = light(sn)
 				sz = size(sn)
 			}

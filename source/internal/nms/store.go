@@ -66,6 +66,7 @@ type Snapshot struct {
 	Status       string               `json:"status"` // ok, warn (some reads failed), bad (none answered)
 	Detail       string               `json:"detail,omitempty"`
 	DurationMS   int64                `json:"duration_ms,omitempty"`
+	Light        bool                 `json:"light,omitempty"`  // a copy that went without its long tables (too big for one message)
 	LateS        int64                `json:"late_s,omitempty"` // how long after it was due the poll started (0: on time)
 	Facts        *device.Facts        `json:"facts,omitempty"`
 	FactsAt      int64                `json:"facts_at,omitempty"`

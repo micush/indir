@@ -127,6 +127,31 @@ func views(pollers []string, name string, reps []queryReply) []NodeView {
 	return out
 }
 
+// betterSnap says whether c is to be shown instead of best: one from a node of this site over one from another, then the newer poll;
+// but one that has its long tables comes before a copy that went without them (within a quarter of an hour) (the copy that a node keeps for the second node goes without them when
+// the snapshot is too big for one message, and was as likely to be picked as the poll itself: the interfaces came and went).
+func betterSnap(c, best *Snapshot, cHere, bestHere bool) bool {
+	if best == nil {
+		return true
+	}
+	if c.Light != best.Light { // the one with its tables, unless it is much older
+		full, other := c, best
+		if c.Light {
+			full, other = best, c
+		}
+		if other.At-full.At < 900 {
+			return !c.Light
+		}
+	}
+	switch {
+	case cHere != bestHere:
+		return cHere
+	case c.At != best.At:
+		return c.At > best.At
+	}
+	return false
+}
+
 // Device is the newest snapshot of one device, whichever node kept it, and what each of its polling nodes last found.
 func (s *Service) Device(ctx context.Context, name string) (*Snapshot, string, []NodeView, []NodeError) {
 	// the node that polls the device has its newest snapshot, and so has the one that keeps a copy; once one answered with one, the
@@ -146,8 +171,7 @@ func (s *Service) Device(ctx context.Context, name string) (*Snapshot, string, [
 		if r.Snap == nil || r.Snap.Device != name {
 			continue
 		}
-		ok := here(name, r.node)
-		if best == nil || ok && !bestSite || ok == bestSite && r.Snap.At > best.At {
+		if ok := here(name, r.node); betterSnap(r.Snap, best, ok, bestSite) {
 			best, bestSite = r.Snap, ok
 		}
 	}

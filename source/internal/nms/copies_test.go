@@ -102,3 +102,27 @@ func TestLineTime(t *testing.T) {
 		}
 	}
 }
+
+// A copy that went without its tables (too big for one message) does not take the page's place: the interfaces came and went.
+func TestBetterSnap(t *testing.T) {
+	full := &Snapshot{At: 100, Ports: nil}
+	cp := &Snapshot{At: 101, Light: true}
+	for _, c := range []struct {
+		c, best             *Snapshot
+		cHere, bestHere, ok bool
+	}{
+		{full, cp, false, true, true},  // the copy is on this site and newer; the full one still wins
+		{cp, full, true, false, false}, // and not the other way round
+		{full, nil, false, false, true},
+		{&Snapshot{At: 200}, full, false, false, true},                            // newer full
+		{&Snapshot{At: 5000, Light: true}, &Snapshot{At: 100}, true, false, true}, // the full one is far older: the light one is the news
+		{&Snapshot{At: 101}, &Snapshot{At: 100}, false, true, false},              // site first among equals
+	} {
+		if got := betterSnap(c.c, c.best, c.cHere, c.bestHere); got != c.ok {
+			t.Errorf("%+v over %+v: %v", c.c, c.best, got)
+		}
+	}
+	if !light(&Snapshot{}).Light {
+		t.Error("light does not say so")
+	}
+}
