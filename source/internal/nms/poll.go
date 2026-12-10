@@ -389,7 +389,7 @@ func (s *Service) pollOne(ctx context.Context, d device.Device, c device.Credent
 	st.handoverAsked = true
 	s.mu.Unlock()
 	if last == nil {
-		last = s.Store.LoadSnapshot(d.Name)
+		last = s.Store.LoadSnapshotLean(d.Name) // (the first poll reads everything again)
 		// a snapshot another node kept more lately (the device was polled there before it came here): the changes since are
 		// found against it, so a handover reports no interface or neighbor as new
 		if askHandover && s.fetch != nil {

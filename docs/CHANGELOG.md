@@ -1,5 +1,19 @@
 # Changelog
 
+## [v255] - 2026-12-10 — Starting a node no longer reads every big snapshot whole, several times over
+
+From the bundle of the 8 nodes on v254, 7 to 10 minutes after they started: live heap 0.3 to 1.2 GB per node after a collection (was 1.8 GB on v250), resident 0.5 to 2.0 GB (was 4.2 GB), but the peak since the start still 3.4 to 6.1 GB, and the node that polls the two biggest switch rooms (lptxindir02) at 1.9 GB live and 12% of its CPU in the collector.
+
+### Changed
+- A device's first poll after the start loaded its snapshot from the disk whole and asked every other node for theirs, each whole: with 8 nodes and tens of devices at a time, the snapshots of megabytes were decoded eight times each, at once. The one read from the disk and the ones asked of the nodes are now lean (without the interfaces' properties and the routes as the device wrote them; the first poll reads everything again, so nothing is lost).
+- A copy handed over by the other node was decoded whole to compare its time with the one kept; the time is read alone.
+
+### Verified
+- Unit tests (the stripping covers the routes' raw too); gofmt, vet, tests.
+
+### Not verified
+- Not measured: the peak at the start, and what lptxindir02 holds, need a bundle taken a few hours after a start. Its live heap is mostly the properties of the interfaces and the routes of its devices, which are held as decoded JSON.
+
 ## [v254] - 2026-12-09 — The Services tab comes between SLA and TCP
 
 ### Changed

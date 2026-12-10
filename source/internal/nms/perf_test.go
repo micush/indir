@@ -278,7 +278,7 @@ func BenchmarkSearchHere300(b *testing.B) {
 // What a search reads of a snapshot is the same with and without the interfaces' properties and counters.
 func TestStripPortExtras(t *testing.T) {
 	sn := perfSnap(5, 1000)
-	sn.Routes = []device.Route{{Prefix: "10.0.0.0/24", NextHop: "10.0.0.1"}}
+	sn.Routes = []device.Route{{Prefix: "10.0.0.0/24", NextHop: "10.0.0.1", Raw: map[string]any{"a": "b{c}", "n": 1}}, {Prefix: "10.0.1.0/24", Raw: map[string]any{"z": 1}}}
 	sn.Facts = &device.Facts{Hostname: "a\"b{c}", Vendor: "x"}
 	sn.Ports[0].Description = `has "properties": and {braces} in it`
 	sn.Ports[2].Properties = nil
@@ -297,6 +297,9 @@ func TestStripPortExtras(t *testing.T) {
 	}
 	for i := range full.Ports {
 		full.Ports[i].Properties, full.Ports[i].Counters = nil, device.Counters{}
+	}
+	for i := range full.Routes {
+		full.Routes[i].Raw = nil
 	}
 	fj, _ := json.Marshal(full)
 	lj, _ := json.Marshal(lite)

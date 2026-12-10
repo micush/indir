@@ -507,3 +507,42 @@ func (s *Store) eachSnapshot(fn func(*Snapshot)) {
 		}
 	}
 }
+
+// LoadSnapshotLean is LoadSnapshot without the interfaces' properties and counters and the routes as the device wrote them (see
+// stripPortExtras): for what is read to carry on from, which the next poll reads again.
+func (s *Store) LoadSnapshotLean(dev string) *Snapshot {
+	dev, ok := devKey(dev)
+	if !ok {
+		return nil
+	}
+	b, err := os.ReadFile(filepath.Join(s.dir, "snap", dev+".json"))
+	if err != nil {
+		return nil
+	}
+	var sn Snapshot
+	if json.Unmarshal(stripPortExtras(b), &sn) != nil || sn.Device != dev {
+		return nil
+	}
+	return &sn
+}
+
+// SnapshotAt is the time of the snapshot this node kept of a device (0 when there is none).  The file is read and passed over, not
+// decoded: a copy that arrives every poll of every device was decoded whole to find this out.
+func (s *Store) SnapshotAt(dev string) int64 {
+	dev, ok := devKey(dev)
+	if !ok {
+		return 0
+	}
+	b, err := os.ReadFile(filepath.Join(s.dir, "snap", dev+".json"))
+	if err != nil {
+		return 0
+	}
+	var v struct {
+		Device string `json:"device"`
+		At     int64  `json:"at"`
+	}
+	if json.Unmarshal(b, &v) != nil || v.Device != dev {
+		return 0
+	}
+	return v.At
+}

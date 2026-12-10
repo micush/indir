@@ -295,7 +295,7 @@ func (s *Service) takeReplica(b *replBatch) error {
 		if mine != nil && mine.last != nil && mine.last.At >= sn.At {
 			continue
 		}
-		if old := s.Store.LoadSnapshot(dev); old != nil && old.At >= sn.At {
+		if at := s.Store.SnapshotAt(dev); at >= sn.At { // (not the whole file read into memory for its time)
 			continue
 		}
 		if err := s.Store.SaveSnapshot(sn); err != nil {

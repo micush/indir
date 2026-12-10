@@ -332,7 +332,7 @@ func (s *Service) fetchFromPeers(ctx context.Context, dev string) *Snapshot {
 		go func(p cluster.ClusterPeer) {
 			defer wg.Done()
 			var r queryReply
-			if s.cl.CallRetry(ctx, p, "POST", "/cluster/nms/query", queryMsg{Op: "snap", Device: dev}, &r, 8*time.Second) != nil || r.Snap == nil || r.Snap.Device != dev {
+			if s.cl.CallRetry(ctx, p, "POST", "/cluster/nms/query", queryMsg{Op: "snap", Device: dev, Lean: true}, &r, 8*time.Second) != nil || r.Snap == nil || r.Snap.Device != dev {
 				return
 			}
 			mu.Lock()

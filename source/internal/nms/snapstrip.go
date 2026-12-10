@@ -12,7 +12,7 @@ import (
 )
 
 // stripPortExtras takes the "properties" and "counters" objects out of the interfaces of a snapshot's JSON (what is under "ports" at
-// the top).  They are nine tenths of a switch's snapshot, and a search does not look in them: reading a snapshot without them is
+// the top), and "raw" (the route as the device wrote it) out of its routes.  They are nine tenths of a switch's snapshot, and a search does not look in them: reading a snapshot without them is
 // ten times quicker.  The JSON is cut where a string, an object or an array ends, by a pass over the bytes; anything that is not
 // what Marshal writes (so that the pass cannot follow it) gives the text back as it was.
 func stripPortExtras(b []byte) []byte {
@@ -43,7 +43,7 @@ func stripPortExtras(b []byte) []byte {
 			if k < n && b[k] == ':' {
 				if depth == 1 {
 					topKey = string(key)
-				} else if depth == 3 && inPorts && (string(key) == "properties" || string(key) == "counters") {
+				} else if depth == 3 && inPorts && (topKey == "ports" && (string(key) == "properties" || string(key) == "counters") || topKey == "routes" && string(key) == "raw") {
 					v := k + 1
 					if v >= n || b[v] != '{' {
 						return b
@@ -72,7 +72,7 @@ func stripPortExtras(b []byte) []byte {
 			}
 		case '{', '[':
 			depth++
-			if c == '[' && depth == 2 && topKey == "ports" {
+			if c == '[' && depth == 2 && (topKey == "ports" || topKey == "routes") {
 				inPorts = true
 			}
 		case '}', ']':
