@@ -26,16 +26,17 @@ import (
 //	dash      {}                     the Dashboard's part of every device this node keeps (dashboard.go)
 //	search    {query}                what the query finds in the devices this node keeps, and its events (search.go)
 type queryMsg struct {
-	Op     string `json:"op"`
-	Device string `json:"device,omitempty"`
-	From   int64  `json:"from,omitempty"`
-	To     int64  `json:"to,omitempty"`
-	Max    int    `json:"max,omitempty"`
-	MinGap int64  `json:"min_gap,omitempty"` // samples: the least time between two samples wanted (0: all)
-	NoIf   bool   `json:"no_if,omitempty"`   // samples: without the interface counters
-	Lean   bool   `json:"lean,omitempty"`    // snap: without what the page does not show (the interfaces' properties, the routes as the device wrote them)
-	Query  string `json:"query,omitempty"`   // search: what was typed
-	Bill   string `json:"bill,omitempty"`    // billing: one bill (empty: all of them)
+	Op     string    `json:"op"`
+	Device string    `json:"device,omitempty"`
+	From   int64     `json:"from,omitempty"`
+	To     int64     `json:"to,omitempty"`
+	Max    int       `json:"max,omitempty"`
+	MinGap int64     `json:"min_gap,omitempty"` // samples: the least time between two samples wanted (0: all)
+	NoIf   bool      `json:"no_if,omitempty"`   // samples: without the interface counters
+	Lean   bool      `json:"lean,omitempty"`    // snap: without what the page does not show (the interfaces' properties, the routes as the device wrote them)
+	Query  string    `json:"query,omitempty"`   // search: what was typed
+	Bill   string    `json:"bill,omitempty"`    // billing: one bill (empty: all of them)
+	Fleet  *FleetReq `json:"fleet,omitempty"`   // fleet: the question (fleet.go)
 }
 
 type queryReply struct {
@@ -48,6 +49,7 @@ type queryReply struct {
 	Owner   string                 `json:"owner,omitempty"` // who this node thinks polls the device (snap)
 	Dash    []dashPart             `json:"dash,omitempty"`  // dash: the Dashboard's figures of the devices this node keeps
 	Hits    []Hit                  `json:"hits,omitempty"`  // search: what this node found (search.go)
+	Fleet   []FleetDev             `json:"fleet,omitempty"` // fleet: what this node found (fleet.go)
 	Roll    map[string][]RollPoint `json:"roll,omitempty"`  // billing: the five-minute rollups of every billed interface, by bill|interface
 	Svcs    []device.Service       `json:"svcs,omitempty"`  // services: every service of the host, listed by the node that polls it
 	Err     string                 `json:"err,omitempty"`   // services: why it could not be listed
@@ -185,6 +187,10 @@ func (s *Service) answer(m queryMsg) queryReply {
 	case "search":
 		if q := ParseQuery(m.Query); !q.Empty() {
 			r.Hits = s.searchHere(q)
+		}
+	case "fleet":
+		if m.Fleet != nil {
+			r.Fleet = s.fleetHere(*m.Fleet)
 		}
 	case "costs":
 		s.mu.Lock()

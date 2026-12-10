@@ -66,6 +66,30 @@ func (w *WebServer) handleNMSDashboard(rw http.ResponseWriter, r *http.Request, 
 	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": nms.Svc.Dashboard(ctx), "nodes": w.nmsNodeNames()})
 }
 
+// GET /api/nms/fleet?what=interfaces&q=words&device=words&state=down&min=80&max=500: one question to every device (nms/fleet.go).
+func (w *WebServer) handleNMSFleet(rw http.ResponseWriter, r *http.Request, s *Session) {
+	if !w.nmsGate(rw) {
+		return
+	}
+	q := r.URL.Query()
+	what := strings.ToLower(strings.TrimSpace(q.Get("what")))
+	if !core.ContainsStr(nms.FleetWhat, what) || what == "devices" {
+		core.JsonError(rw, http.StatusBadRequest, "what= is one of "+strings.Join(nms.FleetWhat[1:], ", "))
+		return
+	}
+	req := nms.FleetReq{What: what, Words: strings.Fields(q.Get("q")), Devices: strings.Fields(q.Get("device")), State: q.Get("state")}
+	req.Min, _ = strconv.ParseFloat(q.Get("min"), 64)
+	req.Max, _ = strconv.Atoi(q.Get("max"))
+	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
+	defer cancel()
+	rep, err := nms.Svc.Fleet(ctx, req)
+	if err != nil {
+		core.JsonError(rw, http.StatusBadRequest, err.Error())
+		return
+	}
+	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": rep, "nodes": w.nmsNodeNames()})
+}
+
 // GET /api/nms/billing: every bill for a period, or one bill (bill=ID) with the chart of its five-minute slots.
 func (w *WebServer) handleNMSBilling(rw http.ResponseWriter, r *http.Request, s *Session) {
 	if !w.nmsGate(rw) {

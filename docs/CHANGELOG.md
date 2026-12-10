@@ -1,5 +1,23 @@
 # Changelog
 
+## [v260] - 2026-12-10 — The MCP can do what the GUI's Monitor pages do
+
+The MCP had five tools for the devices, each for one device or the plain list. What the GUI does across the fleet was not there.
+
+### Added
+- **nms_fleet**: one question to every device at once. `what`: interfaces, neighbors, peers, inventory, macs, arp, vlans, routes, probes, health, sensors, services, tcp, wireless, errors. Narrow with `filter` (words in the row), `devices` (words in the device's name, vendor, model or address), `state` (interfaces and peers: up, down, admin_down; probes and TCP checks: ok, failing; services: running, stopped; sensors: ok, bad) and `min_percent` (health). Examples: the interfaces that are down, the BGP sessions not established, the device that has a MAC or an IP, every serial number of a model, the routes that hold an address, the devices over 80% CPU, the reads that failed at the last poll and why. Each node answers for the snapshots it keeps and the answers are merged, the newest whole copy of each device winning; the page for it is `GET /api/nms/fleet`.
+- **nms_search**: the global search of the GUI, over the whole cluster.
+- **nms_dashboard**: the Dashboard's figures (devices per state, interfaces up and down, throughput, sessions, probes, sensors, vendors, busiest interfaces, recent events); `with_devices` adds the row of every device.
+- **alerts_list**, **nms_configs** (list, diff and text of a device's configuration versions; not for a read-only caller), **nms_logs** and **nms_flows**: the Alerts page, and the Configs, Logs and Flows tabs of a device.
+- **nms_device** parts services, tcp, wireless, members and polling (the reads that failed and why, what each took, how late the poll started).
+- **nms_history** kinds memory, storage, uptime, service, port and poll.
+
+### Verified
+- Unit tests: the fleet rows and their filters (interfaces down is up on the device's side and down on the wire, a switched-off BFD session is not a down session, a MAC, ARP and serial search, an address finds the routes that hold it, the cut), the tools' requests; gofmt, vet, five architectures, tests.
+
+### Not verified
+- Not tried against the real cluster: the time of a fleet question over 275 devices, and the size of the answers an MCP client takes in.
+
 ## [v259] - 2026-12-10 — The chart of one interface opens from any node
 
 ### Fixed

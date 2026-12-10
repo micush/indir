@@ -91,3 +91,58 @@ func TestNMSHistoryAndEventsTools(t *testing.T) {
 		t.Fatalf("events %+v", ev)
 	}
 }
+
+func TestNMSFleetTools(t *testing.T) {
+	var asked []string
+	old := nmsGet
+	nmsGet = func(c *mcpCtx, path string) (json.RawMessage, error) {
+		asked = append(asked, path)
+		switch {
+		case strings.HasPrefix(path, "/api/nms/dashboard"):
+			return json.RawMessage(`{"total":3,"series":{"t":[1]},"devices":[{"name":"a"}],"states":{"ok":3}}`), nil
+		}
+		return json.RawMessage(`{"rows":[],"count":0}`), nil
+	}
+	defer func() { nmsGet = old }()
+	if _, err := nmsFleetRun(&mcpCtx{args: map[string]any{"what": "interfaces", "state": "down", "devices": "aruba 8360", "filter": "uplink", "max": 50.0}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []string{"what=interfaces", "state=down", "device=aruba+8360", "q=uplink", "max=50"} {
+		if !strings.Contains(asked[0], w) || !strings.HasPrefix(asked[0], "/api/nms/fleet?") {
+			t.Errorf("%s: %s", w, asked[0])
+		}
+	}
+	if _, err := nmsFleetRun(&mcpCtx{args: map[string]any{"what": "bogus"}}); err == nil {
+		t.Error("a kind that is not one was taken")
+	}
+	if _, err := nmsSearchRun(&mcpCtx{args: map[string]any{"q": "AS65001"}}); err != nil || asked[len(asked)-1] != "/api/search?q=AS65001" {
+		t.Errorf("search: %v %v", err, asked)
+	}
+	d, _ := nmsDashboardRun(&mcpCtx{args: map[string]any{}})
+	if m := d.(map[string]any); m["series"] != nil || m["devices"] != nil || m["total"] != 3.0 {
+		t.Errorf("dashboard %v", m)
+	}
+	d, _ = nmsDashboardRun(&mcpCtx{args: map[string]any{"with_devices": true}})
+	if m := d.(map[string]any); m["devices"] == nil {
+		t.Errorf("dashboard with devices %v", m)
+	}
+	if _, err := nmsConfigsRun(&mcpCtx{args: map[string]any{"action": "list"}}); err == nil {
+		t.Error("list without a device")
+	}
+	if _, err := nmsConfigsRun(&mcpCtx{args: map[string]any{"action": "text", "collector": "c1", "backup": "b", "version": "v1"}}); err != nil || !strings.HasPrefix(asked[len(asked)-1], "/api/nms/configs/text?") {
+		t.Errorf("text: %v", asked[len(asked)-1])
+	}
+	// the tools are all there, once
+	seen := map[string]bool{}
+	for _, tl := range mcpTools {
+		if seen[tl.name] {
+			t.Errorf("%s twice", tl.name)
+		}
+		seen[tl.name] = true
+	}
+	for _, n := range []string{"nms_search", "nms_fleet", "nms_dashboard", "nms_alerts", "nms_configs", "nms_logs", "nms_flows"} {
+		if !seen[n] {
+			t.Errorf("%s is not a tool", n)
+		}
+	}
+}

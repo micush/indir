@@ -596,6 +596,7 @@ func init() {
 			run:  func(c *mcpCtx) (any, error) { b, err := c.get("/api/canvas"); return mcpTopology(asAny(b)), err }},
 	}
 	mcpTools = append(mcpTools, nmsMCPTools()...)
+	mcpTools = append(mcpTools, nmsFleetTools()...)
 	mcpTools = append(mcpTools, nmsWriteTools()...)
 	mcpTools = append(mcpTools, hostStatsTool())
 	sort.SliceStable(mcpTools, func(i, j int) bool { return !mcpTools[i].write && mcpTools[j].write })

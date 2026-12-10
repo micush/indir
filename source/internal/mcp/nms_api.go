@@ -16,7 +16,7 @@ import (
 
 var nmsRanges = []string{"15m", "1h", "6h", "1d", "7d", "30d", "90d"}
 
-var nmsParts = []string{"interfaces", "health", "neighbors", "peers", "sla", "inventory", "routes", "routing", "l2"}
+var nmsParts = []string{"interfaces", "health", "neighbors", "peers", "sla", "inventory", "routes", "routing", "l2", "services", "tcp", "wireless", "members", "polling"}
 
 func nmsMCPTools() []mcpTool {
 	return []mcpTool{
@@ -32,7 +32,9 @@ func nmsMCPTools() []mcpTool {
 				"interfaces (state, speed, description, addresses and the traffic now: bits and packets a second, use %, errors and discards a second), health (CPU, memory pools, storage, power supplies, fans, temperatures and other sensors with their state), " +
 				"neighbors (LLDP and CDP), peers (BGP, OSPF, OSPFv3 and BFD sessions: state, AS, uptime, accepted prefixes, interface, VRF), sla (the device's own IP SLA / RPM probes: RTT, jitter, loss, MOS), " +
 				"inventory (components with serial numbers), routes (the routing table, the first `max_routes`), routing (the routing protocols as the device answered them, API platforms only), " +
-				"l2 (the MAC table: address, VLAN, port; the ARP and IPv6 neighbor table: IP, MAC, interface; and the VLANs; narrow with `l2_filter`, at most `max_l2` rows of each; SNMP platforms). Each part has the time it was read (…_at).",
+				"l2 (the MAC table: address, VLAN, port; the ARP and IPv6 neighbor table: IP, MAC, interface; and the VLANs; narrow with `l2_filter`, at most `max_l2` rows of each; SNMP platforms), " +
+				"services (the watched services of a Linux or Windows host and whether they run), tcp (the TCP ports the device is tested on: state and connect time), wireless (a controller's access points, clients and switches), members (a cloud organization's devices), " +
+				"polling (how the polls go: the reads that failed and why, what each read took, reads the platform has no driver for, how late the poll started). Each part has the time it was read (…_at).",
 			props: []core.McpProp{{Name: "device", Typ: "string", Desc: "The device's name (nms_devices lists them).", Required: true},
 				{Name: "parts", Typ: "string", Desc: "Comma-separated: " + strings.Join(nmsParts, ", ") + ". Default: interfaces, health, neighbors, peers, sla, inventory."},
 				{Name: "interface", Typ: "string", Desc: "Only interfaces whose name contains this (case does not matter)."},
@@ -42,10 +44,10 @@ func nmsMCPTools() []mcpTool {
 			run: nmsDeviceRun},
 		{name: "nms_history", title: "A device's history", noNode: true,
 			desc: "A device's figures over a range, from the samples every node kept: kind if (one interface: in/out bits per second, packets per second, errors and discards per second, use %), " +
-				"health (cpu and mem percent), sensors (every sensor reading, by name), probe (one SLA probe: rtt, jitter in ms, loss %, mos). Points are averaged down to `points` (default 120); null is a gap (not polled, or a counter that went back).",
+				"health (cpu and mem percent), sensors (every sensor reading, by name), memory (each memory's use), storage (each file system's use), uptime, probe (one SLA probe: rtt, jitter in ms, loss %, mos), service (one watched service: 1 running, 0 not), port (one TCP port check: connect ms, -1 refused), poll (how each poll went: its time and whether it worked). Points are averaged down to `points` (default 120); null is a gap (not polled, or a counter that went back).",
 			props: []core.McpProp{{Name: "device", Typ: "string", Desc: "The device's name.", Required: true},
-				{Name: "kind", Typ: "string", Desc: "What to chart.", Enum: []string{"if", "health", "sensors", "probe"}, Required: true},
-				{Name: "key", Typ: "string", Desc: "The interface's name (kind if) or the probe's id (kind probe, e.g. ipsla:10, from nms_device sla)."},
+				{Name: "kind", Typ: "string", Desc: "What to chart.", Enum: []string{"if", "health", "sensors", "memory", "storage", "uptime", "probe", "service", "port", "poll"}, Required: true},
+				{Name: "key", Typ: "string", Desc: "The interface's name (kind if), the probe's id (kind probe, e.g. ipsla:10, from nms_device sla), the service's name (kind service) or the port number (kind port)."},
 				{Name: "range", Typ: "string", Desc: "Default 1h.", Enum: nmsRanges},
 				{Name: "points", Typ: "integer", Desc: "Points at most (50 to 1000, default 120)."}},
 			run: nmsHistoryRun},
@@ -232,6 +234,19 @@ func nmsDeviceRun(c *mcpCtx) (any, error) {
 	pick("sla", "probes", "probes_at")
 	pick("inventory", "inventory", "inventory_at")
 	pick("routing", "routing", "routing_at")
+	pick("services", "services", "services_at")
+	pick("tcp", "port_checks", "port_checks_at")
+	pick("wireless", "wireless", "wireless_at")
+	pick("members", "members", "members_at")
+	if parts["polling"] {
+		pl := map[string]any{}
+		for _, k := range []string{"errors", "reads", "unsupported", "late_s", "routes_err", "l2_err", "ip", "ip_old", "took_over", "duration_ms"} {
+			if v, ok := sn[k]; ok {
+				pl[k] = v
+			}
+		}
+		out["polling"] = pl
+	}
 	if parts["routes"] {
 		max := c.num("max_routes", 200)
 		if max < 1 || max > 5000 {
