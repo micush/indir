@@ -154,12 +154,19 @@ func betterSnap(c, best *Snapshot, cHere, bestHere bool) bool {
 
 // Device is the newest snapshot of one device, whichever node kept it, and what each of its polling nodes last found.
 func (s *Service) Device(ctx context.Context, name string) (*Snapshot, string, []NodeView, []NodeError) {
+	return s.DeviceFor(ctx, name, false)
+}
+
+// DeviceFor is Device, lean (see lean) for a page.
+func (s *Service) DeviceFor(ctx context.Context, name string, lean bool) (*Snapshot, string, []NodeView, []NodeError) {
 	// the node that polls the device has its newest snapshot, and so has the one that keeps a copy; once one answered with one, the
 	// others have a couple of seconds to add theirs (the other polling nodes of a device on several gateways too), and the page does not
 	// wait twenty seconds on a node that is slow
-	reps, errs := s.fanSome(ctx, queryMsg{Op: "snap", Device: name}, queryTimeout, 2*time.Second, func(r []queryReply) bool {
+	// A copy that went without its tables (Light) is not enough to show the page: the node that polls the device has them, and a
+	// snapshot of megabytes is slower to come than the copy of the node next to this one; with only the copy the page showed no interfaces.
+	reps, errs := s.fanSome(ctx, queryMsg{Op: "snap", Device: name, Lean: lean}, queryTimeout, 2*time.Second, func(r []queryReply) bool {
 		for _, x := range r {
-			if x.Snap != nil && x.Snap.Device == name && x.Snap.At > 0 {
+			if x.Snap != nil && x.Snap.Device == name && x.Snap.At > 0 && !x.Snap.Light {
 				return true
 			}
 		}

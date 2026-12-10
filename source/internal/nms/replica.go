@@ -127,10 +127,13 @@ func splitBatch(b *replBatch, max int) []*replBatch {
 		}
 		if sn := b.Snaps[dev]; sn != nil {
 			sz := size(sn)
-			if sz > max { // one device too big by itself: its copy goes without the long tables
+			if sz > max { // one device too big by itself: its copy goes without what the pages do not show (the interfaces' properties)...
 				warnLight(dev, sz, max)
-				sn = light(sn)
-				sz = size(sn)
+				sn = lean(sn)
+				if sz = size(sn); sz > max { // ...and if that is not enough, without the long tables
+					sn = light(sn)
+					sz = size(sn)
+				}
 			}
 			room(sz)
 			cur.Snaps[dev] = sn

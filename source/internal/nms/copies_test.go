@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"indir/device"
 )
 
 // Copies that are more than one message may hold go in several, and nothing is lost.
@@ -124,5 +126,26 @@ func TestBetterSnap(t *testing.T) {
 	}
 	if !light(&Snapshot{}).Light {
 		t.Error("light does not say so")
+	}
+}
+
+// A snapshot for a page has no interface properties and no raw routes, the one it is made from keeps them, and what the page shows is the same.
+func TestLean(t *testing.T) {
+	sn := perfSnap(4, 1000)
+	sn.Routes = []device.Route{{Prefix: "10.0.0.0/24", NextHop: "10.0.0.1", Raw: map[string]any{"a": 1}}}
+	l := lean(sn)
+	if l.Ports[1].Properties != nil || l.Ports[1].Counters.All != nil || l.Routes[0].Raw != nil {
+		t.Fatal("not lean")
+	}
+	if l.Ports[1].Name != sn.Ports[1].Name || l.Ports[1].Counters.InOctets != sn.Ports[1].Counters.InOctets || l.Routes[0].Prefix != "10.0.0.0/24" || l.At != sn.At {
+		t.Fatal("changed what is shown")
+	}
+	if sn.Ports[1].Properties == nil || sn.Ports[1].Counters.All == nil || sn.Routes[0].Raw == nil {
+		t.Fatal("the original lost them")
+	}
+	a, _ := json.Marshal(sn)
+	b, _ := json.Marshal(l)
+	if len(b) > len(a)/5 {
+		t.Errorf("%d of %d bytes", len(b), len(a))
 	}
 }

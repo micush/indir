@@ -33,6 +33,7 @@ type queryMsg struct {
 	Max    int    `json:"max,omitempty"`
 	MinGap int64  `json:"min_gap,omitempty"` // samples: the least time between two samples wanted (0: all)
 	NoIf   bool   `json:"no_if,omitempty"`   // samples: without the interface counters
+	Lean   bool   `json:"lean,omitempty"`    // snap: without what the page does not show (the interfaces' properties, the routes as the device wrote them)
 	Query  string `json:"query,omitempty"`   // search: what was typed
 	Bill   string `json:"bill,omitempty"`    // billing: one bill (empty: all of them)
 }
@@ -77,6 +78,28 @@ func handleQuery(rw http.ResponseWriter, r *http.Request, caller cluster.Cluster
 	core.WriteJSON(rw, http.StatusOK, Svc.answer(m))
 }
 
+// lean is a snapshot for a page: the same, without what the page does not show and is most of a switch's (10 MB of a 114-interface
+// switch with 2600 routes: every property the device holds for each interface, the routes as the device wrote them).  The snapshot
+// it is made from is not changed.
+func lean(sn *Snapshot) *Snapshot {
+	cp := *sn
+	if len(sn.Ports) > 0 {
+		cp.Ports = make([]device.Port, len(sn.Ports))
+		for i, p := range sn.Ports {
+			p.Properties, p.Counters.All = nil, nil
+			cp.Ports[i] = p
+		}
+	}
+	if len(sn.Routes) > 0 {
+		cp.Routes = make([]device.Route, len(sn.Routes))
+		for i, r := range sn.Routes {
+			r.Raw = nil
+			cp.Routes[i] = r
+		}
+	}
+	return &cp
+}
+
 // light is a snapshot without its long parts, for lists.
 func light(sn *Snapshot) *Snapshot {
 	cp := *sn
@@ -116,6 +139,9 @@ func (s *Service) answer(m queryMsg) queryReply {
 		s.mu.Unlock()
 		if r.Snap == nil {
 			r.Snap = s.Store.LoadSnapshot(m.Device)
+		}
+		if m.Lean && r.Snap != nil {
+			r.Snap = lean(r.Snap)
 		}
 	case "services":
 		s.mu.Lock()

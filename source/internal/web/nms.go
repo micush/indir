@@ -118,7 +118,7 @@ func (w *WebServer) handleNMSDevice(rw http.ResponseWriter, r *http.Request, s *
 	t0 := time.Now()
 	go func() { ratesCh <- nms.Svc.LastRates(ctx, name); tr.Step(t0, "rates (samples from the nodes)") }()
 	t1 := time.Now()
-	sn, owner, views, errs := nms.Svc.Device(ctx, name)
+	sn, owner, views, errs := nms.Svc.DeviceFor(ctx, name, true)
 	tr.Step(t1, "snapshot from the nodes")
 	// the rates are a nicety: a node that is slow to hand over its samples (or a device with none in the last minutes, which makes
 	// the call wait for every node) does not hold the page up, which has the snapshot already

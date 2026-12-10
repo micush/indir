@@ -1,5 +1,20 @@
 # Changelog
 
+## [v252] - 2026-12-09 — A device page of a big switch is quick and has its interfaces
+
+From the nodes' logs: the snapshots of the Aruba 8360 switches are 10 MB each (114 interfaces with every property the switch holds for each, 2600 routes as the switch wrote them), more than the 6 MB one message to the second node may hold. The page asked the node that polls the device and the node that keeps its copy; the copy, which is small and next to this node, came first, and the page, which waited only 2 seconds more for the other, showed the copy: no interfaces ("Nothing reported."), until a refresh in which the 10 MB had arrived in time, 45 seconds at times.
+
+### Fixed
+- The page asks for the snapshot lean: without the interfaces' properties and the routes as the device wrote them, which the page does not show (the MCP tools and the bundle still have them). A switch's snapshot is a fifth of the size or less on the way to the page.
+- The page does not settle for a copy that went without its tables while the node that polls the device has not answered yet: it waits for it (the nodes that are down are not waited for).
+- The copy that is too big for one message goes lean first, with its interfaces and routes, and without the tables only if that is still too big. A node that keeps the copy of a big switch now has its interfaces.
+
+### Verified
+- Unit tests (lean keeps what is shown and leaves the original alone, the size of a lean snapshot); gofmt, vet, tests.
+
+### Not verified
+- Not timed on a cluster. The first page after a poll still waits for the polling node's snapshot, now smaller.
+
 ## [v251] - 2026-12-09 — The node's memory: no more every snapshot in memory at once
 
 From the bundle of 8 nodes taken two minutes after the nodes started on v250: each held 1.8 GB live after a collection (20 million objects) and 3.3–3.8 GB when the bundle was taken, and the process had peaked at 6.0–6.5 GB in those two minutes (cgroup memory.peak), with no swap yet; the collector used about 1% of the CPU.
