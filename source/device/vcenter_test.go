@@ -123,13 +123,13 @@ func vcStub(t *testing.T, st *vcState) Device {
 			}
 			send(200, wrap(out))
 		case r.Method == "GET" && p == "/vcenter/vm/vm-10":
-			send(200, wrap(J{"name": "web01", "power_state": "POWERED_ON", "cpu": J{"count": 2}, "memory": J{"size_MiB": 4096}, "nics": J{"4000": J{"mac_address": "00:50:56:aa:bb:cc"}}, "guest_OS": "UBUNTU_64"}))
+			send(200, wrap(J{"name": "web01", "power_state": "POWERED_ON", "cpu": J{"count": 2}, "memory": J{"size_MiB": 4096}, "nics": J{"4000": J{"mac_address": "00:50:56:aa:bb:cc", "label": "Network adapter 1", "state": "CONNECTED", "type": "VMXNET3", "backing": J{"network_name": "VM Network"}}}, "guest_OS": "UBUNTU_64"}))
 		case r.Method == "GET" && p == "/vcenter/vm/vm-10/power":
 			send(200, wrap(J{"state": "POWERED_ON"}))
 		case r.Method == "GET" && p == "/vcenter/vm/vm-10/guest/identity":
 			send(200, wrap(J{"host_name": "web01.example.com", "ip_address": "10.1.1.10", "full_name": J{"default_message": "Ubuntu Linux (64-bit)"}}))
 		case r.Method == "GET" && p == "/vcenter/vm/vm-10/guest/networking/interfaces":
-			send(200, wrap([]J{{"mac_address": "00:50:56:aa:bb:cc", "ip": J{"ip_addresses": []J{{"ip_address": "10.1.1.10"}}}}}))
+			send(200, wrap([]J{{"mac_address": "00:50:56:aa:bb:cc", "ip": J{"ip_addresses": []J{{"ip_address": "10.1.1.10", "prefix_length": 24}, {"ip_address": "fe80::1", "prefix_length": 64}}}}}))
 		case r.Method == "GET" && p == "/vcenter/vm/vm-10/tools":
 			send(404, J{"error_type": "NOT_FOUND"})
 		case r.Method == "GET" && (p == "/vcenter/vm/vm-11" || p == "/vcenter/vm/vm-11/power"):

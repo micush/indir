@@ -50,6 +50,7 @@ type vcenter struct {
 	pass   string
 	style  string // "", "api" or "rest" (forced); decided at the first sign-in when empty
 	legacy bool
+	vm     string // one virtual machine (option vm), or "" for the vCenter itself
 
 	mu   sync.Mutex
 	sess string
@@ -88,7 +89,12 @@ func newVCenter(d Device, c Credential) (Driver, error) {
 		return nil, err
 	}
 	api.hdr.Set("User-Agent", "indir")
-	return &vcenter{d: d, api: api, user: c.Username, pass: c.Password, style: st, legacy: st == "rest"}, nil
+	vm := strings.TrimSpace(d.Options["vm"])
+	if vm != "" && !vcIDRE.MatchString(vm) {
+		api.close()
+		return nil, fmt.Errorf("device %s: option vm is the ID of a virtual machine (vm-123: show vms lists them)", d.Name)
+	}
+	return &vcenter{d: d, api: api, user: c.Username, pass: c.Password, style: st, legacy: st == "rest", vm: vm}, nil
 }
 
 func (v *vcenter) root() string {
@@ -195,6 +201,9 @@ func (v *vcenter) get(ctx context.Context, path string) (any, error) {
 }
 
 func (v *vcenter) Facts(ctx context.Context) (Facts, error) {
+	if v.vm != "" {
+		return v.guestFacts(ctx)
+	}
 	if _, err := v.signIn(ctx); err != nil {
 		return Facts{}, err
 	}
@@ -228,6 +237,9 @@ func (v *vcenter) hosts(ctx context.Context) ([]map[string]any, error) {
 // health is not green (vCenter's REST API has no alarms: what the Alarms view shows is not reachable here).  A host in maintenance
 // mode is connected.  A health item the account may not read is skipped.
 func (v *vcenter) ActiveAlerts(ctx context.Context) ([]string, error) {
+	if v.vm != "" {
+		return v.guestAlerts(ctx)
+	}
 	hs, err := v.hosts(ctx)
 	if err != nil {
 		return nil, err
@@ -251,6 +263,9 @@ func (v *vcenter) ActiveAlerts(ctx context.Context) ([]string, error) {
 }
 
 func (v *vcenter) Interfaces(ctx context.Context) ([]Interface, error) {
+	if v.vm != "" {
+		return v.guestInterfaces(ctx)
+	}
 	hs, err := v.hosts(ctx)
 	if err != nil {
 		return nil, err

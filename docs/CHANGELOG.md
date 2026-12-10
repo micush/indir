@@ -1,5 +1,19 @@
 # Changelog
 
+## [v277] - 2026-12-10 — Create device on a Proxmox or vCenter VM
+
+### Added
+- Right-click a VM or LXC in a Proxmox cluster's Inventory ▸ **Create device**: a device of its own (platform proxmox, option `vmid`, the cluster's address, login and gateways; named after the guest) with its own page and history. It shows the guest's status (a stopped guest is bad and an alert), CPU, memory and disk as the host sees them, its network traffic in all (one port, from the guest's counters), its network devices with bridge, VLAN, MAC and addresses (a VM's from the guest agent when it runs one, a container's from its own list), the uptime, and the operating system a running VM's agent reports. The node it runs on is found at every poll, so a migration is followed. Not offered on nodes or templates; refused when the guest already is a device.
+- Option `vmid` can also be set by hand on a Proxmox device.
+- vCenter: Inventory now lists the ESXi hosts and the virtual machines (state, CPUs, memory; the first 1000), and right-click a machine ▸ **Create device** makes a vCenter device with option `vm` (vm-123): power state (a machine that is not on is bad and an alert), CPUs, memory, guest OS and the name VMware Tools reports, and its adapters with network, MAC, state and the addresses Tools sees. vCenter's API gives no live CPU or memory use, so there is none; no traffic counters either.
+
+### Verified
+- gofmt, vet, five-architecture builds, the whole test suite; new tests for a running VM, a stopped container, a missing guest, a bad vmid and the cluster's own device; the menu in a headless browser (the add is posted with vmid, none on a node or a template).
+
+### Not verified
+- Against a real vCenter: the list on a large inventory, the adapters on 7.x /rest, and what Tools reports without VMware Tools running.
+- Against a real Proxmox: the guest agent calls (they need the agent installed and enabled in the VM), a VM's disk use (Proxmox does not give it from outside), and the traffic counters across a guest restart.
+
 ## [v276] - 2026-12-10 — Search finds wireless clients and access points
 
 ### Added

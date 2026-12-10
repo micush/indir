@@ -49,6 +49,7 @@ type proxmox struct {
 	user     string
 	pass     string
 	node     string // option
+	vmid     string // option: this device is one VM or container (see proxmox_guest.go)
 	mu       sync.Mutex
 	ticket   string
 	csrf     string
@@ -78,6 +79,9 @@ func newProxmox(d Device, c Credential) (Driver, error) {
 		p.user, p.pass = c.Username, c.Password
 	default:
 		return nil, fmt.Errorf("device %s: Proxmox needs an API token (user@realm!id=secret, as the token, or user@realm!id as the user name and the secret as the token), or a user name with its realm and a password", d.Name)
+	}
+	if p.vmid = strings.TrimSpace(d.Options["vmid"]); p.vmid != "" && !pveVMIDRE.MatchString(p.vmid) {
+		return nil, fmt.Errorf("device %s: option vmid is the number of a VM or container (100 and up)", d.Name)
 	}
 	if p.node != "" && !pveNodeRE.MatchString(p.node) {
 		return nil, fmt.Errorf("device %s: option node is a node name", d.Name)
@@ -202,6 +206,9 @@ func (p *proxmox) localNode(ctx context.Context) (string, error) {
 }
 
 func (p *proxmox) Facts(ctx context.Context) (Facts, error) {
+	if p.vmid != "" {
+		return p.guestFacts(ctx)
+	}
 	f := Facts{Vendor: "Proxmox", Model: "Proxmox VE"}
 	v, err := p.get(ctx, "/version")
 	if err != nil {
@@ -230,6 +237,9 @@ func (p *proxmox) Facts(ctx context.Context) (Facts, error) {
 
 // ActiveAlerts are the cluster's nodes that are not online and its storages that are not available (/cluster/status, /cluster/resources).
 func (p *proxmox) ActiveAlerts(ctx context.Context) ([]string, error) {
+	if p.vmid != "" {
+		return p.guestAlerts(ctx)
+	}
 	var out []string
 	cs, err := p.get(ctx, "/cluster/status")
 	if err != nil {
@@ -253,6 +263,9 @@ func (p *proxmox) ActiveAlerts(ctx context.Context) ([]string, error) {
 // Inventory is the cluster's nodes, VMs and containers (/cluster/resources; the nodes' addresses from /cluster/status).  A
 // login that may not audit a guest is not told of it.
 func (p *proxmox) Inventory(ctx context.Context) ([]Component, error) {
+	if p.vmid != "" {
+		return nil, ErrUnsupported // one guest: no list
+	}
 	v, err := p.get(ctx, "/cluster/resources")
 	if err != nil {
 		return nil, err
@@ -310,6 +323,9 @@ func (p *proxmox) Inventory(ctx context.Context) ([]Component, error) {
 func (p *proxmox) LiveInventory() {}
 
 func (p *proxmox) Interfaces(ctx context.Context) ([]Interface, error) {
+	if p.vmid != "" {
+		return p.guestInterfaces(ctx)
+	}
 	n, err := p.localNode(ctx)
 	if err != nil {
 		return nil, err

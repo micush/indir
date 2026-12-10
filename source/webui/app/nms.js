@@ -1194,18 +1194,41 @@ VIEWS.devices = (() => {
           api("POST", "/api/nms/recheck?name=" + encodeURIComponent(nm), {}).catch(() => {});
         } catch (e) { NMS.flash(e.message, true); }
       };
+      // Create device on a Proxmox VM or container (option vmid) or a vCenter virtual machine (option vm): a device of its own with the cluster's address, login and gateways
+      const guestOpt = devData.platform === "vcenter" ? "vm" : "vmid";
+      const createGuest = async (c) => {
+        const vmid = String(c.index || "").split("/").pop();
+        try {
+          const inv = (await api("GET", "/api/nms/inventory")).data, devs = inv.devices || [];
+          const org = devs.find((x) => x.name === dev);
+          if (!org) { NMS.flash("No device " + dev + " in the inventory.", true); return; }
+          const have = devs.find((x) => x.platform === devData.platform && String((x.options || {})[guestOpt] || "") === vmid && x.address === org.address && (x.port || 0) === (org.port || 0));
+          if (have) { NMS.flash(c.class + " " + vmid + " is already the device " + have.name + ".", true); return; }
+          const taken = new Set(devs.map((x) => x.name.toLowerCase()));
+          let nm = String(c.name || "guest-" + vmid).replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[^A-Za-z0-9]+/, "").slice(0, 64) || "guest-" + vmid;
+          if (taken.has(nm.toLowerCase())) nm = nm.slice(0, 64 - vmid.length - 1) + "-" + vmid;
+          const opts = { ...(org.options || {}), [guestOpt]: vmid };
+          delete opts.node;   // the guest is found wherever it runs
+          const device = { name: nm, platform: devData.platform, address: org.address, options: opts,
+            ...(org.port ? { port: org.port } : {}), ...(org.insecure ? { insecure: true } : {}), ...(org.ca_pem ? { ca_pem: org.ca_pem } : {}), ...(org.credential ? { credential: org.credential } : {}), ...(org.poll_node ? { poll_node: org.poll_node } : {}) };
+          await api("POST", "/api/nms/inventory", { op: "add", device, gateways: org.gateways || [] });
+          NMS.flash("Created the device " + nm + " (" + c.class + " " + vmid + ").", false);
+          api("POST", "/api/nms/recheck?name=" + encodeURIComponent(nm), {}).catch(() => {});
+        } catch (e) { NMS.flash(e.message, true); }
+      };
+      const pveMenu = (c) => (canEdit() && (c.class === "VM" || c.class === "LXC") && /\/(vm-)?\d+$/.test(c.index || "") ? rowMenu([["Create device", () => createGuest(c)]]) : null);
       const orgMenu = (c) => (canEdit() && c.serial ? rowMenu([...(c.ip ? [...netToolMenu(c.ip), "-"] : []), ["Create device", () => createMember(c)]]) : c.ip ? rowMenu(netToolMenu(c.ip)) : null);
       // a Technitium cluster's servers: what each is, how it answers and where
       const cluster = devData.platform === "technitium" && inv.some((c) => c.role);
       const clCols = ["Class", "Name", "Role", "Status", "IP address", "Model"];
       const clRow = (c) => [c.class, c.name, c.role, c.status, c.ip, c.model].map((v) => v || "");
       // a Proxmox cluster's nodes, VMs and containers
-      const pve = devData.platform === "proxmox" && inv.length > 0, pveTags = pve && inv.some((c) => c.tags);
+      const pve = (devData.platform === "proxmox" || devData.platform === "vcenter") && inv.length > 0, pveTags = pve && inv.some((c) => c.tags);
       const pveCols = ["Type", "ID", "Name", "Node", "Status", "IP address", "CPUs", "Memory", "Disk"].concat(pveTags ? ["Tags"] : []);
       const size = (n) => { if (!n) return ""; const u = ["B", "KB", "MB", "GB", "TB"]; let i = 0; while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; } return (n >= 10 || Number.isInteger(n) ? Math.round(n) : n.toFixed(1)) + " " + u[i]; };
-      const pveRow = (c) => [c.class, c.class === "Node" ? "" : String(c.index || "").split("/").pop(), c.name, c.class === "Node" ? "" : c.host, c.status, c.ip, c.cpus, size(c.mem), size(c.disk)].concat(pveTags ? [c.tags] : []).map((v) => (v == null ? "" : String(v)));
+      const pveRow = (c) => [c.class, c.class === "Node" || c.class === "Host" ? "" : String(c.index || "").split("/").pop(), c.name, c.class === "Node" || c.class === "Host" ? "" : c.host, c.status, c.ip, c.cpus, size(c.mem), size(c.disk)].concat(pveTags ? [c.tags] : []).map((v) => (v == null ? "" : String(v)));
       clear(el).append(pve ? tableCard("Components", pveCols,
-        inv.map((c) => h("tr", {}, ...pveRow(c).map((v, i) => h("td", { class: i === 4 && v === "offline" ? "bad" : i === 4 && v === "stopped" ? "muted" : i === 5 ? "mono" : i === 1 || i >= 6 && i <= 8 ? "num" : "" }, v || "–")))),
+        inv.map((c) => h("tr", { oncontextmenu: pveMenu(c) }, ...pveRow(c).map((v, i) => h("td", { class: i === 4 && v === "offline" ? "bad" : i === 4 && v === "stopped" ? "muted" : i === 5 ? "mono" : i === 1 || i >= 6 && i <= 8 ? "num" : "" }, v || "–")))),
         () => [pveCols, ...inv.map(pveRow)], [1, 6, 7, 8], "", true) : cluster ? tableCard("Components", clCols,
         inv.map((c) => h("tr", {}, ...clRow(c).map((v, i) => h("td", { class: i === 3 && v === "unreachable" ? "bad" : i === 4 ? "mono" : "" }, v || "–")))),
         () => [clCols, ...inv.map(clRow)], [], "", true) : org ? tableCard("Components", orgCols,
