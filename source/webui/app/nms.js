@@ -1142,8 +1142,8 @@ VIEWS.devices = (() => {
           const inv = (await api("GET", "/api/nms/inventory")).data, devs = inv.devices || [];
           const have = devs.find((x) => x.platform === "meraki" && String((x.options || {}).serial || "").toUpperCase() === c.serial.toUpperCase());
           if (have) { NMS.flash(c.serial + " is already the device " + have.name + ".", true); return; }
-          const org = devs.find((x) => x.name === devData.name);
-          if (!org) { NMS.flash("No device " + devData.name + " in the inventory.", true); return; }
+          const org = devs.find((x) => x.name === dev);
+          if (!org) { NMS.flash("No device " + dev + " in the inventory.", true); return; }
           const taken = new Set(devs.map((x) => x.name.toLowerCase()));
           let nm = String(c.name || c.serial).replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[^A-Za-z0-9]+/, "").slice(0, 64) || c.serial;
           if (taken.has(nm.toLowerCase())) nm = nm.slice(0, 64 - c.serial.length - 1) + "-" + c.serial;

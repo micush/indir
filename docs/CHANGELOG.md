@@ -1,5 +1,16 @@
 # Changelog
 
+## [v265] - 2026-12-10 — Create device finds its organization
+
+### Fixed
+- Create device said "No device undefined in the inventory": it looked for the organization's device by a name the device's answer does not carry. It uses the name of the page's device.
+
+### Verified
+- The page run in a headless browser with a fake API shaped as the real one (the device's answer without its name): Create device sends the add with the organization's address, org option, serial, login, polling node and gateways; gofmt, vet, five architectures, tests.
+
+### Not verified
+- Against a real Meraki organization.
+
 ## [v264] - 2026-12-10 — Create device works
 
 ### Fixed
