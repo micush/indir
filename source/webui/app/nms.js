@@ -326,8 +326,13 @@ VIEWS.devices = (() => {
     td.ondblclick = async (e) => {
       e.stopPropagation(); clearTimeout(timer);
       if (kept.gwEdit) return;
-      let inv;
-      try { inv = (await api("GET", "/api/nms/inventory")).data; } catch (ex) { NMS.flash(ex.message, true); return; }
+      kept.gwEdit = true;   // at once: the list is not redrawn under the boxes (or while the gateways are still being read)
+      // the gateways the page already has (the inventory of 280 devices is slow to read); only when it has none, ask
+      let gl = [...((state.cfg && state.cfg.groups) || []), ...(state.gws || [])].filter((g, i, a) => a.findIndex((x) => x.group_id === g.group_id) === i).map((g) => ({ id: g.group_id, name: gwTitle(g) }));
+      if (!gl.length) {
+        try { gl = ((await api("GET", "/api/nms/inventory")).data.gateways) || []; } catch (ex) { kept.gwEdit = false; NMS.flash(ex.message, true); return; }
+      }
+      const inv = { gateways: gl };
       const boxes = (inv.gateways || []).map((g) => [g.id, h("input", { type: "checkbox", checked: (r.gateways || []).includes(g.id) }), g.name || "gateway " + g.id]);
       const done = () => { kept.gwEdit = false; drawList(); };
       let over = false;   // saved or left: the box losing the focus then does nothing more
@@ -339,7 +344,6 @@ VIEWS.devices = (() => {
         if (!ids.length) { NMS.flash("Pick at least one gateway: its nodes poll the device. Nothing changed.", true); done(); return; }
         try { await api("POST", "/api/nms/inventory", { op: "move", name: r.name, gateways: ids }); NMS.flash("Gateways of " + r.name + " changed.", false); kept.gwEdit = false; load(); } catch (ex) { NMS.flash(ex.message, true); done(); }
       };
-      kept.gwEdit = true;   // the list is not redrawn under the boxes meanwhile
       // a click anywhere else keeps what is ticked; Enter does too, Escape leaves the gateways as they were
       clear(td).append(h("div", { class: "gwedit", tabindex: "-1", onclick: (ev) => ev.stopPropagation(), ondblclick: (ev) => ev.stopPropagation(),
         onfocusout: (ev) => { if (!ev.currentTarget.contains(ev.relatedTarget)) save(); },

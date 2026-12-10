@@ -1,5 +1,16 @@
 # Changelog
 
+## [v273] - 2026-12-10 — The gateways edit opens at once
+
+### Fixed
+- Devices ▸ Table: a double-click on a Gateways cell did nothing for the person who tried it. The boxes waited for the whole inventory to be read (slow with about 280 devices) and the list could be redrawn meanwhile, which threw the boxes away. They now open at once from the gateways the page already has (the inventory is asked only when the page has none), and the list is held from the moment of the double-click.
+
+### Verified
+- gofmt, vet, the whole test suite; in a headless browser with the inventory made to answer in 3 seconds the boxes are there within 300 ms; click-off saves, no change posts nothing, Escape cancels.
+
+### Not verified
+- That this was the cause: I could not reproduce "nothing happens" and found this by reading the code. If it still does nothing, the browser console's first error is what I need.
+
 ## [v272] - 2026-12-10 — Change a device's gateways in the Devices table
 
 ### Added
