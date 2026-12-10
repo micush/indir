@@ -1,9 +1,14 @@
 package mcp
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"net/url"
+	"sort"
 	"strings"
+	"sync"
+	"time"
 
 	"indir/internal/core"
 )
@@ -42,9 +47,16 @@ func nmsFleetTools() []mcpTool {
 				"the busiest interfaces, the events of the last hours, and the latest events. with_devices adds one row per device (state, CPU, memory, traffic now, interfaces up and down, uptime, hottest sensor, the node that polls it).",
 			props: []core.McpProp{{Name: "with_devices", Typ: "boolean", Desc: "Add the row of every device."}},
 			run:   nmsDashboardRun},
-		{name: "nms_alerts", title: "Alerts", noNode: true,
-			desc: "The Alerts page: the alerts the cluster has raised (open, acknowledged, silenced or resolved), with what raised them. Alerts are acknowledged, silenced and resolved in the GUI.",
-			run:  func(c *mcpCtx) (any, error) { b, err := nmsGet(c, "/api/alerts"); return asAny(b), err }},
+		{name: "nms_alerts", title: "Alerts of the whole cluster", noNode: true,
+			desc: "The Alerts page. Every node keeps the alerts about itself and the devices it polls, so this asks every node and joins the answers, as the page does (a node that does not answer is named in nodes_down, and its alerts are missing). " +
+				"summary: the open alerts by severity (critical, warning, info) as need_attention (open, not acknowledged, not silenced), acknowledged and silenced, and by node. alerts: each with id, rule, title, subject (the device or thing), node, severity, message, opened, count, acked, silenced_until, and when closed, closed and the resolution; open ones first, critical first. " +
+				"By default only the open alerts; closed=true adds the ones that have closed. Narrow with severity, rule, node and filter (words in the alert). Alerts are acknowledged, silenced and resolved in the GUI.",
+			props: []core.McpProp{{Name: "severity", Typ: "string", Desc: "Only this severity.", Enum: []string{"critical", "warning", "info"}},
+				{Name: "rule", Typ: "string", Desc: "Only this rule (as in the alerts' rule field)."}, {Name: "node", Typ: "string", Desc: "Only the alerts a node raised (its host name)."},
+				{Name: "filter", Typ: "string", Desc: "Words that must all be in the alert (a device name, a word of the message)."},
+				{Name: "closed", Typ: "boolean", Desc: "Include the alerts that have closed (default: only open ones)."},
+				{Name: "max", Typ: "integer", Desc: "Alerts at most (default 300, up to 2000)."}},
+			run: nmsAlertsRun},
 		{name: "nms_configs", title: "A device's configuration backups", noNode: true,
 			desc: "The configurations the ConfigDirector clusters of the inventory keep of a device (not for a read-only caller). action list: the versions of the device (backup, collector, when, size). " +
 				"action diff: what changed between two versions (collector, backup, from, to as list gave them; context lines, default 3). action text: one version's text, a part at a time (collector, backup, version; offset is next_offset of the part before).",
@@ -171,4 +183,153 @@ func nmsFlowsRun(c *mcpCtx) (any, error) {
 		return nil, err
 	}
 	return nmsData(b), nil
+}
+
+// alertPeers are the nodes to ask; a test replaces it.
+var alertPeers = func(c *mcpCtx) []core.PeerView { return c.peers() }
+
+// alertsOf is one node's Alerts answer ("" is this node); a test replaces it.
+var alertsOf = func(c *mcpCtx, node string) (json.RawMessage, error) { return c.call("GET", "/api/alerts", nil, node) }
+
+func nmsAlertsRun(c *mcpCtx) (any, error) {
+	peers := alertPeers(c)
+	type got struct {
+		name string
+		v    map[string]any
+		err  error
+	}
+	res := make([]got, len(peers))
+	var wg sync.WaitGroup
+	for i, p := range peers {
+		wg.Add(1)
+		go func(i int, p core.PeerView) {
+			defer wg.Done()
+			node := p.Addr
+			if p.Self {
+				node = ""
+			}
+			cc := *c
+			ctx, cancel := context.WithTimeout(c.ctx, 8*time.Second)
+			defer cancel()
+			cc.ctx = ctx
+			b, err := alertsOf(&cc, node)
+			res[i] = got{name: core.FirstNonEmpty(p.Hostname, p.Addr), err: err}
+			if err == nil {
+				res[i].v = nmsData(b)
+			}
+		}(i, p)
+	}
+	wg.Wait()
+	words := strings.Fields(strings.ToLower(c.str("filter")))
+	sev, rule, node := c.str("severity"), c.str("rule"), strings.ToLower(c.str("node"))
+	withClosed := c.str("closed") == "true"
+	max := c.num("max", 300)
+	if max < 1 || max > 2000 {
+		max = 300
+	}
+	var all []map[string]any
+	var silences []any
+	var down []map[string]any
+	sum := map[string]map[string]int{}
+	byNode := map[string]int{}
+	var now float64
+	for _, g := range res {
+		if g.err != nil || g.v == nil {
+			msg := "no answer"
+			if g.err != nil {
+				msg = g.err.Error()
+			}
+			down = append(down, map[string]any{"node": g.name, "error": msg})
+			continue
+		}
+		if n, ok := g.v["now"].(float64); ok && n > now {
+			now = n
+		}
+		for _, x := range asList(g.v["alerts"]) {
+			a, _ := x.(map[string]any)
+			if a == nil {
+				continue
+			}
+			if a["node"] == nil || a["node"] == "" {
+				a["node"] = g.name
+			}
+			all = append(all, a)
+		}
+		silences = append(silences, asList(g.v["silences"])...)
+	}
+	var out []map[string]any
+	for _, a := range all {
+		closed, _ := a["closed"].(float64)
+		if closed > 0 && !withClosed {
+			continue
+		}
+		if sev != "" && a["severity"] != sev || rule != "" && a["rule"] != rule || node != "" && strings.ToLower(fmt.Sprint(a["node"])) != node {
+			continue
+		}
+		if len(words) > 0 {
+			b, _ := json.Marshal(a)
+			low := strings.ToLower(string(b))
+			ok := true
+			for _, w := range words {
+				ok = ok && strings.Contains(low, w)
+			}
+			if !ok {
+				continue
+			}
+		}
+		if closed == 0 {
+			sv, _ := a["severity"].(string)
+			if sum[sv] == nil {
+				sum[sv] = map[string]int{}
+			}
+			silenced, _ := a["silenced_until"].(float64)
+			acked, _ := a["acked"].(bool)
+			switch {
+			case silenced > now:
+				sum[sv]["silenced"]++
+			case acked:
+				sum[sv]["acknowledged"]++
+			default:
+				sum[sv]["need_attention"]++
+			}
+			byNode[fmt.Sprint(a["node"])]++
+		}
+		out = append(out, a)
+	}
+	rank := map[string]int{"critical": 0, "warning": 1, "info": 2}
+	sort.SliceStable(out, func(i, j int) bool {
+		ci, _ := out[i]["closed"].(float64)
+		cj, _ := out[j]["closed"].(float64)
+		if (ci > 0) != (cj > 0) {
+			return ci == 0
+		}
+		ri, ok := rank[fmt.Sprint(out[i]["severity"])]
+		if !ok {
+			ri = 3
+		}
+		rj, ok := rank[fmt.Sprint(out[j]["severity"])]
+		if !ok {
+			rj = 3
+		}
+		if ri != rj {
+			return ri < rj
+		}
+		oi, _ := out[i]["opened"].(float64)
+		oj, _ := out[j]["opened"].(float64)
+		return oi > oj
+	})
+	total := len(out)
+	if len(out) > max {
+		out = out[:max]
+	}
+	res2 := map[string]any{"summary": map[string]any{"by_severity": sum, "by_node": byNode}, "alerts": out, "count": total, "truncated": total > len(out), "silences": silences, "nodes_asked": len(peers)}
+	if len(down) > 0 {
+		res2["nodes_down"] = down
+	}
+	return res2, nil
+}
+
+func asList(v any) []any {
+	l, _ := v.([]any)
+	return l
 }

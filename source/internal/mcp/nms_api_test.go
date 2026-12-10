@@ -1,9 +1,13 @@
 package mcp
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
+
+	"indir/internal/core"
 )
 
 func nmsFake(t *testing.T, answers map[string]string) func() {
@@ -144,5 +148,46 @@ func TestNMSFleetTools(t *testing.T) {
 		if !seen[n] {
 			t.Errorf("%s is not a tool", n)
 		}
+	}
+}
+
+// Alerts are kept by each node: the tool asks every node and joins the answers, as the Alerts page does.
+func TestNMSAlertsAllNodes(t *testing.T) {
+	oldP, oldA := alertPeers, alertsOf
+	defer func() { alertPeers, alertsOf = oldP, oldA }()
+	alertPeers = func(*mcpCtx) []core.PeerView {
+		return []core.PeerView{{Hostname: "n1", Self: true}, {Hostname: "n2", Addr: "10.0.0.2"}, {Hostname: "n3", Addr: "10.0.0.3"}}
+	}
+	alertsOf = func(c *mcpCtx, node string) (json.RawMessage, error) {
+		switch node {
+		case "":
+			return json.RawMessage(`{"now":1000,"alerts":[{"id":"a","rule":"bgp","subject":"sw1","node":"n1","severity":"critical","opened":10},{"id":"b","rule":"cpu","subject":"sw2","node":"n1","severity":"warning","opened":20,"acked":true},
+				{"id":"old","rule":"cpu","subject":"sw9","node":"n1","severity":"warning","opened":5,"closed":8}],"silences":[]}`), nil
+		case "10.0.0.2":
+			return json.RawMessage(`{"now":1001,"alerts":[{"id":"c","rule":"bgp","subject":"sw3","node":"n2","severity":"critical","opened":30},{"id":"d","rule":"bgp","subject":"sw4","node":"n2","severity":"warning","opened":40,"silenced_until":5000}],"silences":[{"id":"s1"}]}`), nil
+		}
+		return nil, fmt.Errorf("no answer")
+	}
+	r, err := nmsAlertsRun(&mcpCtx{ctx: context.Background(), args: map[string]any{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := r.(map[string]any)
+	if m["count"] != 4 {
+		t.Fatalf("open alerts of every node: %v", m["count"])
+	}
+	sum := m["summary"].(map[string]any)["by_severity"].(map[string]map[string]int)
+	if sum["critical"]["need_attention"] != 2 || sum["warning"]["acknowledged"] != 1 || sum["warning"]["silenced"] != 1 {
+		t.Errorf("summary %v", sum)
+	}
+	if d := m["nodes_down"].([]map[string]any); len(d) != 1 || d[0]["node"] != "n3" {
+		t.Errorf("the node that did not answer is named: %v", m["nodes_down"])
+	}
+	if first := m["alerts"].([]map[string]any)[0]; first["id"] != "c" { // critical, newest first
+		t.Errorf("order: %v", first)
+	}
+	r, _ = nmsAlertsRun(&mcpCtx{ctx: context.Background(), args: map[string]any{"closed": true, "node": "n1"}})
+	if r.(map[string]any)["count"] != 3 {
+		t.Errorf("closed and node: %v", r.(map[string]any)["count"])
 	}
 }

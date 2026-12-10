@@ -1,5 +1,16 @@
 # Changelog
 
+## [v261] - 2026-12-10 — nms_alerts has the alerts of every node
+
+### Fixed
+- The MCP tool for the alerts (nms_alerts, new in v260) answered with the alerts of the node it ran on only: a cluster that the Alerts page shows with 137 open alerts gave 10. Every node keeps the alerts about itself and the devices it polls, and the page asks every node and joins the answers; the tool now does the same. A node that does not answer is named in `nodes_down`. The answer has a summary by severity (need attention, acknowledged, silenced) and by node that matches the page's tiles; `closed`, `severity`, `rule`, `node` and `filter` narrow it.
+
+### Verified
+- A test with three nodes, one not answering: the alerts of the two are joined, the counts match the page's rules, the dead node is named; gofmt, vet, five architectures, tests.
+
+### Not verified
+- Not tried against the real cluster.
+
 ## [v260] - 2026-12-10 — The MCP can do what the GUI's Monitor pages do
 
 The MCP had five tools for the devices, each for one device or the plain list. What the GUI does across the fleet was not there.
