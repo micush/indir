@@ -1,5 +1,28 @@
 # Changelog
 
+## [v267] - 2026-12-10 — A Meraki appliance has traffic and a status
+
+### Added
+- A Meraki device of its own that is not a switch (an MX, a Z): its uplinks (wan1, wan2, cellular) have in and out byte counters, so the Interfaces tab and the charts show their traffic. Meraki keeps no counters for an appliance, only the bytes each uplink of the network sent and received in each minute (`appliance/uplinks/usageHistory`); the driver adds the minutes it has not seen to a running total per uplink. The total starts at 0 with the first poll after a start or after another node takes over (a counter that falls is a reset), the last 90 seconds are left out because the dashboard is still adding to them, and a network of two appliances (a high-availability pair) shows the network's figures for both.
+- The Health tab of such a device (and of an access point or camera) shows the dashboard's own word for it, as sensors: **Meraki status** (online ok; alerting and dormant warn; offline bad) and **Last reported to the dashboard** (seconds ago). They count in the fleet's sensors, so `nms_fleet` with `what=sensors`, `state=bad` finds an offline device.
+
+### Verified
+- A test with an MX: the first poll starts the counters at 0, a later poll adds the new minute and leaves out one that is too fresh, no minute is added twice, the sensors have the status and the age; gofmt, vet, five architectures, tests.
+
+### Not verified
+- Against a real MX: whether the usage figures arrive as the documentation says, how late they are, and what an MR or MV answers (they have no uplinks, so only the management interface and the sensors). Meraki has no uptime figure for any of these devices, so Up stays empty.
+
+## [v266] - 2026-12-10 — A Meraki device that is not a switch has interfaces
+
+### Fixed
+- A Meraki device of its own (option serial) that is a security appliance, an access point or a camera showed "1 of 5 reads failed: ports: the device answered HTTP 400 … only supports MS devices": the ports read asked for switch ports only. A device that is not a switch now has its management address (with its MAC) and, for an appliance, its uplinks (wan1, wan2, cellular) with state, address, public IP, gateway, DNS and provider, as ports. The Interfaces list of such a device has the same.
+
+### Verified
+- A test with an MX: the interfaces and the ports are management, wan1 (up, 192.0.2.10) and wan2 (down); gofmt, vet, five architectures, tests.
+
+### Not verified
+- Against a real MX or access point. Meraki has no CPU or memory figures for these devices, so the Health tab has nothing to read for them.
+
 ## [v265] - 2026-12-10 — Create device finds its organization
 
 ### Fixed

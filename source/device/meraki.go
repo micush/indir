@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -199,16 +200,15 @@ func (m *meraki) Interfaces(ctx context.Context) ([]Interface, error) {
 		if !errors.As(err, &se) || (se.Code != 400 && se.Code != 404) { // not a switch
 			return nil, err
 		}
-		v, err := m.get(ctx, "/devices/"+m.serial)
+		ps, err := m.otherPorts(ctx)
 		if err != nil {
 			return nil, err
 		}
-		o, _ := v.(map[string]any)
-		i := Interface{Name: "management", MAC: str(o["mac"])}
-		if ip := str(o["lanIp"]); ip != "" {
-			i.Addresses = []string{ip}
+		out := make([]Interface, len(ps))
+		for i, p := range ps {
+			out[i] = p.Interface
 		}
-		return []Interface{i}, nil
+		return out, nil
 	}
 	org, err := m.orgID(ctx)
 	if err != nil {
@@ -231,6 +231,158 @@ func (m *meraki) Interfaces(ctx context.Context) ([]Interface, error) {
 		}
 	}
 	return out, nil
+}
+
+// otherPorts are the interfaces of a Meraki device that is not a switch (a security appliance, an access point, a camera, a gateway):
+// its management address, and for an appliance its uplinks (wan1, wan2, cellular) with their state and addresses.
+func (m *meraki) otherPorts(ctx context.Context) ([]Port, error) {
+	v, err := m.get(ctx, "/devices/"+m.serial)
+	if err != nil {
+		return nil, err
+	}
+	o, _ := v.(map[string]any)
+	netID := str(o["networkId"])
+	var out []Port
+	if ip, mac := str(o["lanIp"]), str(o["mac"]); ip != "" || mac != "" {
+		i := Interface{Name: "management", MAC: mac}
+		if ip != "" {
+			i.Addresses = []string{ip}
+		}
+		out = append(out, Port{Interface: i})
+	}
+	if org, err := m.orgID(ctx); err == nil {
+		if uv, err := m.get(ctx, "/organizations/"+org+"/appliance/uplink/statuses?perPage=1000&serials%5B%5D="+url.QueryEscape(m.serial)); err == nil {
+			for _, a := range rows(uv) {
+				if !strings.EqualFold(str(a["serial"]), m.serial) {
+					continue
+				}
+				for _, u := range rows(a["uplinks"]) {
+					st := str(u["status"])
+					up := st == "active" || st == "ready" || st == "connecting"
+					i := Interface{Name: str(u["interface"]), OperUp: &up}
+					if ip := str(u["ip"]); ip != "" {
+						i.Addresses = []string{ip}
+					}
+					p := Port{Interface: i, Properties: map[string]any{}}
+					for _, k := range []string{"status", "publicIp", "gateway", "primaryDns", "secondaryDns", "ipAssignedBy", "provider", "signalType"} {
+						if x, ok := u[k]; ok && x != "" {
+							p.Properties[k] = x
+						}
+					}
+					out = append(out, p)
+				}
+			}
+		}
+	}
+	m.addUsage(ctx, netID, out)
+	return out, nil
+}
+
+// An appliance has no byte counters, only the usage the dashboard keeps per minute for each uplink of the network (sent and received
+// bytes).  The driver adds the minutes it has not seen to a running total per uplink, so that the poll sees counters that grow, and the
+// rates and charts work as for any port.  The total starts at 0 with the first poll of the process and node; a restart or a change of node
+// starts it again (a counter that falls is a reset).  The last minute or so is left out: the dashboard still adds to it.
+var merakiUsage = struct {
+	sync.Mutex
+	m map[string]*usageAcc
+}{m: map[string]*usageAcc{}}
+
+type usageAcc struct {
+	last    time.Time
+	in, out int64
+}
+
+func (m *meraki) addUsage(ctx context.Context, netID string, ports []Port) {
+	if netID == "" {
+		return
+	}
+	v, err := m.get(ctx, "/networks/"+url.PathEscape(netID)+"/appliance/uplinks/usageHistory?timespan=1200&resolution=60")
+	if err != nil {
+		return
+	}
+	type bucket struct {
+		end        time.Time
+		iface      string
+		sent, recv int64
+	}
+	var bs []bucket
+	cut := time.Now().Add(-merakiUsageLag)
+	for _, b := range rows(v) {
+		end, err := time.Parse(time.RFC3339, str(b["endTime"]))
+		if err != nil || end.After(cut) {
+			continue
+		}
+		for _, u := range rows(b["byInterface"]) {
+			bs = append(bs, bucket{end, str(u["interface"]), num(u["sent"]), num(u["received"])})
+		}
+	}
+	sort.SliceStable(bs, func(i, j int) bool { return bs[i].end.Before(bs[j].end) })
+	merakiUsage.Lock()
+	defer merakiUsage.Unlock()
+	for _, b := range bs {
+		key := m.ckey + "|" + m.serial + "|" + b.iface
+		acc := merakiUsage.m[key]
+		if acc == nil {
+			acc = &usageAcc{last: b.end}
+			merakiUsage.m[key] = acc
+			// the first look: the total starts here, with what is already counted not added
+			for _, o := range bs {
+				if o.iface == b.iface && o.end.After(acc.last) {
+					acc.last = o.end
+				}
+			}
+			continue
+		}
+		if b.end.After(acc.last) {
+			acc.in += b.recv
+			acc.out += b.sent
+			acc.last = b.end
+		}
+	}
+	for i := range ports {
+		if acc := merakiUsage.m[m.ckey+"|"+m.serial+"|"+ports[i].Name]; acc != nil {
+			ports[i].Counters.InOctets, ports[i].Counters.OutOctets = acc.in, acc.out
+		}
+	}
+}
+
+var merakiUsageLag = 90 * time.Second
+
+// Resources of one Meraki device: what the dashboard says of it, as two sensors (a security appliance or an access point has no
+// CPU or memory in the API).  The status is the dashboard's word, so that a device that is offline shows so in Health, the sensors
+// and the fleet counts.
+func (m *meraki) Resources(ctx context.Context) (Resources, error) {
+	var r Resources
+	if m.serial == "" {
+		return r, ErrUnsupported
+	}
+	org, err := m.orgID(ctx)
+	if err != nil {
+		return r, err
+	}
+	v, err := m.get(ctx, "/organizations/"+org+"/devices/statuses?perPage=1000&serials%5B%5D="+url.QueryEscape(m.serial))
+	if err != nil {
+		return r, err
+	}
+	for _, d := range rows(v) {
+		if !strings.EqualFold(str(d["serial"]), m.serial) {
+			continue
+		}
+		st := strings.ToLower(str(d["status"]))
+		state := map[string]string{"online": "ok", "alerting": "warn", "dormant": "warn", "offline": "bad"}[st]
+		if state == "" {
+			state = "warn"
+		}
+		r.Sensors = append(r.Sensors, Sensor{Name: "Meraki status", Kind: "status", State: state, Raw: redactMap(d)})
+		if t, err := time.Parse(time.RFC3339, str(d["lastReportedAt"])); err == nil {
+			age := float64(time.Since(t) / time.Second)
+			if age < 0 {
+				age = 0
+			}
+			r.Sensors = append(r.Sensors, Sensor{Name: "Last reported to the dashboard", Kind: "age", State: "ok", Reading: &age, Units: "s"})
+		}
+	}
+	return r, nil
 }
 
 // switchPorts reads a switch's ports: their configuration and their live status.
@@ -338,7 +490,12 @@ func (m *meraki) Ports(ctx context.Context) ([]Port, error) {
 	if m.serial == "" {
 		return nil, ErrUnsupported // name a device with the option serial
 	}
-	return m.switchPorts(ctx)
+	ps, err := m.switchPorts(ctx)
+	var se *statusError
+	if err != nil && errors.As(err, &se) && (se.Code == 400 || se.Code == 404) { // not a switch: an appliance, an access point...
+		return m.otherPorts(ctx)
+	}
+	return ps, err
 }
 
 func (m *meraki) Neighbors(ctx context.Context) ([]Neighbor, error) {

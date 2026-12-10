@@ -22,6 +22,7 @@ type merakiState struct {
 	fail  bool
 	orgs  []J
 	puts  int
+	usage []J // the network's uplink usage by minute
 }
 
 func (s *merakiState) saw(prefix string) int {
@@ -69,8 +70,12 @@ func merakiStub(t *testing.T, st *merakiState) Device {
 		case r.Method == "GET" && p == "/organizations/1234/devices":
 			out([]J{{"serial": "Q2MX-1111-2222", "name": "mx1", "model": "MX68", "networkId": "N_1", "lanIp": "10.0.0.2", "mac": "aa:bb:cc:00:00:02", "firmware": "wired-18", "tags": []string{"edge", "hq"}},
 				{"serial": "Q2AA-BBBB-CCCC", "name": "", "model": "MS225-24P", "networkId": "N_1", "mac": "aa:bb:cc:00:00:01"}})
+		case r.Method == "GET" && p == "/organizations/1234/devices/statuses" && r.URL.Query().Get("serials[]") == "Q2MX-1111-2222":
+			out([]J{{"serial": "Q2MX-1111-2222", "status": "alerting", "lastReportedAt": time.Now().Add(-30 * time.Second).UTC().Format(time.RFC3339)}})
 		case r.Method == "GET" && p == "/organizations/1234/devices/statuses":
 			out([]J{{"serial": "Q2AA-BBBB-CCCC", "status": "online"}, {"serial": "Q2DD-EEEE-FFFF", "status": "offline"}})
+		case r.Method == "GET" && p == "/networks/N_1/appliance/uplinks/usageHistory":
+			out(st.usage)
 		case r.Method == "GET" && p == "/organizations/1234/appliance/uplink/statuses":
 			out([]J{{"networkId": "N_1", "serial": "Q2MX-1111-2222", "uplinks": []J{{"interface": "wan1", "status": "active", "ip": "192.0.2.10"}, {"interface": "wan2", "status": "failed"}}}})
 		case r.Method == "GET" && p == "/organizations/1234/networks":
@@ -90,7 +95,7 @@ func merakiStub(t *testing.T, st *merakiState) Device {
 			w.WriteHeader(400)
 			_, _ = w.Write([]byte(`{"errors":["This endpoint only supports switches"]}`))
 		case r.Method == "GET" && p == "/devices/Q2MX-1111-2222":
-			out(J{"name": "mx1", "model": "MX68", "serial": "Q2MX-1111-2222", "lanIp": "10.0.0.2", "mac": "aa:bb:cc:00:00:02"})
+			out(J{"name": "mx1", "model": "MX68", "serial": "Q2MX-1111-2222", "lanIp": "10.0.0.2", "mac": "aa:bb:cc:00:00:02", "networkId": "N_1"})
 		case r.Method == "PUT" && strings.HasPrefix(p, "/devices/Q2AA-BBBB-CCCC/switch/ports/"):
 			var b map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&b)
@@ -238,14 +243,51 @@ func TestMerakiSwitch(t *testing.T) {
 	// an MX has no switch ports: its management address is the one interface
 	d.Options["serial"] = "Q2MX-1111-2222"
 	ifs, err := openMeraki(t, d, "KEY").Interfaces(ctx)
-	if err != nil || len(ifs) != 1 || ifs[0].Addresses[0] != "10.0.0.2" {
+	if err != nil || len(ifs) != 3 || ifs[0].Name != "management" || ifs[0].Addresses[0] != "10.0.0.2" || ifs[1].Name != "wan1" || *ifs[1].OperUp != true || ifs[2].Name != "wan2" || *ifs[2].OperUp != false {
 		t.Fatalf("mx interfaces %+v %v", ifs, err)
+	}
+	// and the ports read (the Interfaces tab) answers the same, not the switch's 400
+	ps, err := openMeraki(t, d, "KEY").(Porter).Ports(ctx)
+	if err != nil || len(ps) != 3 || ps[1].Addresses[0] != "192.0.2.10" || ps[1].Properties == nil {
+		t.Fatalf("mx ports %+v %v", ps, err)
 	}
 	for _, bad := range []string{"nope", "Q2AA-BBBB", "../x"} {
 		d.Options["serial"] = bad
 		if _, err := Open(d, Credential{Name: "k", Token: "KEY"}); err == nil {
 			t.Errorf("serial %q accepted", bad)
 		}
+	}
+}
+
+// An appliance's uplink usage by minute becomes counters that grow; its dashboard status is a sensor.
+func TestMerakiApplianceUsageAndStatus(t *testing.T) {
+	st := newMerakiState()
+	d := merakiStub(t, st)
+	d.Options["serial"] = "Q2MX-1111-2222"
+	d.Name = "mx-usage"
+	ctx := context.Background()
+	bucket := func(ago int, sent, recv int64) J {
+		end := time.Now().Add(-time.Duration(ago) * time.Second).UTC()
+		return J{"startTime": end.Add(-time.Minute).Format(time.RFC3339), "endTime": end.Format(time.RFC3339), "byInterface": []J{{"interface": "wan1", "sent": sent, "received": recv}}}
+	}
+	st.usage = []J{bucket(300, 1000, 5000), bucket(240, 1000, 5000), bucket(180, 1000, 5000)}
+	drv := openMeraki(t, d, "KEY").(Porter)
+	ps, err := drv.Ports(ctx)
+	if err != nil || len(ps) != 3 || ps[1].Name != "wan1" || ps[1].Counters.InOctets != 0 {
+		t.Fatalf("first look starts at 0: %+v %v", ps, err)
+	}
+	st.usage = append(st.usage, bucket(120, 2000, 7000), bucket(10, 99999, 99999)) // the last is too fresh: left out
+	ps, _ = openMeraki(t, d, "KEY").(Porter).Ports(ctx)
+	if ps[1].Counters.InOctets != 7000 || ps[1].Counters.OutOctets != 2000 {
+		t.Fatalf("one new minute is added: in %d out %d", ps[1].Counters.InOctets, ps[1].Counters.OutOctets)
+	}
+	ps, _ = openMeraki(t, d, "KEY").(Porter).Ports(ctx)
+	if ps[1].Counters.InOctets != 7000 {
+		t.Fatalf("a minute is not added twice: %d", ps[1].Counters.InOctets)
+	}
+	res, err := openMeraki(t, d, "KEY").(Resourcer).Resources(ctx)
+	if err != nil || len(res.Sensors) != 2 || res.Sensors[0].Name != "Meraki status" || res.Sensors[0].State != "warn" || res.Sensors[1].Reading == nil || *res.Sensors[1].Reading < 29 || *res.Sensors[1].Reading > 40 {
+		t.Fatalf("sensors %+v %v", res.Sensors, err)
 	}
 }
 
