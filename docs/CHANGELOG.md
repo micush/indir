@@ -1,5 +1,16 @@
 # Changelog
 
+## [v264] - 2026-12-10 — Create device works
+
+### Fixed
+- Inventory ▸ right-click ▸ Create device (v262) did nothing visible: the device was made (or refused), but the message that says so was called from a place where it is not defined, so the page stopped with an error in the browser's console and showed nothing. The messages of the device page now use the shared one (Pause, Resume, Duplicate, Edit, the TCP and service rows had the same call).
+
+### Verified
+- The page run in a headless browser with a fake API: right-click ▸ Create device sends the add and the recheck and shows "Created the device …"; gofmt, vet, five architectures, tests.
+
+### Not verified
+- Against a real Meraki organization.
+
 ## [v263] - 2026-12-10 — The Inventory tab filters and pages
 
 ### Changed

@@ -335,18 +335,18 @@ VIEWS.devices = (() => {
   const invChange = (name, set) => api("POST", "/api/nms/inventory", { op: "change", name, set });
   // Pause stops all contact with the device (it stays in the inventory); Resume polls it again at the next round
   const setPaused = async (name, off) => {
-    try { await invChange(name, { disabled: off }); flash((off ? "Paused " : "Resumed ") + name + ".", false); load(); } catch (e) { flash(e.message, true); }
+    try { await invChange(name, { disabled: off }); NMS.flash((off ? "Paused " : "Resumed ") + name + ".", false); load(); } catch (e) { NMS.flash(e.message, true); }
   };
   // Add and Edit: the fields of Configure ▸ Devices that matter (not a new login: that is Configure ▸ Devices).  name null: a new device
   async function deviceDialog(name, copyOf) {
     let inv;
-    try { inv = (await api("GET", "/api/nms/inventory")).data; } catch (e) { flash(e.message, true); return; }
+    try { inv = (await api("GET", "/api/nms/inventory")).data; } catch (e) { NMS.flash(e.message, true); return; }
     const adding = !name, firstPlat = PLATFORMS.includes("ios") ? "ios" : PLATFORMS[0];
     const src = copyOf ? (inv.devices || []).find((x) => x.name === copyOf) : null;
-    if (copyOf && !src) { flash("No device " + copyOf + " in the inventory.", true); return; }
+    if (copyOf && !src) { NMS.flash("No device " + copyOf + " in the inventory.", true); return; }
     // Duplicate: everything of the original but its name and address
     const d = copyOf ? { ...src, name: "", address: "" } : adding ? { name: "", platform: firstPlat, address: "" } : (inv.devices || []).find((x) => x.name === name);
-    if (!d) { flash("No device " + name + " in the inventory.", true); return; }
+    if (!d) { NMS.flash("No device " + name + " in the inventory.", true); return; }
     const nodeNames = [...new Set(Object.values(inv.nodes || {}).filter(Boolean))].sort();
     if (d.poll_node && !nodeNames.includes(d.poll_node)) nodeNames.push(d.poll_node);
     const ANY = "any node of the site", NEWLOGIN = "＋ new login";
@@ -979,7 +979,7 @@ VIEWS.devices = (() => {
           await invChange(dev, { port_checks: cfg.filter((x) => x.port !== c.port) });
           if (kept.portSel === String(c.port)) kept.portSel = null;
           load();
-        } catch (ex) { flash(ex.message, true); }
+        } catch (ex) { NMS.flash(ex.message, true); }
       };
       const portMenu = (c) => (canEdit() ? rowMenu([["Add", () => portsDialog(dev, cfg, "add")], ["Edit", () => portsDialog(dev, cfg, c.port)], ["Delete", () => dropPort(c), "danger"]]) : null);
       if (kept.portSel && !cfg.some((c) => String(c.port) === kept.portSel)) kept.portSel = null;
@@ -1039,7 +1039,7 @@ VIEWS.devices = (() => {
           if (kept.svcSel === name) kept.svcSel = null;
           api("POST", "/api/nms/recheck?name=" + encodeURIComponent(dev)).catch(() => {});
           load();
-        } catch (ex) { flash(ex.message, true); }
+        } catch (ex) { NMS.flash(ex.message, true); }
       };
       const svcMenu = (v) => (canEdit() ? rowMenu([["Add", () => pickServices(dev)], ["Edit", () => pickServices(dev)], ["Delete", () => unwatch(v.name), "danger"]]) : null);
       const rows = vs.flatMap((v) => {
@@ -1141,18 +1141,18 @@ VIEWS.devices = (() => {
         try {
           const inv = (await api("GET", "/api/nms/inventory")).data, devs = inv.devices || [];
           const have = devs.find((x) => x.platform === "meraki" && String((x.options || {}).serial || "").toUpperCase() === c.serial.toUpperCase());
-          if (have) { flash(c.serial + " is already the device " + have.name + ".", true); return; }
+          if (have) { NMS.flash(c.serial + " is already the device " + have.name + ".", true); return; }
           const org = devs.find((x) => x.name === devData.name);
-          if (!org) { flash("No device " + devData.name + " in the inventory.", true); return; }
+          if (!org) { NMS.flash("No device " + devData.name + " in the inventory.", true); return; }
           const taken = new Set(devs.map((x) => x.name.toLowerCase()));
           let nm = String(c.name || c.serial).replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[^A-Za-z0-9]+/, "").slice(0, 64) || c.serial;
           if (taken.has(nm.toLowerCase())) nm = nm.slice(0, 64 - c.serial.length - 1) + "-" + c.serial;
           const device = { name: nm, platform: "meraki", address: org.address, options: { ...(org.options || {}), serial: c.serial },
             ...(org.port ? { port: org.port } : {}), ...(org.insecure ? { insecure: true } : {}), ...(org.ca_pem ? { ca_pem: org.ca_pem } : {}), ...(org.credential ? { credential: org.credential } : {}), ...(org.poll_node ? { poll_node: org.poll_node } : {}) };
           await api("POST", "/api/nms/inventory", { op: "add", device, gateways: org.gateways || [] });
-          flash("Created the device " + nm + " (" + c.serial + ").", false);
+          NMS.flash("Created the device " + nm + " (" + c.serial + ").", false);
           api("POST", "/api/nms/recheck?name=" + encodeURIComponent(nm), {}).catch(() => {});
-        } catch (e) { flash(e.message, true); }
+        } catch (e) { NMS.flash(e.message, true); }
       };
       const orgMenu = (c) => (canEdit() && c.serial ? rowMenu([...(c.ip ? [...netToolMenu(c.ip), "-"] : []), ["Create device", () => createMember(c)]]) : c.ip ? rowMenu(netToolMenu(c.ip)) : null);
       // a Technitium cluster's servers: what each is, how it answers and where
