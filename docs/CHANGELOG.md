@@ -1,5 +1,21 @@
 # Changelog
 
+## [v254] - 2026-12-09 — The Services tab comes between SLA and TCP
+
+### Changed
+- The device page's tabs: Health, Interfaces, Neighbors, Layer 2, SLA, **Services**, TCP, Inventory, Routing ...
+
+### Verified
+- node --check, build, tests.
+
+## [v253] - 2026-12-09 — The TCP tab comes after SLA
+
+### Changed
+- The device page's tabs: Health, Interfaces, Services, Neighbors, Layer 2, SLA, **TCP**, Inventory, Routing ... (TCP was after Services).
+
+### Verified
+- node --check, build, tests.
+
 ## [v252] - 2026-12-09 — A device page of a big switch is quick and has its interfaces
 
 From the nodes' logs: the snapshots of the Aruba 8360 switches are 10 MB each (114 interfaces with every property the switch holds for each, 2600 routes as the switch wrote them), more than the 6 MB one message to the second node may hold. The page asked the node that polls the device and the node that keeps its copy; the copy, which is small and next to this node, came first, and the page, which waited only 2 seconds more for the other, showed the copy: no interfaces ("Nothing reported."), until a refresh in which the 10 MB had arrived in time, 45 seconds at times.

@@ -577,7 +577,7 @@ VIEWS.devices = (() => {
     dev = name; devData = null; shownDev = null; kept.ifSel = ifName || null; kept.ifScroll = !!ifName; kept.probeSel = null; kept.portSel = null; draw(); load(); }
   function back() { dev = null; devData = null; shownDev = null; draw(); load(); }
   // Configs hold what the network keeps secret: only a read/write account is offered the tab (the server refuses a read-only one too)
-  const TABS = ["Health", "Interfaces", "Services", "TCP", "Neighbors", "Layer 2", "SLA", "Inventory", "Routing", "Wireless", "Flows", "Logs", "Polling", "Events", "Alerts"].concat(state.session && state.session.read_only ? [] : ["Configs"]);
+  const TABS = ["Health", "Interfaces", "Neighbors", "Layer 2", "SLA", "Services", "TCP", "Inventory", "Routing", "Wireless", "Flows", "Logs", "Polling", "Events", "Alerts"].concat(state.session && state.session.read_only ? [] : ["Configs"]);
   // The page of a device is refreshed every 30 s.  That must not cost the reader the place: the scroll position, what was typed
   // in a filter box and where the cursor was are taken before the refresh and put back after it.
   function saveView() {
