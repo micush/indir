@@ -1197,7 +1197,11 @@ VIEWS.devices = (() => {
       const rs = sn.routes || [], prot = (sn.routing && sn.routing.protocols) || {};
       const routeRows = rs.map((r) => h("tr", {}, h("td", { class: "mono" }, r.prefix), h("td", {}, r.protocol || ""), h("td", { class: "mono" }, r.next_hop || ""), h("td", {}, r.interface || ""), h("td", { class: "num" }, r.metric ?? ""), h("td", {}, r.vrf || "")));
       const unavailable = DATAVIEW.notReported(sn.routing && sn.routing.unavailable);
-      const pr = sn.peers || null, peers = (pr && pr.peers) || [];
+      const pr = sn.peers || null, allPeers = (pr && pr.peers) || [];
+      // BFD is not a routing protocol: its sessions are not rows, they are the BFD column of the neighbor with the same address (and VRF)
+      const bfdKey = (p) => (p.vrf || "") + "|" + String(p.address || "").toLowerCase();
+      const bfdOf = new Map(allPeers.filter((p) => p.protocol === "bfd").map((p) => [bfdKey(p), p.up ? "up" : "down"]));
+      const peers = allPeers.filter((p) => p.protocol !== "bfd");
       const PROTO = { bgp: "BGP", ospf: "OSPF", ospfv3: "OSPFv3", bfd: "BFD" };
       // what the device answered in its own shape, as tables: the live state first, the configuration folded away under it.
       // A list of neighbors the table above already has (the protocol answered in the common shape) is not shown twice.
@@ -1212,12 +1216,12 @@ VIEWS.devices = (() => {
         else (isConf ? conf : isPaths ? paths : live).push(c);
       }
       const peerState = (p) => h("span", { class: "pill " + (p.up ? "ok" : p.admin_down ? "" : "bad") }, p.admin_down && !p.up ? "off: " + p.state : p.state);
-      const peerCard = tableCard("Routing neighbors", ["Protocol", "Neighbor", "AS / router ID", "Local address", "State", "For", "Prefixes", "Interface", "VRF"],
+      const peerCard = tableCard("Routing neighbors", ["Protocol", "Neighbor", "AS / router ID", "Local address", "State", "BFD", "For", "Prefixes", "Interface", "VRF"],
         peers.map((p) => h("tr", { oncontextmenu: p.address && p.address !== "?" ? rowMenu(netToolMenu(p.address)) : null },
           h("td", {}, PROTO[p.protocol] || p.protocol), h("td", { class: "mono" }, p.address), h("td", { class: "mono" }, p.remote_as ? "AS " + p.remote_as : p.router_id || "–"), h("td", { class: "mono" }, p.local || "–"),
-          h("td", {}, peerState(p)), h("td", { class: "num" }, p.up && p.up_s ? NMS.dur(p.up_s) : "–"), h("td", { class: "num" }, p.prefixes == null ? "–" : p.prefixes.toLocaleString()),
+          h("td", {}, peerState(p)), h("td", {}, bfdOf.has(bfdKey(p)) ? h("span", { class: "pill " + (bfdOf.get(bfdKey(p)) === "up" ? "ok" : "bad") }, bfdOf.get(bfdKey(p))) : "–"), h("td", { class: "num" }, p.up && p.up_s ? NMS.dur(p.up_s) : "–"), h("td", { class: "num" }, p.prefixes == null ? "–" : p.prefixes.toLocaleString()),
           h("td", {}, p.interface || "–"), h("td", {}, p.vrf || ""))),
-        () => [["Protocol", "Neighbor", "Router ID", "Remote AS", "Local AS", "Local address", "State", "Up", "Switched off", "Up for (s)", "Prefixes", "Interface", "VRF"], ...peers.map((p) => [p.protocol, p.address, p.router_id || "", p.remote_as || "", p.local_as || "", p.local || "", p.state, p.up, !!p.admin_down, p.up_s || "", p.prefixes ?? "", p.interface || "", p.vrf || ""])], [5, 6]);
+        () => [["Protocol", "Neighbor", "Router ID", "Remote AS", "Local AS", "Local address", "State", "BFD", "Up", "Switched off", "Up for (s)", "Prefixes", "Interface", "VRF"], ...peers.map((p) => [p.protocol, p.address, p.router_id || "", p.remote_as || "", p.local_as || "", p.local || "", p.state, bfdOf.get(bfdKey(p)) || "", p.up, !!p.admin_down, p.up_s || "", p.prefixes ?? "", p.interface || "", p.vrf || ""])], [6, 7]);
       const peerWhy = pr && pr.unavailable ? Object.entries(pr.unavailable).map(([k, v]) => (PROTO[k] || k) + " (" + DATAVIEW.reason(v) + ")").join(", ") : "";
       clear(el).append(
         ...[DATAVIEW.routingCharts(peers, rs, sn.route_count || 0)].filter(Boolean),

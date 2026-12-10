@@ -110,6 +110,7 @@ func light(sn *Snapshot) *Snapshot {
 	if sn.Peers != nil {
 		for _, p := range sn.Peers.Peers {
 			switch {
+			case p.Protocol == "bfd": // not a routing protocol: not a routing session
 			case p.Up:
 				cp.PeersUp++
 			case !p.AdminDown && !sn.peersQuiet():

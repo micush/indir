@@ -1,5 +1,18 @@
 # Changelog
 
+## [v258] - 2026-12-10 — BFD is a column of the routing neighbors, not rows
+
+### Changed
+- Routing tab: the BFD sessions are no longer rows of the Routing neighbors table. A new **BFD** column gives `up` or `down` for the neighbor that has a BFD session to the same address (in the same VRF), `–` when it has none. The charts of the sessions do not count BFD either. The CSV has the column too.
+
+- The dashboard's "Routing sessions" tile does not count BFD sessions either (up and down are BGP, OSPF and OSPFv3 only). Alerts on a BFD session going down are as before.
+
+### Verified
+- JavaScript syntax check; a test that the counts leave BFD out; tests; gofmt, vet, five architectures.
+
+### Not verified
+- Not looked at in a browser on a device with BFD sessions.
+
 ## [v257] - 2026-12-10 — The interfaces' properties and the routes' raw entries are kept gzipped
 
 v256 let go of the interfaces' properties in memory and read them from the file when asked. This keeps both them and the routes as the device wrote them (2600 a big switch) in every place, packed.

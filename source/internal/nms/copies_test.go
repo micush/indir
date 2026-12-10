@@ -210,3 +210,13 @@ func TestAnswerUnpacks(t *testing.T) {
 		t.Fatal("lean read of a packed file")
 	}
 }
+
+func TestLightCountsNoBFD(t *testing.T) {
+	sn := &Snapshot{Device: "r", Peers: &device.PeerReport{Peers: []device.Peer{
+		{Protocol: "bgp", Address: "10.0.0.1", Up: true}, {Protocol: "bgp", Address: "10.0.0.2"},
+		{Protocol: "bfd", Address: "10.0.0.1", Up: true}, {Protocol: "bfd", Address: "10.0.0.2"}}}}
+	l := light(sn)
+	if l.PeersUp != 1 || l.PeersDown != 1 {
+		t.Fatalf("up %d down %d, want 1 and 1", l.PeersUp, l.PeersDown)
+	}
+}
