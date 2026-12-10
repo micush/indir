@@ -71,7 +71,7 @@ func merakiStub(t *testing.T, st *merakiState) Device {
 			out([]J{{"serial": "Q2MX-1111-2222", "name": "mx1", "model": "MX68", "networkId": "N_1", "lanIp": "10.0.0.2", "mac": "aa:bb:cc:00:00:02", "firmware": "wired-18", "tags": []string{"edge", "hq"}},
 				{"serial": "Q2AA-BBBB-CCCC", "name": "", "model": "MS225-24P", "networkId": "N_1", "mac": "aa:bb:cc:00:00:01"}})
 		case r.Method == "GET" && p == "/devices/Q2MR-AAAA-BBBB":
-			out(J{"name": "ap1", "model": "MR56", "serial": "Q2MR-AAAA-BBBB", "networkId": "N_1"})
+			out(J{"name": "ap1", "model": "MR56", "serial": "Q2MR-AAAA-BBBB", "networkId": "N_1", "mac": "aa:bb:cc:00:00:50", "firmware": "wireless-31", "address": "Building 5"})
 		case r.Method == "GET" && p == "/devices/Q2MR-AAAA-BBBB/wireless/status":
 			out(J{"basicServiceSets": []J{{"ssidName": "corp", "band": "5 GHz", "channel": 100, "channelWidth": "40 MHz", "power": "18 dBm", "broadcasting": true, "enabled": true},
 				{"ssidName": "guest", "band": "5 GHz", "channel": 100, "power": "18 dBm", "broadcasting": true, "enabled": true}, {"ssidName": "old", "band": "2.4 GHz", "channel": 6, "power": "12 dBm", "broadcasting": false, "enabled": true}}})
@@ -79,6 +79,16 @@ func merakiStub(t *testing.T, st *merakiState) Device {
 			out([]J{{"serial": "Q2MR-AAAA-BBBB", "byBand": []J{{"band": "5", "wifi": J{"percentage": 33.12}, "nonWifi": J{"percentage": 1.84}, "total": J{"percentage": 75.0}}}}})
 		case r.Method == "GET" && p == "/organizations/1234/devices/statuses" && r.URL.Query().Get("serials[]") == "Q2MR-AAAA-BBBB":
 			out([]J{{"serial": "Q2MR-AAAA-BBBB", "status": "online"}})
+		case r.Method == "GET" && p == "/organizations/1234/devices/statuses" && r.URL.Query().Get("productTypes[]") == "wireless":
+			out([]J{{"serial": "Q2MR-AAAA-BBBB", "name": "ap1", "model": "MR56", "status": "online", "lanIp": "10.0.0.50"}, {"serial": "Q2MR-CCCC-DDDD", "name": "", "model": "CW9176I", "status": "offline"}})
+		case r.Method == "GET" && p == "/networks/N_1/clients":
+			if r.URL.Query().Get("recentDeviceConnections[]") != "Wireless" {
+				t.Errorf("clients asked for %s", r.URL.RawQuery)
+			}
+			out([]J{{"mac": "aa:aa:aa:aa:aa:01", "description": "Sam's phone", "ip": "10.5.0.7", "ssid": "corp", "status": "Online", "recentDeviceSerial": "Q2MR-AAAA-BBBB", "usage": J{"sent": 10.0, "recv": 20.0}, "os": "iOS", "manufacturer": "Apple"},
+				{"mac": "aa:aa:aa:aa:aa:02", "dhcpHostName": "laptop", "ssid": "guest", "status": "Online", "recentDeviceSerial": "Q2MR-AAAA-BBBB"},
+				{"mac": "aa:aa:aa:aa:aa:03", "description": "gone", "ssid": "corp", "status": "Offline", "recentDeviceSerial": "Q2MR-AAAA-BBBB"},
+				{"mac": "aa:aa:aa:aa:aa:04", "description": "other ap", "ssid": "corp", "status": "Online", "recentDeviceSerial": "Q2MR-ZZZZ-ZZZZ"}})
 		case r.Method == "GET" && p == "/devices/Q2MX-1111-2222/appliance/performance":
 			out(J{"perfScore": 12.5})
 		case r.Method == "GET" && p == "/devices/Q2MX-1111-2222/lossAndLatencyHistory":
@@ -490,4 +500,63 @@ func TestMerakiInventory(t *testing.T) {
 	if err != nil || len(c) != 1 || c[0].Serial != "Q2AA-BBBB-CCCC" || c[0].Model != "MS225-24P" {
 		t.Errorf("one device: %+v %v", c, err)
 	}
+}
+
+// The Wireless tab: an access point with its radios and the clients on it; the organization with its access points.
+func TestMerakiWireless(t *testing.T) {
+	st := newMerakiState()
+	d := merakiStub(t, st)
+	ctx := context.Background()
+	d.Options["serial"] = "Q2MR-AAAA-BBBB"
+	w, err := openMeraki(t, d, "KEY").(Wirelesser).Wireless(ctx)
+	if err != nil || len(w.Unavailable) != 0 {
+		t.Fatalf("access point: %+v %v", w, err)
+	}
+	aps := maps(w.Protocols["aps"])
+	cls := maps(w.Protocols["clients"])
+	if len(aps) != 1 || aps[0]["name"] != "ap1" || aps[0]["connection_state"] != "online" || aps[0]["os_version"] != "wireless-31" || aps[0]["clients"] != 2.0 {
+		t.Fatalf("ap %+v", aps)
+	}
+	radios := maps(aps[0]["radio"])
+	if len(radios) != 1 || radios[0]["radio_type"] != "5G" || radios[0]["oper_chan"] != 100.0 || radios[0]["oper_txpower"] != 18.0 || radios[0]["channel_utilization_percent"] != 75.0 || radios[0]["client_count"] != 2.0 {
+		t.Fatalf("radios %+v", radios)
+	}
+	if len(cls) != 2 || cls[0]["ssid"] != "corp" || cls[0]["hostname"] != "Sam's phone" || cls[0]["bytes_rx"] != 20480.0 || cls[0]["channel"] != "100" || cls[1]["hostname"] != "laptop" { // not the one that left, not another access point's
+		t.Fatalf("clients %+v", cls)
+	}
+	// every access point of the network asks the same list: it is read once
+	before := st.saw("GET /api/v1/networks/N_1/clients")
+	if _, err := openMeraki(t, d, "KEY").(Wirelesser).Wireless(ctx); err != nil || st.saw("GET /api/v1/networks/N_1/clients") != before {
+		t.Errorf("the client list is read again: %d then %d, %v", before, st.saw("GET /api/v1/networks/N_1/clients"), err)
+	}
+	// a switch has no Wireless
+	d.Options["serial"] = "Q2AA-BBBB-CCCC"
+	if _, err := openMeraki(t, d, "KEY").(Wirelesser).Wireless(ctx); err != ErrUnsupported {
+		t.Errorf("switch: %v", err)
+	}
+	// the organization
+	delete(d.Options, "serial")
+	ow, err := openMeraki(t, d, "KEY").(Wirelesser).Wireless(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oaps := maps(ow.Protocols["aps"])
+	if len(oaps) != 2 || oaps[0]["name"] != "ap1" || oaps[1]["name"] != "Q2MR-CCCC-DDDD" || oaps[1]["connection_state"] != "offline" || ow.Unavailable["clients"] == "" {
+		t.Fatalf("org %+v", ow)
+	}
+	if r := maps(oaps[0]["radio"]); len(r) != 1 || r[0]["channel_utilization_percent"] != 75.0 {
+		t.Errorf("org radios %+v", r)
+	}
+}
+
+// maps is a decoded list of objects.
+func maps(v any) []map[string]any {
+	var out []map[string]any
+	l, _ := v.([]any)
+	for _, x := range l {
+		if m, ok := x.(map[string]any); ok {
+			out = append(out, m)
+		}
+	}
+	return out
 }

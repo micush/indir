@@ -1,5 +1,17 @@
 # Changelog
 
+## [v274] - 2026-12-10 — Wireless tab for Meraki access points
+
+### Added
+- Meraki access points (the device with option serial, model MR or CW) have a Wireless tab: the access point with its status, firmware and radios (per band the channel, power and busy time of the last ten minutes), and the wireless clients on it now (name, address, MAC, SSID, band and channel, traffic of the last 15 minutes). The organization device has it too: every access point with the dashboard's status and the busy time of its radios (the clients are read on each access point's own device: right-click an Inventory row ▸ Create device). A network's client list is read once for all its access points (kept 45 s). The usual wireless events (an access point gone or back, new firmware, a radio on another channel) work for it. v269 had put the radios only on Health as sensors.
+- A radio or client the dashboard gives no channel, power or signal for shows what it has and no longer "undefined".
+
+### Verified
+- gofmt, vet, five-architecture builds, the whole test suite; new Meraki tests (radios, client placement by SSID, the client list read once, a switch without the tab, the organization list); the tab drawn in a headless browser.
+
+### Not verified
+- Against a real dashboard: that `networks/{id}/clients` with the Wireless filter names the access point in `recentDeviceSerial` for your CW9176I and MR models; a network with more than 1000 recent wireless clients (the first 1000 only); signal strength, SNR and data rate (the API gives them per client only through other, per-client calls: left empty).
+
 ## [v273] - 2026-12-10 — The gateways edit opens at once
 
 ### Fixed

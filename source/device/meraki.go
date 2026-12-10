@@ -38,6 +38,7 @@ type meraki struct {
 	org    string
 	serial string
 	ckey   string // names this device and its login in the lookup cache
+	lkey   string // names the login alone (what every device of it shares: a network's client list)
 }
 
 var (
@@ -65,6 +66,7 @@ func newMeraki(d Device, c Credential) (Driver, error) {
 		m.d = d
 	}
 	m.ckey = idKey("meraki", d.Address, strconv.Itoa(d.Port), m.org, c.Name, d.Name) // names the login, not its key: a secret is never hashed (the cache is flushed when the configuration changes)
+	m.lkey = idKey("meraki", d.Address, strconv.Itoa(d.Port), c.Name)
 	api, err := newAPIClient(d, 443)
 	if err != nil {
 		return nil, err

@@ -1225,8 +1225,10 @@ VIEWS.devices = (() => {
         const r = (ap.radio || []).find((x) => new RegExp(band).test(x.radio_type || "") && x.mode === "AP");
         if (!r) return h("span", { class: "muted" }, "–");
         const sev = r.health && r.health.overall ? SEVC[r.health.overall.severity] || "" : "";
-        return h("span", { class: sev, title: "radio " + r.radio_id + " " + (r.radio_type || "") + ": " + (r.client_count || 0) + " clients, noise " + r.noise_floor + " dBm, " + (r.interfering_aps || 0) + " interfering APs, " + (r.tx_retries_percent || 0) + "% retries" },
-          "ch " + r.oper_chan + " · " + (r.channel_utilization_percent ?? "–") + "% · " + r.oper_txpower + " dBm");
+        const has = (v) => v != null && v !== "";
+        const tip = ["radio " + r.radio_id + " " + (r.radio_type || "") + ": " + (r.client_count || 0) + " clients", has(r.noise_floor) ? "noise " + r.noise_floor + " dBm" : "", has(r.interfering_aps) ? r.interfering_aps + " interfering APs" : "", has(r.tx_retries_percent) ? r.tx_retries_percent + "% retries" : "", r.channel_width ? "width " + r.channel_width : ""].filter(Boolean).join(", ");
+        return h("span", { class: sev, title: tip },
+          [has(r.oper_chan) ? "ch " + r.oper_chan : "", has(r.channel_utilization_percent) ? Math.round(r.channel_utilization_percent) + "%" : "", has(r.oper_txpower) ? r.oper_txpower + " dBm" : ""].filter(Boolean).join(" · ") || "–");
       };
       const uplink = (ap) => { const l = (ap.lldp || [])[0]; return l ? (l.system_name || l.chassis_id || "") + " " + (l.port_id || "") : ""; };
       const mbps = (bps) => (bps ? Math.round(bps / 1e6) + " Mbit/s" : "–");
@@ -1238,7 +1240,7 @@ VIEWS.devices = (() => {
       const clCols = ["Station", "Address", "MAC", "Access point", "SSID", "Band · channel", "Signal", "SNR", "Rate", "Received", "Sent"].concat(multi ? ["VDOM"] : []);
       const clRows = cls.slice().sort((a, b) => String(a.wtp_name).localeCompare(String(b.wtp_name)) || String(a.ssid).localeCompare(String(b.ssid))).map((c) => h("tr", {},
         h("td", { title: [c.manufacturer, c.os].filter(Boolean).join(" · ") }, c.hostname || c.host || "–"), h("td", { class: "mono" }, c.ip || ""), h("td", { class: "mono" }, c.mac || ""),
-        h("td", {}, c.wtp_name || c.wtp_id || ""), h("td", {}, c.ssid || ""), h("td", {}, ({ 2: "2.4 GHz", 5: "5 GHz", 6: "6 GHz" }[(/(\d)G$/.exec(c.radio_type || "") || [])[1]] || c.radio_type || "") + " · " + c.channel),
+        h("td", {}, c.wtp_name || c.wtp_id || ""), h("td", {}, c.ssid || ""), h("td", {}, [({ 2: "2.4 GHz", 5: "5 GHz", 6: "6 GHz" }[(/(\d)G$/.exec(c.radio_type || "") || [])[1]] || c.radio_type || ""), c.channel].filter((x) => x != null && x !== "").join(" · ")),
         h("td", { class: "num " + (c.health && c.health.signal_strength ? SEVC[c.health.signal_strength.severity] || "" : "") }, c.signal != null ? c.signal + " dBm" : ""),
         h("td", { class: "num " + (c.health && c.health.snr ? SEVC[c.health.snr.severity] || "" : "") }, c.snr ?? ""), h("td", { class: "num" }, mbps(c.data_rate_bps)),
         h("td", { class: "num" }, bytes(c.bytes_rx)), h("td", { class: "num" }, bytes(c.bytes_tx)), ...(multi ? [h("td", {}, c.vdom || "")] : [])));
