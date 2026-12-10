@@ -1,5 +1,16 @@
 # Changelog
 
+## [v272] - 2026-12-10 — Change a device's gateways in the Devices table
+
+### Added
+- Devices ▸ Table: double-click a device's Gateways cell to change its gateways in place: a tick for each gateway; a click anywhere else (or Enter) saves, Escape leaves them as they were; no buttons. Nothing is sent when nothing changed, and unticking every gateway is refused (at least one must stay). It saves as the inventory's `move`, shared by the cluster. A single click on the cell still opens the device (after a quarter second). The list is not redrawn while the boxes are open. Not offered to read-only accounts.
+
+### Verified
+- gofmt, vet, five-architecture builds, the whole test suite; in a headless browser: double-click opens the boxes, a click elsewhere posts `{"op":"move","gateways":[1,2]}`, no change posts nothing, Escape cancels, a single click opens the device.
+
+### Not verified
+- Against a real cluster; moving several devices at once (one device per edit).
+
 ## [v271] - 2026-12-10 — Monitor ▸ Log for the whole cluster
 
 ### Added

@@ -1454,3 +1454,6 @@ table.l2t th.num, table.l2t td.num { text-align: left; }
 
 /* a notice among the charts takes a row of its own, not a place in the grid */
 .hostcharts > .msg, .ifstrip > .msg { grid-column: 1 / -1; }
+
+/* Devices ▸ table: the gateways of a device changed in place */
+.gwedit { display: flex; flex-wrap: wrap; gap: .2rem .8rem; align-items: center; }

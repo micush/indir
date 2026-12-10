@@ -292,7 +292,7 @@ VIEWS.devices = (() => {
           h("td", {}, h("strong", {}, r.name)),
           h("td", {}, platformName(r.platform)),
           h("td", { class: "mono" }, r.address || "–"),
-          h("td", {}, (r.gateways || []).map((g) => gwName(g)).join(", ") || h("span", { class: "muted" }, "none")),
+          gwCell(r),
           h("td", { class: "mono", title: [r.pin ? "Pinned to " + r.pin + (r.poller && (r.poller === r.pin || nodeName(r.poller).toLowerCase() === r.pin.toLowerCase()) ? "" : ", which cannot poll it now") : "", r.copy ? "A copy is kept on " + nodeName(r.copy) : ""].filter(Boolean).join(". ") || null },
             nodeName(r.poller) + (r.pin ? " · pinned" : "")),
           h("td", {}, sn.at ? NMS.ago(sn.at) : "–"),
@@ -316,6 +316,39 @@ VIEWS.devices = (() => {
     clear(body).append(h("div", { class: "dash devdash" + (listDrawn ? "" : " dash-in") }, hero, tiles, listCard));
     listDrawn = true;
   }
+  // The Gateways cell: a click opens the device (after a moment, in case it is the first of a double click); a double click changes
+  // the gateways in place (a tick for each; a click anywhere else or Enter keeps them, Escape leaves them).  The nodes of the gateways poll it.
+  const gwCell = (r) => {
+    const td = h("td", { title: canEdit() ? "Double-click to change" : null }, (r.gateways || []).map((g) => gwName(g)).join(", ") || h("span", { class: "muted" }, "none"));
+    if (!canEdit()) return td;
+    let timer = 0;
+    td.onclick = (e) => { e.stopPropagation(); clearTimeout(timer); timer = setTimeout(() => open(r.name), 260); };
+    td.ondblclick = async (e) => {
+      e.stopPropagation(); clearTimeout(timer);
+      if (kept.gwEdit) return;
+      let inv;
+      try { inv = (await api("GET", "/api/nms/inventory")).data; } catch (ex) { NMS.flash(ex.message, true); return; }
+      const boxes = (inv.gateways || []).map((g) => [g.id, h("input", { type: "checkbox", checked: (r.gateways || []).includes(g.id) }), g.name || "gateway " + g.id]);
+      const done = () => { kept.gwEdit = false; drawList(); };
+      let over = false;   // saved or left: the box losing the focus then does nothing more
+      const save = async () => {
+        if (over) return;
+        over = true;
+        const ids = boxes.filter((b) => b[1].checked).map((b) => b[0]);
+        if (ids.length === (r.gateways || []).length && ids.every((i) => (r.gateways || []).includes(i))) { done(); return; }   // nothing changed
+        if (!ids.length) { NMS.flash("Pick at least one gateway: its nodes poll the device. Nothing changed.", true); done(); return; }
+        try { await api("POST", "/api/nms/inventory", { op: "move", name: r.name, gateways: ids }); NMS.flash("Gateways of " + r.name + " changed.", false); kept.gwEdit = false; load(); } catch (ex) { NMS.flash(ex.message, true); done(); }
+      };
+      kept.gwEdit = true;   // the list is not redrawn under the boxes meanwhile
+      // a click anywhere else keeps what is ticked; Enter does too, Escape leaves the gateways as they were
+      clear(td).append(h("div", { class: "gwedit", tabindex: "-1", onclick: (ev) => ev.stopPropagation(), ondblclick: (ev) => ev.stopPropagation(),
+        onfocusout: (ev) => { if (!ev.currentTarget.contains(ev.relatedTarget)) save(); },
+        onkeydown: (ev) => { ev.stopPropagation(); if (ev.key === "Enter") { ev.preventDefault(); save(); } else if (ev.key === "Escape") { over = true; done(); } } },
+        ...boxes.map(([, cb, label]) => h("label", { class: "opt" }, cb, " " + label))));
+      const first = td.querySelector("input"); if (first) first.focus();
+    };
+    return td;
+  };
   // a gateway by its name (or its address when it has none), from whichever list of gateways the page already has; the Devices
   // page loads the list itself when none is there yet (loadGws), so a gateway is never shown as "gateway 161" for long
   const gwName = (id) => {
@@ -1452,7 +1485,7 @@ VIEWS.devices = (() => {
       else body.append(h("div", { class: "empty" }, "Loading…"));   // the list waits for every node: not a blank page meanwhile
       load();
     },
-    async poll() { if (!busy && Date.now() - lastAt >= (dev ? 30000 : REFRESH_MS)) await load(); },
+    async poll() { if (!busy && !kept.gwEdit && Date.now() - lastAt >= (dev ? 30000 : REFRESH_MS)) await load(); },
     open(name) { selectTab("devices"); open(name); },
     // openAt: a device on one of its tabs (the global search: "Routing", "Interfaces", …; "" keeps the tab it was on)
     openAt(name, tab, ifName) { selectTab("devices"); open(name, TABS.includes(tab) ? tab : TABS[kept.tab], ifName); },
