@@ -70,6 +70,15 @@ func merakiStub(t *testing.T, st *merakiState) Device {
 		case r.Method == "GET" && p == "/organizations/1234/devices":
 			out([]J{{"serial": "Q2MX-1111-2222", "name": "mx1", "model": "MX68", "networkId": "N_1", "lanIp": "10.0.0.2", "mac": "aa:bb:cc:00:00:02", "firmware": "wired-18", "tags": []string{"edge", "hq"}},
 				{"serial": "Q2AA-BBBB-CCCC", "name": "", "model": "MS225-24P", "networkId": "N_1", "mac": "aa:bb:cc:00:00:01"}})
+		case r.Method == "GET" && p == "/devices/Q2MR-AAAA-BBBB":
+			out(J{"name": "ap1", "model": "MR56", "serial": "Q2MR-AAAA-BBBB", "networkId": "N_1"})
+		case r.Method == "GET" && p == "/devices/Q2MR-AAAA-BBBB/wireless/status":
+			out(J{"basicServiceSets": []J{{"ssidName": "corp", "band": "5 GHz", "channel": 100, "channelWidth": "40 MHz", "power": "18 dBm", "broadcasting": true, "enabled": true},
+				{"ssidName": "guest", "band": "5 GHz", "channel": 100, "power": "18 dBm", "broadcasting": true, "enabled": true}, {"ssidName": "old", "band": "2.4 GHz", "channel": 6, "power": "12 dBm", "broadcasting": false, "enabled": true}}})
+		case r.Method == "GET" && p == "/organizations/1234/wireless/devices/channelUtilization/byDevice":
+			out([]J{{"serial": "Q2MR-AAAA-BBBB", "byBand": []J{{"band": "5", "wifi": J{"percentage": 33.12}, "nonWifi": J{"percentage": 1.84}, "total": J{"percentage": 75.0}}}}})
+		case r.Method == "GET" && p == "/organizations/1234/devices/statuses" && r.URL.Query().Get("serials[]") == "Q2MR-AAAA-BBBB":
+			out([]J{{"serial": "Q2MR-AAAA-BBBB", "status": "online"}})
 		case r.Method == "GET" && p == "/devices/Q2MX-1111-2222/appliance/performance":
 			out(J{"perfScore": 12.5})
 		case r.Method == "GET" && p == "/devices/Q2MX-1111-2222/lossAndLatencyHistory":
@@ -94,7 +103,7 @@ func merakiStub(t *testing.T, st *merakiState) Device {
 		case r.Method == "GET" && p == "/devices/Q2AA-BBBB-CCCC/switch/routing/interfaces":
 			out([]J{{"name": "users", "vlanId": 10, "interfaceIp": "10.1.0.1", "subnet": "10.1.0.0/24"}})
 		case r.Method == "GET" && p == "/devices/Q2AA-BBBB-CCCC/switch/ports/statuses":
-			out([]J{{"portId": "1", "status": "Connected", "speed": "1 Gbps", "duplex": "full"}, {"portId": "2", "status": "Disconnected"},
+			out([]J{{"portId": "1", "status": "Connected", "speed": "1 Gbps", "duplex": "full", "clientCount": 2, "trafficInKbps": J{"total": 800, "sent": 300, "recv": 500}}, {"portId": "2", "status": "Disconnected"},
 				{"portId": "3", "status": "Disabled"}, {"portId": "4", "status": "Connected", "speed": "10 Gbps", "isUplink": true}})
 		case r.Method == "GET" && p == "/devices/Q2AA-BBBB-CCCC/lldpCdp":
 			out(J{"sourceMac": "aa", "ports": J{"4": J{"lldp": J{"systemName": "core-sw", "portId": "Gi1/0/1", "managementAddress": "10.0.0.1"}}, "1": J{"cdp": J{"deviceId": "ap1", "portId": "eth0"}}}})
@@ -302,6 +311,47 @@ func TestMerakiApplianceUsageAndStatus(t *testing.T) {
 	// wan1 is active (wan2 failed: not asked); the newest sample with a figure is the second
 	if l, o := res.Sensors[3], res.Sensors[4]; l.Name != "wan1 latency to 8.8.8.8" || *l.Reading != 14.25 || l.Units != "ms" || o.Name != "wan1 loss to 8.8.8.8" || *o.Reading != 2 || o.State != "warn" {
 		t.Errorf("uplink sensors %+v %+v", l, o)
+	}
+}
+
+// A switch port's average speed becomes counters that grow; an access point has its radios as sensors.
+func TestMerakiSwitchTrafficAndAccessPoint(t *testing.T) {
+	st := newMerakiState()
+	d := merakiStub(t, st)
+	d.Options["serial"] = "Q2AA-BBBB-CCCC"
+	d.Name = "sw-traffic"
+	ctx := context.Background()
+	ps, err := openMeraki(t, d, "KEY").(Porter).Ports(ctx)
+	if err != nil || ps[0].Counters.InOctets != 0 || ps[0].Properties["clientCount"] != 2.0 {
+		t.Fatalf("first look: %+v %v", ps[0], err)
+	}
+	if st.saw("GET /api/v1/devices/Q2AA-BBBB-CCCC/switch/ports/statuses?timespan=1800") == 0 {
+		t.Errorf("the window is not asked: %v", st.calls)
+	}
+	drv := openMeraki(t, d, "KEY").(*meraki)
+	key := drv.ckey + "|Q2AA-BBBB-CCCC|port|1"
+	merakiPortTotals.Lock()
+	merakiPortTotals.m[key].at = time.Now().Add(-10 * time.Second)
+	merakiPortTotals.Unlock()
+	ps, _ = drv.Ports(ctx)
+	if in, out := ps[0].Counters.InOctets, ps[0].Counters.OutOctets; in < 500*125*9 || in > 500*125*11 || out < 300*125*9 || out > 300*125*11 {
+		t.Fatalf("10 s at 500 and 300 kb/s: in %d out %d", in, out)
+	}
+	d.Options["serial"] = "Q2MR-AAAA-BBBB"
+	res, err := openMeraki(t, d, "KEY").(Resourcer).Resources(ctx)
+	got := map[string]float64{}
+	for _, sn := range res.Sensors {
+		if sn.Reading != nil {
+			got[sn.Name] = *sn.Reading
+		}
+	}
+	if err != nil || got["5 GHz channel"] != 100 || got["5 GHz transmit power"] != 18 || got["5 GHz channel utilization"] != 75 || len(got) != 3 { // channel, power, utilization; the SSID that does not broadcast is left out
+		t.Fatalf("access point sensors %+v %v", res.Sensors, err)
+	}
+	for _, sn := range res.Sensors {
+		if sn.Name == "5 GHz channel utilization" && sn.State != "warn" {
+			t.Errorf("75%% is warn: %s", sn.State)
+		}
 	}
 }
 

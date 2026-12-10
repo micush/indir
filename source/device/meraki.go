@@ -233,6 +233,52 @@ func (m *meraki) Interfaces(ctx context.Context) ([]Interface, error) {
 	return out, nil
 }
 
+// A switch port has no byte counters either, only the average speed over a window (the last half hour here).  The driver adds that
+// speed times the time since the last look to a running total per port, so that the poll sees counters that grow: the traffic charted
+// is the half-hour average, not the instant, and the total starts at 0 with the first poll after a start or a change of node.
+var merakiPortTotals = struct {
+	sync.Mutex
+	m map[string]*portTotal
+}{m: map[string]*portTotal{}}
+
+type portTotal struct {
+	at      time.Time
+	in, out int64
+}
+
+func kbps(v any) float64 {
+	switch x := v.(type) {
+	case float64:
+		return x
+	case int64:
+		return float64(x)
+	}
+	return 0
+}
+
+func (m *meraki) estimateCounters(port string, inKbps, outKbps float64) (in, out int64) {
+	key := m.ckey + "|" + m.serial + "|port|" + port
+	now := time.Now()
+	merakiPortTotals.Lock()
+	defer merakiPortTotals.Unlock()
+	t := merakiPortTotals.m[key]
+	if t == nil {
+		t = &portTotal{at: now}
+		merakiPortTotals.m[key] = t
+		return 0, 0
+	}
+	dt := now.Sub(t.at).Seconds()
+	if dt > 3600 {
+		dt = 3600
+	}
+	if dt > 0 {
+		t.in += int64(inKbps * 125 * dt) // kilobits a second to bytes
+		t.out += int64(outKbps * 125 * dt)
+		t.at = now
+	}
+	return t.in, t.out
+}
+
 // otherPorts are the interfaces of a Meraki device that is not a switch (a security appliance, an access point, a camera, a gateway):
 // its management address, and for an appliance its uplinks (wan1, wan2, cellular) with their state and addresses.
 func (m *meraki) otherPorts(ctx context.Context) ([]Port, error) {
@@ -388,8 +434,73 @@ func (m *meraki) Resources(ctx context.Context) (Resources, error) {
 		if strings.HasPrefix(model, "MX") || strings.HasPrefix(model, "Z") || strings.HasPrefix(model, "VMX") {
 			r.Sensors = append(r.Sensors, m.applianceSensors(ctx, org)...)
 		}
+		if strings.HasPrefix(model, "MR") || strings.HasPrefix(model, "CW") {
+			r.Sensors = append(r.Sensors, m.wirelessSensors(ctx, org)...)
+		}
 	}
 	return r, nil
+}
+
+// wirelessSensors of an access point: for each band its channel and its transmit power (the first SSID that is broadcasting on it), and
+// the channel utilization (total, Wi-Fi and other) of the last ten minutes.  A read that fails is left out.
+func (m *meraki) wirelessSensors(ctx context.Context, org string) []Sensor {
+	var out []Sensor
+	if v, err := m.get(ctx, "/devices/"+m.serial+"/wireless/status"); err == nil {
+		if o, ok := v.(map[string]any); ok {
+			seen := map[string]bool{}
+			for _, b := range rows(o["basicServiceSets"]) {
+				band := str(b["band"])
+				if band == "" || seen[band] || b["broadcasting"] == false || b["enabled"] == false {
+					continue
+				}
+				seen[band] = true
+				if ch := num(b["channel"]); ch > 0 {
+					c := float64(ch)
+					out = append(out, Sensor{Name: band + " channel", Kind: "channel", State: "ok", Reading: &c, Raw: map[string]any{"width": str(b["channelWidth"])}})
+				}
+				if f := strings.Fields(str(b["power"])); len(f) > 0 {
+					if w, err := strconv.ParseFloat(f[0], 64); err == nil {
+						out = append(out, Sensor{Name: band + " transmit power", Kind: "power", State: "ok", Reading: &w, Units: "dBm"})
+					}
+				}
+			}
+		}
+	}
+	if v, err := m.get(ctx, "/organizations/"+org+"/wireless/devices/channelUtilization/byDevice?serials%5B%5D="+url.QueryEscape(m.serial)+"&timespan=600&interval=600"); err == nil {
+		for _, d := range rows(v) {
+			if !strings.EqualFold(str(d["serial"]), m.serial) {
+				continue
+			}
+			for _, b := range rows(d["byBand"]) {
+				band := str(b["band"])
+				tot, ok := b["total"].(map[string]any)
+				if !ok || band == "" {
+					continue
+				}
+				p, ok := tot["percentage"].(float64)
+				if !ok {
+					continue
+				}
+				state := "ok"
+				if p > 90 {
+					state = "bad"
+				} else if p > 70 {
+					state = "warn"
+				}
+				raw := map[string]any{}
+				for _, k := range []string{"wifi", "nonWifi"} {
+					if x, ok := b[k].(map[string]any); ok {
+						raw[k] = x["percentage"]
+					}
+				}
+				if !strings.Contains(band, "GHz") {
+					band += " GHz"
+				}
+				out = append(out, Sensor{Name: band + " channel utilization", Kind: "utilization", State: state, Reading: &p, Units: "%", Raw: raw})
+			}
+		}
+	}
+	return out
 }
 
 // applianceSensors: "Appliance utilization" (the dashboard's perfScore, a number as the dashboard gives it; only a primary appliance has
@@ -462,7 +573,12 @@ func (m *meraki) switchPorts(ctx context.Context) ([]Port, error) {
 		return nil, err
 	}
 	st := map[string]map[string]any{}
-	if v, err := m.get(ctx, "/devices/"+m.serial+"/switch/ports/statuses"); err == nil {
+	// the status of each port with its traffic as the average of the last half hour (without a window the dashboard answers a day)
+	v, err := m.get(ctx, "/devices/"+m.serial+"/switch/ports/statuses?timespan=1800")
+	if err != nil {
+		v, err = m.get(ctx, "/devices/"+m.serial+"/switch/ports/statuses")
+	}
+	if err == nil {
 		for _, s := range rows(v) {
 			st[str(s["portId"])] = s
 		}
@@ -481,8 +597,11 @@ func (m *meraki) switchPorts(ctx context.Context) ([]Port, error) {
 		}
 		p := Port{Interface: i, Type: str(c["type"]), Properties: map[string]any{}}
 		if s != nil {
+			if t, ok := s["trafficInKbps"].(map[string]any); ok {
+				p.Counters.InOctets, p.Counters.OutOctets = m.estimateCounters(id, kbps(t["recv"]), kbps(t["sent"]))
+			}
 			p.Duplex = strings.ToLower(str(s["duplex"]))
-			for _, k := range []string{"isUplink", "errors", "warnings", "poe", "vlan"} {
+			for _, k := range []string{"isUplink", "errors", "warnings", "poe", "vlan", "clientCount", "trafficInKbps", "usageInKb", "powerUsageInWh"} {
 				if x, ok := s[k]; ok {
 					p.Properties[k] = x
 				}

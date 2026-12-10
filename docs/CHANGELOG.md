@@ -1,5 +1,17 @@
 # Changelog
 
+## [v269] - 2026-12-10 — Meraki switches and access points
+
+### Added
+- A Meraki switch of its own: each port has traffic. Meraki gives the average speed of a window, not counters, so the driver asks for the last half hour (`timespan=1800`; if the dashboard refuses a window it asks without) and adds that speed times the time since the last look to a running total per port. The traffic charted is the half-hour average, not the instant, and the total starts at 0 with the first poll after a start or a change of node. The port's properties also hold the client count, the traffic and usage the dashboard gave, and the PoE energy.
+- A Meraki access point (MR, CW) of its own: Health shows, for each band, the channel and the transmit power of the first SSID that is broadcasting on it, and the channel utilization (total; the Wi-Fi and other shares in the sensor's raw data) of the last ten minutes: over 70% is warn, over 90% bad.
+
+### Verified
+- Tests: a switch port's counters grow with the speed and time; a first look is 0; the window is asked; an access point's sensors (an SSID that is not broadcasting is left out); gofmt, vet, five architectures, tests.
+
+### Not verified
+- Against a real switch or access point: whether the dashboard accepts a 30-minute window for the ports, how late its figures are (it says the last five minutes may be incomplete), and whether a CW answers the wireless status as an MR does.
+
 ## [v268] - 2026-12-10 — Health of a Meraki appliance
 
 ### Added
