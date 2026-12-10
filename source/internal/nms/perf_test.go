@@ -360,3 +360,15 @@ func TestEachSnapshotView(t *testing.T) {
 		t.Fatal(n)
 	}
 }
+
+func BenchmarkPacked(b *testing.B) {
+	sn := perfSnap(114, 1000)
+	for k := 0; k < 2600; k++ {
+		sn.Routes = append(sn.Routes, device.Route{Prefix: fmt.Sprintf("10.%d.%d.0/24", k/250, k%250), Raw: map[string]any{"prefix": "x", "metric": k, "nexthops": map[string]any{"a": "b"}}})
+	}
+	sn.RoutesAt = 1000
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		packed(sn)
+	}
+}

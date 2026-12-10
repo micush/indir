@@ -66,7 +66,7 @@ type Snapshot struct {
 	Status       string               `json:"status"` // ok, warn (some reads failed), bad (none answered)
 	Detail       string               `json:"detail,omitempty"`
 	DurationMS   int64                `json:"duration_ms,omitempty"`
-	Trimmed      bool                 `json:"-"`                // the interfaces' properties and counters were let go of in memory (the file has them)
+	Packed       *Packed              `json:"packed,omitempty"` // the interfaces' properties and the routes' raw entries, gzipped (see pack.go)
 	Light        bool                 `json:"light,omitempty"`  // a copy that went without its long tables (too big for one message)
 	LateS        int64                `json:"late_s,omitempty"` // how long after it was due the poll started (0: on time)
 	Facts        *device.Facts        `json:"facts,omitempty"`

@@ -43,7 +43,8 @@ func stripPortExtras(b []byte) []byte {
 			if k < n && b[k] == ':' {
 				if depth == 1 {
 					topKey = string(key)
-				} else if depth == 3 && inPorts && (topKey == "ports" && (string(key) == "properties" || string(key) == "counters") || topKey == "routes" && string(key) == "raw") {
+				}
+				if depth == 1 && topKey == "packed" || depth == 3 && inPorts && (topKey == "ports" && (string(key) == "properties" || string(key) == "counters") || topKey == "routes" && string(key) == "raw") {
 					v := k + 1
 					if v >= n || b[v] != '{' {
 						return b

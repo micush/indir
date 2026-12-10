@@ -3,6 +3,7 @@ package nms
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -150,23 +151,62 @@ func TestLean(t *testing.T) {
 	}
 }
 
-func TestTrimmed(t *testing.T) {
-	sn := perfSnap(3, 1000)
-	k := trimmed(sn)
-	if !k.Trimmed || k.Ports[1].Properties != nil || k.Ports[1].Counters.All != nil || k.Ports[1].Name != sn.Ports[1].Name || k.Ports[1].Counters.InOctets != sn.Ports[1].Counters.InOctets {
-		t.Fatal("not trimmed right")
+func TestPackedRoundTrip(t *testing.T) {
+	sn := perfSnap(20, 1000)
+	sn.Routes = []device.Route{{Prefix: "10.0.0.0/24", Raw: map[string]any{"a": "b", "n": 1.0}}, {Prefix: "10.0.1.0/24"}, {Prefix: "10.0.2.0/24", Raw: map[string]any{"z": []any{"x"}}}}
+	sn.RoutesAt = 1000
+	full, _ := json.Marshal(sn)
+	pk := packed(sn)
+	if pk.Packed == nil || pk.Ports[3].Properties != nil || pk.Ports[3].Counters.All != nil || pk.Routes[0].Raw != nil || pk.Ports[3].Name != sn.Ports[3].Name || pk.Ports[3].Counters.InOctets != sn.Ports[3].Counters.InOctets {
+		t.Fatal("not packed")
 	}
-	if sn.Trimmed || sn.Ports[1].Properties == nil {
+	if sn.Packed != nil || sn.Ports[3].Properties == nil || sn.Routes[0].Raw == nil {
 		t.Fatal("the original changed")
 	}
-	st, _ := NewStore(t.TempDir())
-	sn.Device = "sw1"
-	st.SaveSnapshot(sn)
-	s := &Service{Store: st, devs: map[string]*devState{"sw1": {last: k}}, owner: map[string]string{}}
-	if r := s.answer(queryMsg{Op: "snap", Device: "sw1"}); r.Snap == nil || r.Snap.Ports[1].Properties == nil {
-		t.Fatal("the whole one is not read from the file")
+	pj, _ := json.Marshal(pk)
+	if len(pj) > len(full)/2 { // (base64 of gzip; real attributes repeat their names far more than these)
+		t.Errorf("%d of %d bytes", len(pj), len(full))
 	}
-	if r := s.answer(queryMsg{Op: "snap", Device: "sw1", Lean: true}); r.Snap == nil || r.Snap.Ports[1].Properties != nil {
-		t.Fatal("lean has properties")
+	// through the file and back, and unpacked
+	var back Snapshot
+	if err := json.Unmarshal(pj, &back); err != nil {
+		t.Fatal(err)
+	}
+	uj, _ := json.Marshal(unpacked(&back))
+	var a, b any
+	json.Unmarshal(full, &a)
+	json.Unmarshal(uj, &b)
+	if !reflect.DeepEqual(a, b) {
+		t.Fatalf("what comes back is not what went in:\n%.300s\n%.300s", full, uj)
+	}
+	// carried over a poll that read neither: still there; a poll that read the interfaces again: the new ones
+	next := *pk
+	if c := packed(&next); c.Packed == nil || c.Packed.Ports == nil || c.Packed.Routes == nil {
+		t.Fatal("not carried")
+	}
+	next.PortsAt = 2000
+	if c := packed(&next); c.Packed == nil || c.Packed.Ports != nil || c.Packed.Routes == nil {
+		t.Fatalf("stale interfaces kept: %+v", c.Packed)
+	}
+	if u := unpacked(&Snapshot{Device: "x"}); u == nil || u.Packed != nil {
+		t.Fatal("nothing packed")
+	}
+}
+
+func TestAnswerUnpacks(t *testing.T) {
+	sn := perfSnap(3, 1000)
+	sn.Device = "sw1"
+	st, _ := NewStore(t.TempDir())
+	k := packed(sn)
+	st.SaveSnapshot(k)
+	s := &Service{Store: st, devs: map[string]*devState{"sw1": {last: k}}, owner: map[string]string{}}
+	if r := s.answer(queryMsg{Op: "snap", Device: "sw1"}); r.Snap == nil || r.Snap.Ports[1].Properties == nil || r.Snap.Packed != nil {
+		t.Fatal("the whole one is not unpacked")
+	}
+	if r := s.answer(queryMsg{Op: "snap", Device: "sw1", Lean: true}); r.Snap == nil || r.Snap.Ports[1].Properties != nil || r.Snap.Packed != nil {
+		t.Fatal("lean has more")
+	}
+	if l := st.LoadSnapshotLean("sw1"); l == nil || l.Packed != nil || l.Ports[1].Properties != nil || len(l.Ports) != 3 {
+		t.Fatal("lean read of a packed file")
 	}
 }

@@ -1,5 +1,21 @@
 # Changelog
 
+## [v257] - 2026-12-10 — The interfaces' properties and the routes' raw entries are kept gzipped
+
+v256 let go of the interfaces' properties in memory and read them from the file when asked. This keeps both them and the routes as the device wrote them (2600 a big switch) in every place, packed.
+
+### Changed
+- After a poll the snapshot of a device holds its interfaces' properties and counters, and its routes' raw entries, as one gzipped JSON list each (`packed` in the file), beside the interfaces and routes themselves, which have the fields the pages show. The node's memory, the snapshot file and the copy for the second node have them so: a 10 MB switch snapshot is a fraction of that in each, and its copy no longer has to go lean or light to fit one message. A poll that did not read the interfaces or the routes carries the packed list with them; one that did makes a new one.
+- The MCP tools and the bundle get them unpacked (what a node answers to a whole `snap` is unpacked; a page's lean one has neither). Files written before this have them as they were, and are read as before.
+- Replaces what v256 did (the properties let go of in memory, read from the file).
+
+### Verified
+- Unit tests: packing and unpacking give back what went in (compared as JSON, through the file), what is carried and what is replaced, the answer unpacked for the whole one and without for the lean one, the lean read of a packed file; benchmark (6.9 ms to pack a 114-interface switch with 2600 routes of the size of these tests, about 0.3 s at the 10 MB of the real ones: a poll of a big switch costs about that much more CPU, the file written is smaller by what it saves); gofmt, vet, five architectures, tests.
+
+### Not verified
+- Not measured on the nodes: the compression ratio of real properties, the CPU of the nodes that poll the big switches, the memory after a few hours.
+- A file of this version is read by an older version as a snapshot without properties or raw routes: going back loses them until the next poll.
+
 ## [v256] - 2026-12-10 — The node keeps the properties of the interfaces on the disk, not in memory
 
 From the bundle of the 8 nodes after 74 minutes on v255: 0.3 to 1.75 GB live per node, the most on the nodes that poll the 10 MB Aruba switches, the interfaces' properties (every attribute the switch holds, as maps of maps of values, one allocation each) being most of it.

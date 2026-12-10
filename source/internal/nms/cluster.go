@@ -78,27 +78,12 @@ func handleQuery(rw http.ResponseWriter, r *http.Request, caller cluster.Cluster
 	core.WriteJSON(rw, http.StatusOK, Svc.answer(m))
 }
 
-// trimmed is the snapshot a node keeps in memory between polls: lean, without the interfaces' properties and counters, which are nine
-// tenths of a switch's snapshot as decoded JSON (maps of maps of values, each its own allocation) and which the file has: a reader
-// that wants them (the MCP tools) gets the file's.  The next poll reads them again.
-func trimmed(sn *Snapshot) *Snapshot {
-	cp := *sn
-	if len(sn.Ports) > 0 {
-		cp.Ports = make([]device.Port, len(sn.Ports))
-		for i, p := range sn.Ports {
-			p.Properties, p.Counters.All = nil, nil
-			cp.Ports[i] = p
-		}
-	}
-	cp.Trimmed = true
-	return &cp
-}
-
 // lean is a snapshot for a page: the same, without what the page does not show and is most of a switch's (10 MB of a 114-interface
 // switch with 2600 routes: every property the device holds for each interface, the routes as the device wrote them).  The snapshot
 // it is made from is not changed.
 func lean(sn *Snapshot) *Snapshot {
 	cp := *sn
+	cp.Packed = nil
 	if len(sn.Ports) > 0 {
 		cp.Ports = make([]device.Port, len(sn.Ports))
 		for i, p := range sn.Ports {
@@ -119,6 +104,7 @@ func lean(sn *Snapshot) *Snapshot {
 // light is a snapshot without its long parts, for lists.
 func light(sn *Snapshot) *Snapshot {
 	cp := *sn
+	cp.Packed = nil
 	cp.Light = true
 	cp.Ports, cp.Routes, cp.Inventory, cp.Routing, cp.Neighbors, cp.Wireless, cp.L2 = nil, nil, nil, nil, nil, nil, nil
 	if sn.Peers != nil {
@@ -156,10 +142,8 @@ func (s *Service) answer(m queryMsg) queryReply {
 		if r.Snap == nil {
 			r.Snap = s.Store.LoadSnapshot(m.Device)
 		}
-		if r.Snap != nil && r.Snap.Trimmed && !m.Lean { // whole, as the file has it
-			if full := s.Store.LoadSnapshot(m.Device); full != nil && full.At >= r.Snap.At {
-				r.Snap = full
-			}
+		if r.Snap != nil && !m.Lean { // whole: what is packed is unpacked for the one that asks
+			r.Snap = unpacked(r.Snap)
 		}
 		if m.Lean && r.Snap != nil {
 			r.Snap = lean(r.Snap)

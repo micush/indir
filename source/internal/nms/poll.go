@@ -487,6 +487,7 @@ func (s *Service) pollOne(ctx context.Context, d device.Device, c device.Credent
 			}
 		}
 	}
+	nu = packed(nu) // the properties of the interfaces and the routes as the device wrote them: gzipped, in memory, in the file and in the copy
 	if err := s.Store.SaveSnapshot(nu); err != nil {
 		core.Warnf("nms: %s: keeping the snapshot: %v", d.Name, err)
 	}
@@ -498,7 +499,7 @@ func (s *Service) pollOne(ctx context.Context, d device.Device, c device.Credent
 		keep := smp
 		s.queueReplica(r, d.Name, &keep, evs, nu)
 	}
-	st.last, st.busy = trimmed(nu), false // (what the file has, the properties of the interfaces, is not kept in memory too)
+	st.last, st.busy = nu, false
 	st.nextFast = nextDue(dueAt, now, pollEvery)
 	if med {
 		st.nextMed = now.Add(medEvery)
