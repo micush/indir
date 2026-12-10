@@ -1,5 +1,13 @@
 # Changelog
 
+## [v275] - 2026-12-10 — Monitor ▸ Log opens on the whole cluster
+
+### Changed
+- In a cluster Monitor ▸ Log opens with the Node menu on **Cluster**, so a filter finds its lines on every node without picking one (v271 had the choice but opened on this node). It does so when the page is opened from another page and after a reload; picking a node in the menu keeps that node until you leave the page. Not in a cluster, no change.
+
+### Verified
+- gofmt, vet, the whole test suite; in a headless browser with three nodes: a reload on #log asks all three, picking this node stays, coming back from another page is on Cluster again.
+
 ## [v274] - 2026-12-10 — Wireless tab for Meraki access points
 
 ### Added

@@ -636,7 +636,11 @@ async function logout() {
 function selectTab(id) {
   const prev = VIEWS[state.tab];
   if (prev && prev.leave) prev.leave();   // a page may drop a request still running
+  const from = state.tab;
   state.tab = id;
+  // Monitor ▸ Log opens on the whole cluster (a filter then finds its lines on every node); the Node menu still picks one node
+  if (id === "log" && from !== "log" && state.clustered && !state.target && !isGw()) state.target = CLUSTER;
+  if (id === "log" && state.clustered) state.logSeen = true;   // (a reload opens on the page before the cluster is known: refreshNodes does it then)
   if (state.target === CLUSTER && !CLUSTER_TABS.includes(id)) state.target = null;   // the other pages are about one node: back to this one
   if (isGw() && !GW_TABS.includes(id)) state.target = null;
   renderTopbar();   // the Cluster entry is on the menu for Statistics and Monitor ▸ Node only
@@ -810,6 +814,7 @@ async function refreshNodes() {
     try { state.gws = ((await api("GET", "/api/config", undefined, true)).config || {}).groups || []; } catch (_) { /* the last list stays */ }
   }
   if (state.target === CLUSTER || isGw() ? state.nodes.length < 2 : state.target && !state.nodes.some((n) => n.addr === state.target && !n.self)) setTarget(null);
+  if (state.tab === "log" && state.clustered && !state.target && !isGw() && !state.logSeen) { state.logSeen = true; setTarget(CLUSTER); return; }   // Monitor ▸ Log opens on the whole cluster
   renderTopbar();
 }
 
