@@ -47,7 +47,9 @@ func ProxyAllowed(method, rawPath string) error {
 	if len(rawPath) < 6 || !strings.HasPrefix(rawPath, "/api/") {
 		return errors.New("only /api/ paths can be relayed")
 	}
-	lower := strings.ToLower(rawPath)
+	// the path may not hide a dot or a slash; the query may: the name of an interface is 1/1/7, sent as key=1%2F1%2F7
+	pathPart, _, _ := strings.Cut(rawPath, "?")
+	lower := strings.ToLower(pathPart)
 	if strings.Contains(rawPath, "..") || strings.Contains(rawPath, "\\") || strings.Contains(lower, "%2e") ||
 		strings.Contains(lower, "%2f") || strings.Contains(lower, "%5c") || strings.ContainsAny(rawPath, "\r\n\x00") {
 		return errors.New("path not allowed")

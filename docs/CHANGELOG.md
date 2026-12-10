@@ -1,5 +1,16 @@
 # Changelog
 
+## [v259] - 2026-12-10 — The chart of one interface opens from any node
+
+### Fixed
+- Opening an interface's row (its chart) on a node that does not poll the device answered "path not allowed": the browser asks the polling node through the node it is on, and the relay refused any address with an encoded slash (`%2F`), which is what the name of an interface such as `1/1/7` becomes in the query. The check for a hidden slash, dot or backslash is now of the path only; the query may carry them (`..` and a raw backslash are still refused anywhere).
+
+### Verified
+- A test that the series of `1/1/7` is relayed and that hidden dots and slashes in the path are still refused; gofmt, vet, five architectures, tests.
+
+### Not verified
+- Not tried across two nodes of the real cluster.
+
 ## [v258] - 2026-12-10 — BFD is a column of the routing neighbors, not rows
 
 ### Changed
