@@ -70,6 +70,13 @@ func merakiStub(t *testing.T, st *merakiState) Device {
 		case r.Method == "GET" && p == "/organizations/1234/devices":
 			out([]J{{"serial": "Q2MX-1111-2222", "name": "mx1", "model": "MX68", "networkId": "N_1", "lanIp": "10.0.0.2", "mac": "aa:bb:cc:00:00:02", "firmware": "wired-18", "tags": []string{"edge", "hq"}},
 				{"serial": "Q2AA-BBBB-CCCC", "name": "", "model": "MS225-24P", "networkId": "N_1", "mac": "aa:bb:cc:00:00:01"}})
+		case r.Method == "GET" && p == "/devices/Q2MX-1111-2222/appliance/performance":
+			out(J{"perfScore": 12.5})
+		case r.Method == "GET" && p == "/devices/Q2MX-1111-2222/lossAndLatencyHistory":
+			if r.URL.Query().Get("uplink") != "wan1" || r.URL.Query().Get("ip") != "8.8.8.8" {
+				t.Errorf("loss and latency asked for %s", r.URL.RawQuery)
+			}
+			out([]J{{"lossPercent": 0.0, "latencyMs": 11.5}, {"lossPercent": 2.0, "latencyMs": 14.25}, {"lossPercent": nil, "latencyMs": nil}})
 		case r.Method == "GET" && p == "/organizations/1234/devices/statuses" && r.URL.Query().Get("serials[]") == "Q2MX-1111-2222":
 			out([]J{{"serial": "Q2MX-1111-2222", "status": "alerting", "lastReportedAt": time.Now().Add(-30 * time.Second).UTC().Format(time.RFC3339)}})
 		case r.Method == "GET" && p == "/organizations/1234/devices/statuses":
@@ -286,8 +293,15 @@ func TestMerakiApplianceUsageAndStatus(t *testing.T) {
 		t.Fatalf("a minute is not added twice: %d", ps[1].Counters.InOctets)
 	}
 	res, err := openMeraki(t, d, "KEY").(Resourcer).Resources(ctx)
-	if err != nil || len(res.Sensors) != 2 || res.Sensors[0].Name != "Meraki status" || res.Sensors[0].State != "warn" || res.Sensors[1].Reading == nil || *res.Sensors[1].Reading < 29 || *res.Sensors[1].Reading > 40 {
+	if err != nil || len(res.Sensors) != 5 || res.Sensors[0].Name != "Meraki status" || res.Sensors[0].State != "warn" || res.Sensors[1].Reading == nil || *res.Sensors[1].Reading < 29 || *res.Sensors[1].Reading > 40 {
 		t.Fatalf("sensors %+v %v", res.Sensors, err)
+	}
+	if u := res.Sensors[2]; u.Name != "Appliance utilization" || *u.Reading != 12.5 {
+		t.Errorf("utilization %+v", u)
+	}
+	// wan1 is active (wan2 failed: not asked); the newest sample with a figure is the second
+	if l, o := res.Sensors[3], res.Sensors[4]; l.Name != "wan1 latency to 8.8.8.8" || *l.Reading != 14.25 || l.Units != "ms" || o.Name != "wan1 loss to 8.8.8.8" || *o.Reading != 2 || o.State != "warn" {
+		t.Errorf("uplink sensors %+v %+v", l, o)
 	}
 }
 

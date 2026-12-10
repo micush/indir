@@ -1,5 +1,16 @@
 # Changelog
 
+## [v268] - 2026-12-10 — Health of a Meraki appliance
+
+### Added
+- Health tab of a Meraki security appliance (MX, Z, vMX) of its own, as sensors beside the status ones of v267: **Appliance utilization** (the dashboard's `perfScore`, shown as the number it gives; only a primary appliance has one, a spare answers none and the sensor is left out) and, for each uplink that is not failed, **latency** (ms) and **loss** (%) to 8.8.8.8 over the last minutes (option `loss_ip` sets another address; loss over 1% is warn, over 5% bad). A read that fails is left out, not an error of the poll.
+
+### Verified
+- A test with an MX: the utilization, the newest sample with a figure for wan1 only, the states of the loss; gofmt, vet, five architectures, tests.
+
+### Not verified
+- Against a real MX: the range of the utilization score (Meraki's page does not say it), whether the loss and latency read answers for every uplink, how often the dashboard updates them.
+
 ## [v267] - 2026-12-10 — A Meraki appliance has traffic and a status
 
 ### Added

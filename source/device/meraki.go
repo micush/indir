@@ -382,7 +382,77 @@ func (m *meraki) Resources(ctx context.Context) (Resources, error) {
 			r.Sensors = append(r.Sensors, Sensor{Name: "Last reported to the dashboard", Kind: "age", State: "ok", Reading: &age, Units: "s"})
 		}
 	}
+	// a security appliance: its utilization, and the loss and latency of each uplink to a destination (option loss_ip, 8.8.8.8)
+	if dv, err := m.get(ctx, "/devices/"+m.serial); err == nil {
+		model := strings.ToUpper(str(dv.(map[string]any)["model"]))
+		if strings.HasPrefix(model, "MX") || strings.HasPrefix(model, "Z") || strings.HasPrefix(model, "VMX") {
+			r.Sensors = append(r.Sensors, m.applianceSensors(ctx, org)...)
+		}
+	}
 	return r, nil
+}
+
+// applianceSensors: "Appliance utilization" (the dashboard's perfScore, a number as the dashboard gives it; only a primary appliance has
+// one) and, for each uplink that is not down, its latency (ms) and loss (%) over the last few minutes.  A read that fails is left out.
+func (m *meraki) applianceSensors(ctx context.Context, org string) []Sensor {
+	var out []Sensor
+	if v, err := m.get(ctx, "/devices/"+m.serial+"/appliance/performance"); err == nil {
+		if o, ok := v.(map[string]any); ok {
+			if _, has := o["perfScore"]; has {
+				x := float64(num(o["perfScore"]))
+				if f, ok := o["perfScore"].(float64); ok {
+					x = f
+				}
+				out = append(out, Sensor{Name: "Appliance utilization", Kind: "load", State: "ok", Reading: &x, Raw: o})
+			}
+		}
+	}
+	ip := firstOf(strings.TrimSpace(m.d.Options["loss_ip"]), "8.8.8.8")
+	if net.ParseIP(ip) == nil {
+		ip = "8.8.8.8"
+	}
+	uv, err := m.get(ctx, "/organizations/"+org+"/appliance/uplink/statuses?perPage=1000&serials%5B%5D="+url.QueryEscape(m.serial))
+	if err != nil {
+		return out
+	}
+	for _, a := range rows(uv) {
+		if !strings.EqualFold(str(a["serial"]), m.serial) {
+			continue
+		}
+		for _, u := range rows(a["uplinks"]) {
+			name, st := str(u["interface"]), str(u["status"])
+			if name == "" || st == "failed" || st == "not connected" {
+				continue
+			}
+			h, err := m.get(ctx, "/devices/"+m.serial+"/lossAndLatencyHistory?ip="+url.QueryEscape(ip)+"&uplink="+url.QueryEscape(name)+"&timespan=600&resolution=60")
+			if err != nil {
+				continue
+			}
+			l := rows(h)
+			for i := len(l) - 1; i >= 0; i-- { // the newest sample that has a figure
+				p := l[i]
+				lat, hasLat := p["latencyMs"].(float64)
+				loss, hasLoss := p["lossPercent"].(float64)
+				if !hasLat && !hasLoss {
+					continue
+				}
+				if hasLat {
+					out = append(out, Sensor{Name: name + " latency to " + ip, Kind: "latency", State: "ok", Reading: &lat, Units: "ms"})
+				}
+				if hasLoss {
+					state := "ok"
+					if loss > 5 {
+						state = "bad"
+					} else if loss > 1 {
+						state = "warn"
+					}
+					out = append(out, Sensor{Name: name + " loss to " + ip, Kind: "loss", State: state, Reading: &loss, Units: "%"})
+				}
+				break
+			}
+		}
+	}
+	return out
 }
 
 // switchPorts reads a switch's ports: their configuration and their live status.
