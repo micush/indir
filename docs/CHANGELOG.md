@@ -1,5 +1,16 @@
 # Changelog
 
+## [v262] - 2026-12-10 — Create device from a Meraki organization's inventory
+
+### Added
+- Inventory tab of a Meraki organization: right-click a device ▸ **Create device** makes it a device of its own (option `serial`), taking the organization device's address, option `org`, login, certificate settings, gateways and polling node. It is named as the Meraki device is (characters a device name may not have become `-`; if the name is taken, the serial is added) and is polled at once. A serial that already is a device is not made again: the message names it. A read-only account does not get the item.
+
+### Verified
+- JavaScript syntax check; gofmt, vet, five architectures, tests.
+
+### Not verified
+- Not tried in a browser or against Meraki: the menu, the new device's first poll.
+
 ## [v261] - 2026-12-10 — nms_alerts has the alerts of every node
 
 ### Fixed

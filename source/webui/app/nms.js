@@ -1136,6 +1136,25 @@ VIEWS.devices = (() => {
       const orgCols = ["Site", "Name", "Status", "IP address", "Public IP", "MAC address", "Model", "Serial", "Firmware"].concat(tags ? ["Tags"] : []);
       const live = Object.fromEntries((sn.members || []).map((m) => [m.serial, m.status]));   // read every poll; the rest of the list with the inventory
       const orgRow = (c) => [c.site, c.name, live[c.serial] || c.status, c.ip, c.public_ip, c.mac, c.model, c.serial, c.fw_rev].concat(tags ? [c.tags] : []).map((v) => v || "");
+      // Create device: one Meraki device of the organization as a device of its own (option serial), with this device's address, login and gateways
+      const createMember = async (c) => {
+        try {
+          const inv = (await api("GET", "/api/nms/inventory")).data, devs = inv.devices || [];
+          const have = devs.find((x) => x.platform === "meraki" && String((x.options || {}).serial || "").toUpperCase() === c.serial.toUpperCase());
+          if (have) { flash(c.serial + " is already the device " + have.name + ".", true); return; }
+          const org = devs.find((x) => x.name === devData.name);
+          if (!org) { flash("No device " + devData.name + " in the inventory.", true); return; }
+          const taken = new Set(devs.map((x) => x.name.toLowerCase()));
+          let nm = String(c.name || c.serial).replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[^A-Za-z0-9]+/, "").slice(0, 64) || c.serial;
+          if (taken.has(nm.toLowerCase())) nm = nm.slice(0, 64 - c.serial.length - 1) + "-" + c.serial;
+          const device = { name: nm, platform: "meraki", address: org.address, options: { ...(org.options || {}), serial: c.serial },
+            ...(org.port ? { port: org.port } : {}), ...(org.insecure ? { insecure: true } : {}), ...(org.ca_pem ? { ca_pem: org.ca_pem } : {}), ...(org.credential ? { credential: org.credential } : {}), ...(org.poll_node ? { poll_node: org.poll_node } : {}) };
+          await api("POST", "/api/nms/inventory", { op: "add", device, gateways: org.gateways || [] });
+          flash("Created the device " + nm + " (" + c.serial + ").", false);
+          api("POST", "/api/nms/recheck?name=" + encodeURIComponent(nm), {}).catch(() => {});
+        } catch (e) { flash(e.message, true); }
+      };
+      const orgMenu = (c) => (canEdit() && c.serial ? rowMenu([...(c.ip ? [...netToolMenu(c.ip), "-"] : []), ["Create device", () => createMember(c)]]) : c.ip ? rowMenu(netToolMenu(c.ip)) : null);
       // a Technitium cluster's servers: what each is, how it answers and where
       const cluster = devData.platform === "technitium" && inv.some((c) => c.role);
       const clCols = ["Class", "Name", "Role", "Status", "IP address", "Model"];
@@ -1150,7 +1169,7 @@ VIEWS.devices = (() => {
         () => [pveCols, ...inv.map(pveRow)], [1, 6, 7, 8]) : cluster ? tableCard("Components", clCols,
         inv.map((c) => h("tr", {}, ...clRow(c).map((v, i) => h("td", { class: i === 3 && v === "unreachable" ? "bad" : i === 4 ? "mono" : "" }, v || "–")))),
         () => [clCols, ...inv.map(clRow)]) : org ? tableCard("Components", orgCols,
-        inv.map((c) => h("tr", {}, ...orgRow(c).map((v, i) => h("td", { class: i === 2 && v === "offline" ? "bad" : i === 2 && v === "alerting" ? "warn" : i >= 3 && i <= 5 || i === 7 ? "mono" : "" }, v || "–")))),
+        inv.map((c) => h("tr", { oncontextmenu: orgMenu(c) }, ...orgRow(c).map((v, i) => h("td", { class: i === 2 && v === "offline" ? "bad" : i === 2 && v === "alerting" ? "warn" : i >= 3 && i <= 5 || i === 7 ? "mono" : "" }, v || "–")))),
         () => [orgCols, ...inv.map(orgRow)]) : tableCard("Components", ["Class", "Name", "Description", "Model", "Serial", "Hardware", "Firmware", "Software"],
         inv.map((c) => h("tr", {}, h("td", {}, c.class || "–"), h("td", {}, c.name || ""), h("td", { class: "trunc", title: c.descr || "" }, c.descr || ""), h("td", {}, c.model || ""), h("td", { class: "mono" }, c.serial || ""), h("td", {}, c.hw_rev || ""), h("td", {}, c.fw_rev || ""), h("td", {}, c.sw_rev || ""))),
         () => [["Index", "Parent", "Class", "Name", "Description", "Model", "Serial", "Vendor", "Hardware", "Firmware", "Software"], ...inv.map((c) => [c.index, c.parent || "", c.class, c.name, c.descr, c.model, c.serial, c.vendor, c.hw_rev, c.fw_rev, c.sw_rev])]),
