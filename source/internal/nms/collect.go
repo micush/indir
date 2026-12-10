@@ -455,22 +455,31 @@ func logStep(secs int64) string {
 
 var logSevs = map[string]bool{"emerg": true, "alert": true, "crit": true, "err": true, "warning": true, "notice": true, "info": true, "debug": true}
 
-// Logs is what the LogDirector clusters received from this device from..to: the counts over time by severity and the newest
-// messages (limit, at most 1000), narrowed by q (logdir's search words) and severity (this severe or worse).
-func (s *Service) Logs(ctx context.Context, name string, from, to int64, q, severity, host, program string, limit int) (CollectReply, error) {
+// logArgs checks the filters of a log search and gives the limit it will use.
+func logArgs(q, severity, host, program string, limit int) (int, error) {
 	for _, g := range []struct{ k, v string }{{"host", host}, {"program", program}} {
 		if g.v != "" && !logGlobRE.MatchString(g.v) {
-			return CollectReply{}, fmt.Errorf("%s: letters, digits and . _ : %% @ / + - with * wildcards, at most 200 characters", g.k)
+			return 0, fmt.Errorf("%s: letters, digits and . _ : %% @ / + - with * wildcards, at most 200 characters", g.k)
 		}
 	}
 	if severity != "" && !logSevs[severity] {
-		return CollectReply{}, fmt.Errorf("severity: one of emerg, alert, crit, err, warning, notice, info, debug")
+		return 0, fmt.Errorf("severity: one of emerg, alert, crit, err, warning, notice, info, debug")
 	}
 	if len(q) > 500 {
-		return CollectReply{}, fmt.Errorf("q: at most 500 characters")
+		return 0, fmt.Errorf("q: at most 500 characters")
 	}
 	if limit <= 0 || limit > 1000 {
 		limit = 200
+	}
+	return limit, nil
+}
+
+// Logs is what the LogDirector clusters received from this device from..to: the counts over time by severity and the newest
+// messages (limit, at most 1000), narrowed by q (logdir's search words) and severity (this severe or worse).
+func (s *Service) Logs(ctx context.Context, name string, from, to int64, q, severity, host, program string, limit int) (CollectReply, error) {
+	limit, err := logArgs(q, severity, host, program, limit)
+	if err != nil {
+		return CollectReply{}, err
 	}
 	return s.collect(ctx, name, "log", func(ctx context.Context, rd device.CollectorReader, d device.Device, addrs []netip.Addr, names []string) CollectorPart {
 		var part CollectorPart
@@ -678,4 +687,176 @@ func mergeLogMessages(l []map[string]any, limit int) map[string]any {
 		msgs, truncated = msgs[len(msgs)-limit:], true
 	}
 	return map[string]any{"messages": msgs, "returned": len(msgs), "truncated": truncated}
+}
+
+// LogsAll is the logs of every device: what every LogDirector of the inventory has from..to, narrowed by q, severity, host and
+// program, merged into one answer (one part, the collectors that did not answer in its error).  Each message names the device of
+// the inventory it came from when its sender is one (by address, or by the host name it gives).  Two entries that are nodes of one
+// cluster give the same messages: a message that came twice is kept once.
+func (s *Service) LogsAll(ctx context.Context, from, to int64, q, severity, host, program string, limit int) (CollectReply, error) {
+	limit, err := logArgs(q, severity, host, program, limit)
+	if err != nil {
+		return CollectReply{}, err
+	}
+	rep := CollectReply{Addresses: []string{}, Parts: []CollectorPart{}, Scope: "all"}
+	cols, creds := s.collectors("log")
+	if len(cols) == 0 {
+		rep.None = "No LogDirector (logdir) is in the inventory: add it under Configure ▸ Devices (platform logdir), with an MCP key made there as its login's token."
+		return rep, nil
+	}
+	args := map[string]any{"from": fmt.Sprint(from), "to": fmt.Sprint(to)}
+	for k, v := range map[string]string{"q": q, "severity": severity, "host": host, "program": program} {
+		if v != "" {
+			args[k] = v
+		}
+	}
+	with := func(kv ...any) map[string]any {
+		a := map[string]any{}
+		for k, v := range args {
+			a[k] = v
+		}
+		for i := 0; i+1 < len(kv); i += 2 {
+			a[kv[i].(string)] = kv[i+1]
+		}
+		return a
+	}
+	type res struct {
+		stats, search map[string]any
+		err           []string
+		name          string
+	}
+	out := make([]res, len(cols))
+	var wg sync.WaitGroup
+	for i, d := range cols {
+		wg.Add(1)
+		go func(i int, d device.Device) {
+			defer wg.Done()
+			out[i].name = d.Name
+			p := s.collectOne(ctx, d, creds[d.Credential], nil, nil, func(ctx context.Context, rd device.CollectorReader, d device.Device, _ []netip.Addr, _ []string) CollectorPart {
+				var part CollectorPart
+				var mu sync.Mutex
+				var in sync.WaitGroup
+				add := func(e string) { mu.Lock(); out[i].err = append(out[i].err, e); mu.Unlock() }
+				in.Add(2)
+				go func() {
+					defer in.Done()
+					if v, err := rd.Read(ctx, "logs_stats", with("step", logStep(to-from), "top", 10)); err != nil {
+						add("counts: " + err.Error())
+					} else {
+						out[i].stats, _ = v.(map[string]any)
+					}
+				}()
+				go func() {
+					defer in.Done()
+					if v, err := rd.Read(ctx, "logs_search", with("limit", limit)); err != nil {
+						add("messages: " + err.Error())
+					} else {
+						out[i].search, _ = v.(map[string]any)
+					}
+				}()
+				in.Wait()
+				return part
+			})
+			if p.Error != "" { // the collector could not be opened
+				out[i].err = append(out[i].err, p.Error)
+			}
+		}(i, d)
+	}
+	wg.Wait()
+	var stats, searches []map[string]any
+	var errs, names []string
+	for _, r := range out {
+		if len(r.err) > 0 {
+			errs = append(errs, r.name+": "+strings.Join(r.err, "; "))
+		}
+		if r.stats != nil || r.search != nil {
+			names = append(names, r.name)
+		}
+		if r.stats != nil {
+			stats = append(stats, r.stats)
+		}
+		if r.search != nil {
+			searches = append(searches, r.search)
+		}
+	}
+	part := CollectorPart{Collector: strings.Join(names, ", "), Matched: []string{}, Error: strings.Join(errs, "; ")}
+	if len(names) > 0 {
+		msgs := mergeLogMessages(dedupeLogs(searches), limit)
+		s.nameLogDevices(msgs)
+		part.Data = map[string]any{"stats": mergeLogStats(stats), "messages": msgs}
+	}
+	rep.Parts = append(rep.Parts, part)
+	return rep, nil
+}
+
+// dedupeLogs drops from the searches the messages that an earlier search already has (the same time, sender and text).
+func dedupeLogs(l []map[string]any) []map[string]any {
+	if len(l) < 2 {
+		return l
+	}
+	seen := map[string]bool{}
+	out := make([]map[string]any, len(l))
+	for i, s := range l {
+		cp := map[string]any{}
+		for k, v := range s {
+			cp[k] = v
+		}
+		var keep []any
+		ms, _ := s["messages"].([]any)
+		for _, x := range ms {
+			m, _ := x.(map[string]any)
+			k := fmt.Sprint(m["t"], "\x00", m["source"], "\x00", m["host"], "\x00", m["program"], "\x00", m["message"])
+			if seen[k] {
+				continue
+			}
+			seen[k] = true
+			keep = append(keep, x)
+		}
+		cp["messages"] = keep
+		out[i] = cp
+	}
+	return out
+}
+
+// nameLogDevices adds "device" to the messages whose sender (its address) or host name is a device of the inventory.
+func (s *Service) nameLogDevices(msgs map[string]any) {
+	ms, _ := msgs["messages"].([]any)
+	if len(ms) == 0 {
+		return
+	}
+	devs, _, _ := s.inventory()
+	byAddr := map[string]string{}
+	byName := map[string]string{}
+	for _, d := range devs {
+		if a, err := netip.ParseAddr(strings.Trim(strings.TrimSpace(d.Address), "[]")); err == nil {
+			byAddr[a.Unmap().String()] = d.Name
+		}
+		n := strings.ToLower(d.Name)
+		byName[n] = d.Name
+		if short, _, ok := strings.Cut(n, "."); ok {
+			if _, dup := byName[short]; !dup {
+				byName[short] = d.Name
+			}
+		}
+	}
+	for _, x := range ms {
+		m, _ := x.(map[string]any)
+		if m == nil {
+			continue
+		}
+		if a, err := netip.ParseAddr(str(m, "source")); err == nil {
+			if n, ok := byAddr[a.Unmap().String()]; ok {
+				m["device"] = n
+				continue
+			}
+		}
+		h := strings.ToLower(strings.TrimSuffix(str(m, "host"), "."))
+		if n, ok := byName[h]; ok {
+			m["device"] = n
+		} else if short, _, ok := strings.Cut(h, "."); ok {
+			if n, ok := byName[short]; ok {
+				m["device"] = n
+			}
+		}
+	}
 }

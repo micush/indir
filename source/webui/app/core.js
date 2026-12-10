@@ -298,7 +298,7 @@ const lldpWords = (st) => !st.installed ? "lldpd is not installed on this node"
 // nodes is asked of the login node explicitly (api(..., true)).
 const LOCAL_API = /^\/api\/(login|logout|session|proxy|tshoot\/download)(\/|\?|$)/;
 // The Node menu's "Cluster" entry: Monitor ▸ Node shows every node's numbers added together (the node you are logged in to
-// asks the others), and Monitor ▸ Capture captures on every node.  Only those pages offer it, and only their requests change;
+// asks the others), Monitor ▸ Capture captures on every node, and Monitor ▸ Log shows every node's lines together.  Only those pages offer it, and only their requests change;
 // anything else a page asks goes to this node as before.
 const CLUSTER = "*cluster";
 // Node and Capture also offer each gateway: the nodes that serve it, together like Cluster.
@@ -310,7 +310,7 @@ const gwItems = () => (state.gws || []).map((g) => {
   const n = state.nodes.filter((p) => !(g.excluded_nodes || []).includes(p.node_id)).length;
   return n ? [GW + g.group_id, "Gateway " + gwTitle(g) + " (" + n + ")", false] : null;
 }).filter(Boolean);
-const CLUSTER_TABS = ["host", "capture"];
+const CLUSTER_TABS = ["host", "capture", "log"];
 const CLUSTER_API = [[/^\/api\/host(\?|$)/, "/api/clusterhost"]];
 function route(path) {
   if (isGw()) { const to = /^\/api\/host(\?|$)/.test(path) ? "/api/clusterhost" : ""; return to ? path.replace(/^\/api\/[a-z]+/, to) + (path.includes("?") ? "&" : "?") + "gw=" + encodeURIComponent(state.target.slice(GW.length)) : path; }
@@ -482,7 +482,7 @@ const DEVS = "Devices";     // Monitor ▸ Devices, on its own under the Dashboa
 const NAV_GROUPS = [
   ["Configure", [["cfg_general", "Settings"], ["cfg_groups", "Gateways"], ["cfg_mcp", "MCP"], ["cfg_privacy", "Privacy"], ["cfg_devices", "Devices"], ["cfg_web", "Web GUI"], ["cfg_monitoring", "Monitoring"], ["cfg_alerts", "Alerts"], ["cfg_billing", "Billing"], ["cfg_backup", "Backup"], ["anycast", "Anycast"], ["users", "Users"]]],
   ["Operate", [["node", "Node"], ["cluster", "Cluster"], ["anycastop", "Anycast"], ["scheduler", "Scheduler"], ["history", "History"], ["updates", "Upgrade"]]],
-  ["Monitor", [["events", "Events"], ["mcpusage", "MCP"], ["host", "Node"], ["gateways", "Gateways"], ["nodes", "Cluster"], ["anycaststatus", "Anycast"], ["alerts", "Alerts"], ["billing", "Billing"], ["capture", "Capture"], ["log", "Log"]]],
+  ["Monitor", [["events", "Events"], ["logs", "Device logs"], ["mcpusage", "MCP"], ["host", "Node"], ["gateways", "Gateways"], ["nodes", "Cluster"], ["anycaststatus", "Anycast"], ["alerts", "Alerts"], ["billing", "Billing"], ["capture", "Capture"], ["log", "Log"]]],
 ];
 const TABS = [["dashboard", DASH], ["devices", DEVS], ["topology", TOPO]].concat(NAV_GROUPS.flatMap(([, items]) => items));
 const groupOf = (id) => (id === "dashboard" ? DASH : id === "devices" ? DEVS : id === "topology" ? TOPO : (NAV_GROUPS.find(([, items]) => items.some(([i]) => i === id)) || [null])[0]);

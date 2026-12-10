@@ -54,12 +54,18 @@ func (f fakeCollector) Read(_ context.Context, tool string, args map[string]any)
 			map[string]any{"addr": "10.0.0.3", "host": "sw3", "messages": 9.0},
 		}}, nil
 	case "logs_stats":
-		n := map[string]float64{"10.0.0.1": 5, "10.9.9.9": 50}[src]
+		n := map[string]float64{"10.0.0.1": 5, "10.9.9.9": 50, "": 7}[src]
 		return map[string]any{"total": n, "by_severity": map[string]any{"err": n}, "step_s": 60.0,
 			"series":          []any{map[string]any{"t": 60.0, "count": n}, map[string]any{"t": 120.0, "count": 1.0}},
 			"severity_series": map[string]any{"error": []any{n, 1.0}},
 			"top_programs":    []any{map[string]any{"name": "sshd", "count": n}}}, nil
 	case "logs_search":
+		if src == "" { // no source: every sender's
+			return map[string]any{"messages": []any{
+				map[string]any{"t": 100.0, "source": "10.0.0.1", "host": "x", "message": "one"},
+				map[string]any{"t": 200.0, "source": "10.7.7.7", "host": "SW1.example.com", "message": "two"},
+				map[string]any{"t": 300.0, "source": "10.8.8.8", "host": "stranger", "message": "three"}}}, nil
+		}
 		t := map[string]float64{"10.0.0.1": 300, "10.9.9.9": 200}[src]
 		return map[string]any{"messages": []any{map[string]any{"t": t, "message": "from " + src}, map[string]any{"t": t + 1000, "message": "later " + src}}}, nil
 	}
@@ -309,5 +315,45 @@ func TestFlowsCollectorsOneByOne(t *testing.T) {
 	rep, err := s.Flows(context.Background(), "sw1", 1000, 4600)
 	if err != nil || len(rep.Parts) != 2 || rep.Parts[0].Collector != "flowA" || rep.Parts[0].Error == "" || rep.Parts[1].Collector != "flowB" || strings.Join(opened, ",") != "flowA,flowB" {
 		t.Fatalf("A is down, B knows the device, C is never asked: %v opened %v %+v", err, opened, rep.Parts)
+	}
+}
+
+func TestLogsAllMergesAndNamesDevices(t *testing.T) {
+	s, _, args := collectService(t)
+	rep, err := s.LogsAll(context.Background(), 1000, 4600, "boom", "err", "", "", 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Parts) != 1 || rep.Parts[0].Collector != "log1" || rep.Parts[0].Error != "" {
+		t.Fatalf("parts: %+v", rep.Parts)
+	}
+	d := rep.Parts[0].Data.(map[string]any)
+	if n := d["stats"].(map[string]any)["total"]; n != 7.0 {
+		t.Errorf("total %v", n)
+	}
+	var dev []string
+	for _, x := range d["messages"].(map[string]any)["messages"].([]any) {
+		m := x.(map[string]any)
+		dev = append(dev, str(m, "message")+"="+str(m, "device"))
+	}
+	if strings.Join(dev, " ") != "one=sw1 two=sw1 three=" { // by address, by host name, and a stranger
+		t.Errorf("devices: %v", dev)
+	}
+	for _, a := range *args {
+		if _, has := a["source"]; has {
+			t.Errorf("a fleet search names a source: %v", a)
+		}
+	}
+	if _, err := s.LogsAll(context.Background(), 1, 2, "", "loud", "", "", 0); err == nil {
+		t.Errorf("a bad severity was taken")
+	}
+}
+
+func TestDedupeLogs(t *testing.T) {
+	a := map[string]any{"messages": []any{map[string]any{"t": 1.0, "message": "m"}, map[string]any{"t": 2.0, "message": "n"}}}
+	b := map[string]any{"messages": []any{map[string]any{"t": 1.0, "message": "m"}}}
+	out := dedupeLogs([]map[string]any{a, b})
+	if len(out[0]["messages"].([]any)) != 2 || len(out[1]["messages"].([]any)) != 0 {
+		t.Errorf("%v", out)
 	}
 }

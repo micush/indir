@@ -291,7 +291,7 @@ func (w *WebServer) handleNMSFlows(rw http.ResponseWriter, r *http.Request, s *S
 	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": rep})
 }
 
-// handleNMSLogs is a device's Logs: what the LogDirector clusters of the inventory received from it (nms/collect.go).
+// handleNMSLogs is a device's Logs (without device=, every device's): what the LogDirector clusters of the inventory received from it (nms/collect.go).
 func (w *WebServer) handleNMSLogs(rw http.ResponseWriter, r *http.Request, s *Session) {
 	if !w.nmsGate(rw) {
 		return
@@ -299,13 +299,22 @@ func (w *WebServer) handleNMSLogs(rw http.ResponseWriter, r *http.Request, s *Se
 	q := r.URL.Query()
 	dev := q.Get("device")
 	from, to, ok := nmsRange(r)
-	if dev == "" || !ok {
-		core.JsonError(rw, http.StatusBadRequest, "device= and range= (15m, 1h, 6h, 1d, 7d, 30d, 90d)")
+	if !ok {
+		core.JsonError(rw, http.StatusBadRequest, "range= (15m, 1h, 6h, 1d, 7d, 30d, 90d), and device= for one device (none: every device)")
 		return
 	}
 	limit, _ := strconv.Atoi(q.Get("limit"))
 	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
 	defer cancel()
+	if dev == "" { // every device's logs
+		rep, err := nms.Svc.LogsAll(ctx, from, to, strings.TrimSpace(q.Get("q")), q.Get("severity"), q.Get("host"), q.Get("program"), limit)
+		if err != nil {
+			core.JsonError(rw, http.StatusBadRequest, err.Error())
+			return
+		}
+		core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": rep})
+		return
+	}
 	rep, err := nms.Svc.Logs(ctx, dev, from, to, strings.TrimSpace(q.Get("q")), q.Get("severity"), q.Get("host"), q.Get("program"), limit)
 	if err != nil {
 		core.JsonError(rw, http.StatusBadRequest, err.Error())

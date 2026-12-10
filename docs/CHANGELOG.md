@@ -1,5 +1,28 @@
 # Changelog
 
+## [v271] - 2026-12-10 — Monitor ▸ Log for the whole cluster
+
+### Added
+- The Node menu on Monitor ▸ Log offers **Cluster**: every node's log lines in one list in time order, each with its node's name (a Node column), the counts and the oldest line added up. The page asks every node itself, as Alerts does, so any node's page gives the whole cluster; a node that does not answer within 5 seconds is named above the log and left out. Download keeps the node names. A single node picked in the menu works as before. Not offered to MCP callers: the log stays barred there.
+
+### Verified
+- gofmt, vet, five-architecture builds, the whole test suite (the help-layout test included); the page was drawn in a headless browser with three nodes, one of them down.
+
+### Not verified
+- On a real cluster. Log lines carry the node's local time without a zone, so nodes in different time zones sort by their own clocks.
+
+## [v270] - 2026-12-10 — Logs of every device in one query
+
+### Added
+- `nms_logs` without `device` searches every device's logs in one call: the LogDirector clusters of the inventory are all asked, the answers merged (a message both of two nodes of one cluster gave is kept once), the counts by severity and the busiest programs added, the newest messages first. Each message names its device where its sender is one (by address, or by the host name it gives).
+- `GET /api/nms/logs` without `device=` does the same, and Monitor ▸ Device logs shows it: the charts and message table of a device's Logs tab with a Device column and the same filter words.
+
+### Verified
+- gofmt, vet, builds for amd64, arm64, arm, 386 and riscv64, the whole test suite, `-race` on internal/nms and internal/mcp; new tests for the merge, the device naming, the duplicate drop and the MCP shape. The page was drawn in a headless browser against a mock of the real response shape.
+
+### Not verified
+- Against a real LogDirector cluster: how long a fleet-wide search takes on a wide range, and that `logs_search` with no source answers for the whole cluster there (its own tests show it does).
+
 ## [v269] - 2026-12-10 — Meraki switches and access points
 
 ### Added

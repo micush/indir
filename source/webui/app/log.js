@@ -36,22 +36,45 @@ VIEWS.log = (() => {
       { tone: "t7", icon: "clock", label: "Reaches back", value: h("span", { class: "dash-tile-small" }, r.oldest ? when(r.oldest) : "–"), sub: "oldest line on disk" }]));
     clear(box);
     if (!r.lines.length) box.append(h("div", { class: "empty" }, r.scanned ? "No log line matches these filters." : "The log is empty."));
+    const wide = r.lines.some((l) => l._node);   // lines of several nodes: each says which
     for (const l of r.lines) {
-      box.append(h("div", { class: "logline lv-" + l.level.toLowerCase() },
-        h("span", { class: "lt" }, stamp(l.time)), h("span", { class: "ll" }, l.level), h("span", { class: "lm" }, marked(l.msg))));
+      box.append(h("div", { class: "logline lv-" + l.level.toLowerCase() + (wide ? " wide" : "") },
+        h("span", { class: "lt" }, stamp(l.time)), ...(wide ? [h("span", { class: "ln", title: l._node }, l._node)] : []), h("span", { class: "ll" }, l.level), h("span", { class: "lm" }, marked(l.msg))));
     }
     if (stick || first) box.scrollTop = box.scrollHeight;
     clear(info).append(r.matched + " matching line" + (r.matched === 1 ? "" : "s") + " of " + r.scanned + " on disk" +
       (r.truncated ? "; showing the newest " + r.lines.length + " (older ones are cut: narrow the filters or raise the line count)" : "") +
       (r.oldest ? ". The log reaches back to " + when(r.oldest) + "." : "."));
   }
+  // The Node menu at the top: a node (its page is asked through the proxy, as every page is) or Cluster, every node's lines together.
   async function load() {
     const my = ++seq;
     const q = new URLSearchParams({ level: level.value, q: search.value.trim(), since: span.value, n: count.value });
+    const nodes = state.target === CLUSTER ? state.nodes : [{ addr: "", self: true, here: true }];
+    const many = nodes.length > 1;
     try {
-      const r = (await api("GET", "/api/log?" + q.toString())).data;
+      // a node that is rebooting must not hold the page: the others are waited for a few seconds only
+      const got = await Promise.all(nodes.map((n) => {
+        const ac = new AbortController(), t = n.self ? 0 : setTimeout(() => ac.abort(), 5000);
+        return (n.here ? api("GET", "/api/log?" + q.toString(), undefined, false, false, ac.signal) : api("GET", viaNode(n, "/api/log?" + q.toString()), undefined, true, false, ac.signal)).then((r) => ({ n, v: r.data })).catch((e) => ({ n, err: e.name === "AbortError" ? "no answer" : e.message })).finally(() => clearTimeout(t));
+      }));
       if (my !== seq) return; // a newer request is on its way
+      const ok = got.filter((x) => x.v);
+      if (!ok.length) throw new Error((got[0] && got[0].err) || "no node answered");
       if (Date.now() > tsHold) clear(status);   // not while the troubleshooting bundle is saying something
+      const down = got.filter((x) => !x.v);
+      if (down.length) status.append(h("div", { class: "notice warn", role: "status" }, "No log from " + down.map((x) => nodeLabel(x.n) + " (" + x.err + ")").join(", ") + "."));
+      let r;
+      if (!many) r = ok[0].v;
+      else {
+        // the lines of every node in time order (the log's own time stamps, which sort as text), the newest ones kept
+        const lines = ok.flatMap(({ n, v }) => v.lines.map((l) => ({ ...l, _node: nodeLabel(n) })));
+        lines.sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
+        const cap = Number(count.value) || 1000;
+        const oldest = ok.map((x) => x.v.oldest).filter(Boolean).sort()[0] || "";
+        r = { lines: lines.slice(-cap), matched: ok.reduce((a, x) => a + x.v.matched, 0), scanned: ok.reduce((a, x) => a + x.v.scanned, 0), oldest,
+          truncated: lines.length > cap || ok.some((x) => x.v.truncated) };
+      }
       draw(r);
       first = false;
     } catch (e) { fail(status)(e); }
@@ -67,7 +90,7 @@ VIEWS.log = (() => {
     tsBtn.disabled = false; tsHold = Date.now() + 20000;
   }
   function download() {
-    const text = shown.map((l) => l.raw).join("\n") + "\n";
+    const text = shown.map((l) => (l._node ? l._node + " " : "") + l.raw).join("\n") + "\n";
     const a = h("a", { href: URL.createObjectURL(new Blob([text], { type: "text/plain" })), download: "indir-log.txt" });
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);

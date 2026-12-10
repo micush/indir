@@ -444,6 +444,8 @@ td input[type=date] { width: 11rem; }
 .logbox { height: calc(100vh - 20rem); min-height: 16rem; overflow: auto; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); font-family: var(--mono); font-size: .78rem; }
 .logline { display: grid; grid-template-columns: 9.5rem 3.6rem 1fr; gap: .6rem; padding: .12rem .6rem; border-bottom: 1px solid var(--border); }
 .logline .lt { color: var(--muted); white-space: nowrap; }
+.logline.wide { grid-template-columns: 9.5rem 9rem 3.6rem 1fr; }
+.logline .ln { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .logline .lm { white-space: pre-wrap; overflow-wrap: anywhere; }
 .logline.lv-warn { background: var(--warn-bg); }
 .logline.lv-error { background: var(--bad-bg); }
@@ -453,7 +455,7 @@ td input[type=date] { width: 11rem; }
 .logbox mark { background: var(--info-bg); color: inherit; border-radius: 2px; }
 .toolbar.logbar select, .toolbar.logbar .btn { width: auto; flex: 0 0 auto; }
 .toolbar.logbar input.grow { width: auto; flex: 1 1 8rem; min-width: 8rem; }
-@media (max-width: 640px) { .logline { grid-template-columns: 8rem 1fr; gap: .1rem .6rem; } .logline .lm { grid-column: 1 / -1; } }
+@media (max-width: 640px) { .logline, .logline.wide { grid-template-columns: 8rem 1fr; gap: .1rem .6rem; } .logline .lm { grid-column: 1 / -1; } }
 
 /* Chart colours: one palette for both themes (the dark theme's), fixed per entity.  --g-* are the status colours of chart marks
    (a dot, a bar, an arc); text keeps --ok/--warn/--bad, which are darker in the light theme so they stay readable. */

@@ -733,7 +733,7 @@ VIEWS.devices = (() => {
       spellcheck: "false", autocomplete: "off", onkeydown: (e) => { if (e.key === "Enter") { kept.logQ = qIn.value.trim(); drawTab(); } } });
     return qIn;
   }
-  function logPart(p) {
+  function logPart(p, box) {
     const d = p.data || {}, out = [];
     const st = d.stats || {}, pts = st.series || [], charts = [];
     const g = pointsGrid(pts);
@@ -757,15 +757,18 @@ VIEWS.devices = (() => {
     if (charts.length) out.push(h("div", { class: "hostcharts" }, ...charts));
     const msgs = [...(((d.messages || {}).messages) || [])].reverse();   // newest first
     const more = (d.messages || {}).truncated;
-    const msgCard = tableCard("Messages" + (msgs.length ? " (" + (more ? "newest " : "") + msgs.length.toLocaleString() + ")" : ""), ["When", "Severity", "Program", "Message"],
-      msgs.map((m) => h("tr", {}, h("td", { class: "mono", title: m.time || "" }, new Date(m.t).toLocaleString()), h("td", {}, h("span", { class: "pill " + sevClass(m.severity) }, m.severity)), h("td", { class: "mono" }, m.program || ""), h("td", { class: "wrap mono small" }, m.message || ""))),
-      () => [["Time (UTC)", "Severity", "Facility", "Host", "Program", "Sender", "Message"], ...msgs.map((m) => [m.time || new Date(m.t).toISOString(), m.severity, m.facility || "", m.host || "", m.program || "", m.source || "", m.message || ""])], [], "tight nmslogs");
+    const wide = !!box;   // every device's logs (Monitor ▸ Logs): a column for the device each message came from
+    const msgCard = tableCard("Messages" + (msgs.length ? " (" + (more ? "newest " : "") + msgs.length.toLocaleString() + ")" : ""), wide ? ["When", "Device", "Severity", "Program", "Message"] : ["When", "Severity", "Program", "Message"],
+      msgs.map((m) => h("tr", {}, h("td", { class: "mono", title: m.time || "" }, new Date(m.t).toLocaleString()),
+        ...(wide ? [h("td", { class: "mono", title: (m.host || "") + (m.source ? " " + m.source : "") }, m.device || m.host || m.source || "")] : []),
+        h("td", {}, h("span", { class: "pill " + sevClass(m.severity) }, m.severity)), h("td", { class: "mono" }, m.program || ""), h("td", { class: "wrap mono small" }, m.message || ""))),
+      () => [["Time (UTC)", "Device", "Severity", "Facility", "Host", "Program", "Sender", "Message"], ...msgs.map((m) => [m.time || new Date(m.t).toISOString(), m.device || "", m.severity, m.facility || "", m.host || "", m.program || "", m.source || "", m.message || ""])], [], "tight nmslogs");
     // the filter sits in the Messages bar, between its title and the download, as in LogDirector
     const bar = msgCard.querySelector("header.bar");
-    if (bar) bar.insertBefore(logFilterBox(), bar.querySelector(".grow"));
+    if (bar) bar.insertBefore(box || logFilterBox(), bar.querySelector(".grow"));
     out.push(msgCard);
     const sd = d.senders || [], asked = d.searched || [];
-    out.push(h("p", { class: "hint" }, "Sent from " + sd.map((x) => x.addr + (x.host ? " (" + x.host + ")" : "")).join(", ") + (sd.length > asked.length ? "; the " + asked.length + " busiest are searched" : "") + "."));
+    if (!box) out.push(h("p", { class: "hint" }, "Sent from " + sd.map((x) => x.addr + (x.host ? " (" + x.host + ")" : "")).join(", ") + (sd.length > asked.length ? "; the " + asked.length + " busiest are searched" : "") + "."));
     return out;
   }
   // the answer of every collector: its data, or why there is none
@@ -1456,6 +1459,7 @@ VIEWS.devices = (() => {
     // all: Devices on the list of all devices (not the device last opened)
     // (the device is dropped first, so the list is drawn straight away and never the device for a moment)
     all() { dev = null; devData = null; selectTab("devices"); },
+    logPart, logFilterParts,   // Monitor ▸ Logs draws the same charts and table
   };
 })();
 
@@ -1505,6 +1509,47 @@ VIEWS.events = (() => {
       load();
     },
     async poll() { if (!busy && Date.now() - lastAt >= 15000) await load(); },
+  };
+})();
+
+// ── Monitor ▸ Logs  (API: GET /api/nms/logs, no device) ─────
+// What the LogDirector clusters of the inventory received from every device: the counts over the range and the newest messages,
+// each naming its device where the sender is one.  The same filter words as a device's Logs tab.
+VIEWS.logs = (() => {
+  let bad, body, box, seq = 0;
+  const kept = { range: "1h", q: "" };
+  async function load() {
+    const my = ++seq;
+    const lf = VIEWS.devices.logFilterParts(kept.q);
+    clear(body).append(h("div", { class: "empty" }, "Asking LogDirector…"));
+    try {
+      const qs = "range=" + kept.range + (lf.q ? "&q=" + encodeURIComponent(lf.q) : "") + (lf.severity ? "&severity=" + encodeURIComponent(lf.severity) : "") +
+        (lf.host ? "&host=" + encodeURIComponent(lf.host) : "") + (lf.program ? "&program=" + encodeURIComponent(lf.program) : "");
+      const r = (await api("GET", "/api/nms/logs?" + qs)).data;
+      if (my !== seq) return;
+      clear(bad);
+      const out = [];
+      if (r.none) out.push(h("div", { class: "card" }, h("div", { class: "body" }, h("div", { class: "empty" }, r.none))));
+      for (const p of r.parts || []) {
+        if (p.error) out.push(h("div", { class: "notice " + (p.data ? "warn" : "bad") }, p.error));
+        if (p.data) out.push(...VIEWS.devices.logPart(p, filterBox()));
+      }
+      if (!out.some((x) => x.classList && x.classList.contains("hostcharts")) && kept.q) out.unshift(h("div", { class: "toolbar nmslogbar" }, filterBox()));   // nothing matched: the filter must still be changeable
+      clear(body).append(...out);
+    } catch (e) { if (my === seq) { clear(body); fail(bad)(e); } }
+  }
+  const filterBox = () => {
+    const qIn = h("input", { type: "text", class: "policy-filter nmslogfilter", placeholder: "failed password and not root   host=sw* program=sshd severity=err", "aria-label": "Filter messages", value: kept.q,
+      spellcheck: "false", autocomplete: "off", onkeydown: (e) => { if (e.key === "Enter") { kept.q = qIn.value.trim(); load(); } } });
+    return qIn;
+  };
+  return {
+    mount(main) {
+      bad = h("div", { "aria-live": "polite" }); body = h("div", {});
+      main.append(bad, h("div", { class: "toolbar qbar" }, NMS.rangeBar(kept.range, (r) => { kept.range = r; load(); }), h("span", { class: "grow" }), h("button", { type: "button", class: "btn", onclick: load }, "Refresh")), body);
+      load();
+    },
+    async poll() {},
   };
 })();
 

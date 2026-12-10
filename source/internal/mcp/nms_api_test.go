@@ -191,3 +191,17 @@ func TestNMSAlertsAllNodes(t *testing.T) {
 		t.Errorf("closed and node: %v", r.(map[string]any)["count"])
 	}
 }
+
+func TestNMSFleetLogsShape(t *testing.T) {
+	d := map[string]any{"parts": []any{map[string]any{"collector": "log1", "error": "log2: down", "data": map[string]any{
+		"stats":    map[string]any{"total": 3.0, "by_severity": map[string]any{"err": 3.0}},
+		"messages": map[string]any{"messages": []any{map[string]any{"t": 1.0, "message": "old"}, map[string]any{"t": 2.0, "message": "new", "device": "sw1"}}}}}}}
+	r := nmsFleetLogs(d)
+	ms := r["messages"].([]any)
+	if r["total"] != 3.0 || r["returned"] != 2 || ms[0].(map[string]any)["message"] != "new" || r["errors"] != "log2: down" {
+		t.Errorf("%v", r)
+	}
+	if r := nmsFleetLogs(map[string]any{"none": "No LogDirector"}); r["none"] == nil {
+		t.Errorf("%v", r)
+	}
+}

@@ -66,9 +66,9 @@ func nmsFleetTools() []mcpTool {
 				{Name: "from", Typ: "string", Desc: "diff: the older version."}, {Name: "to", Typ: "string", Desc: "diff: the newer version."}, {Name: "version", Typ: "string", Desc: "text: the version."},
 				{Name: "context", Typ: "integer", Desc: "diff: lines of context (default 3)."}, {Name: "offset", Typ: "integer", Desc: "text: where to go on from."}},
 			run: nmsConfigsRun},
-		{name: "nms_logs", title: "A device's logs", noNode: true,
-			desc: "What the LogDirector clusters of the inventory received from a device (syslog), newest first: time, severity, host, program, message. Narrow with q (words), severity, host and program.",
-			props: []core.McpProp{{Name: "device", Typ: "string", Desc: "The device.", Required: true}, {Name: "range", Typ: "string", Desc: "Default 1h.", Enum: nmsRanges},
+		{name: "nms_logs", title: "Logs of a device or of every device", noNode: true,
+			desc: "What the LogDirector clusters of the inventory received (syslog): time, severity, device, host, program, message. With device: that device's. Without: every device's, merged, each message naming its device where the sender is one (one call for the fleet). Narrow with q (words), severity, host and program; a wide range needs severity or q to be useful (at most 1000 messages).",
+			props: []core.McpProp{{Name: "device", Typ: "string", Desc: "The device (none: every device)."}, {Name: "range", Typ: "string", Desc: "Default 1h.", Enum: nmsRanges},
 				{Name: "q", Typ: "string", Desc: "Words."}, {Name: "severity", Typ: "string", Desc: "Severity name or number."}, {Name: "host", Typ: "string", Desc: "Host name."},
 				{Name: "program", Typ: "string", Desc: "Program or tag."}, {Name: "limit", Typ: "integer", Desc: "Lines at most."}},
 			run: nmsLogsRun},
@@ -170,11 +170,51 @@ func nmsLogsRun(c *mcpCtx) (any, error) {
 			v.Set(k, s)
 		}
 	}
+	if c.str("device") == "" {
+		v.Del("device")
+	}
 	b, err := nmsGet(c, "/api/nms/logs?"+v.Encode())
 	if err != nil {
 		return nil, err
 	}
-	return nmsData(b), nil
+	if c.str("device") != "" {
+		return nmsData(b), nil
+	}
+	return nmsFleetLogs(nmsData(b)), nil
+}
+
+// nmsFleetLogs is every device's logs in the shape a model reads: the counts, then the messages newest first.
+func nmsFleetLogs(d map[string]any) map[string]any {
+	out := map[string]any{}
+	if n, _ := d["none"].(string); n != "" {
+		out["none"] = n
+		return out
+	}
+	for _, x := range asList(d["parts"]) {
+		p, _ := x.(map[string]any)
+		if p == nil {
+			continue
+		}
+		if e, _ := p["error"].(string); e != "" {
+			out["errors"] = e
+		}
+		data, _ := p["data"].(map[string]any)
+		if data == nil {
+			continue
+		}
+		out["from_collectors"] = p["collector"]
+		if st, _ := data["stats"].(map[string]any); st != nil {
+			out["total"], out["by_severity"], out["top_programs"] = st["total"], st["by_severity"], st["top_programs"]
+		}
+		if m, _ := data["messages"].(map[string]any); m != nil {
+			msgs := asList(m["messages"])
+			for i, j := 0, len(msgs)-1; i < j; i, j = i+1, j-1 { // newest first
+				msgs[i], msgs[j] = msgs[j], msgs[i]
+			}
+			out["messages"], out["returned"], out["truncated"] = msgs, len(msgs), m["truncated"]
+		}
+	}
+	return out
 }
 
 func nmsFlowsRun(c *mcpCtx) (any, error) {
