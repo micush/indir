@@ -70,8 +70,8 @@ var lightWarned = struct {
 	at map[string]time.Time
 }{at: map[string]time.Time{}}
 
-// warnLight says (at most once an hour for a device) that a copy was too big to go whole: the node that keeps it has no interfaces,
-// routes or neighbors of the device, and the pages prefer the node that polls it.
+// warnLight says (at most once an hour for a device) that a copy was too big to go whole: it goes lean, and without its long tables if
+// that is not enough, and the pages prefer the node that polls the device.
 func warnLight(dev string, size, max int) {
 	lightWarned.Lock()
 	defer lightWarned.Unlock()
@@ -79,7 +79,7 @@ func warnLight(dev string, size, max int) {
 		return
 	}
 	lightWarned.at[dev] = time.Now()
-	slog.Warn(fmt.Sprintf("nms: the snapshot of %s is %.1f MB, more than one message to the second node may hold (%.1f MB): its copy goes without the interfaces, routes and other long tables", dev, float64(size)/(1<<20), float64(max)/(1<<20)))
+	slog.Warn(fmt.Sprintf("nms: the snapshot of %s is %.1f MB, more than one message to the second node may hold (%.1f MB): its copy goes without what the pages do not show (the interfaces' properties), and without the long tables if that is not enough", dev, float64(size)/(1<<20), float64(max)/(1<<20)))
 }
 
 // splitBatch cuts a batch into messages the other node will take (max bytes each, roughly).  The copies of a few dozen large

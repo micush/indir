@@ -1,5 +1,20 @@
 # Changelog
 
+## [v256] - 2026-12-10 — The node keeps the properties of the interfaces on the disk, not in memory
+
+From the bundle of the 8 nodes after 74 minutes on v255: 0.3 to 1.75 GB live per node, the most on the nodes that poll the 10 MB Aruba switches, the interfaces' properties (every attribute the switch holds, as maps of maps of values, one allocation each) being most of it.
+
+### Changed
+- After a poll a node keeps the snapshot of the device in memory without the interfaces' properties and counters (the file has them, as before). A reader that wants them whole, the MCP tools and the bundle, gets the file's; the pages never had them (v252). The next poll reads them again. Estimated from a synthetic 56-interface switch: the snapshot in memory is a tenth of what it was.
+- The log line about a copy that is too big for one message says what goes now (v252) and not what went before.
+
+### Verified
+- Unit tests (trimmed, the whole one from the file for the MCP, the lean one for a page); gofmt, vet, five architectures, tests.
+
+### Not verified
+- Not measured on the nodes: a bundle a few hours after the start will say. The routes as the switch wrote them are still held (2600 a switch); that is the next thing, if it is needed.
+- A poll that fails to read the interfaces carries the ones it has, without their properties, into the file until the next poll that reads them.
+
 ## [v255] - 2026-12-10 — Starting a node no longer reads every big snapshot whole, several times over
 
 From the bundle of the 8 nodes on v254, 7 to 10 minutes after they started: live heap 0.3 to 1.2 GB per node after a collection (was 1.8 GB on v250), resident 0.5 to 2.0 GB (was 4.2 GB), but the peak since the start still 3.4 to 6.1 GB, and the node that polls the two biggest switch rooms (lptxindir02) at 1.9 GB live and 12% of its CPU in the collector.

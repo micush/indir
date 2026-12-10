@@ -149,3 +149,24 @@ func TestLean(t *testing.T) {
 		t.Errorf("%d of %d bytes", len(b), len(a))
 	}
 }
+
+func TestTrimmed(t *testing.T) {
+	sn := perfSnap(3, 1000)
+	k := trimmed(sn)
+	if !k.Trimmed || k.Ports[1].Properties != nil || k.Ports[1].Counters.All != nil || k.Ports[1].Name != sn.Ports[1].Name || k.Ports[1].Counters.InOctets != sn.Ports[1].Counters.InOctets {
+		t.Fatal("not trimmed right")
+	}
+	if sn.Trimmed || sn.Ports[1].Properties == nil {
+		t.Fatal("the original changed")
+	}
+	st, _ := NewStore(t.TempDir())
+	sn.Device = "sw1"
+	st.SaveSnapshot(sn)
+	s := &Service{Store: st, devs: map[string]*devState{"sw1": {last: k}}, owner: map[string]string{}}
+	if r := s.answer(queryMsg{Op: "snap", Device: "sw1"}); r.Snap == nil || r.Snap.Ports[1].Properties == nil {
+		t.Fatal("the whole one is not read from the file")
+	}
+	if r := s.answer(queryMsg{Op: "snap", Device: "sw1", Lean: true}); r.Snap == nil || r.Snap.Ports[1].Properties != nil {
+		t.Fatal("lean has properties")
+	}
+}
