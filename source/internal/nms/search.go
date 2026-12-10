@@ -353,6 +353,37 @@ func SearchSnapshot(sn *Snapshot, q Query) []Hit {
 			}
 		}
 	}
+	if sn.Wireless != nil { // the wireless clients (by name, address, MAC, SSID, user) and the access points
+		hexq := q.macDigits()
+		item := func(v any) map[string]any { m, _ := v.(map[string]any); return m }
+		for _, x := range anyList(sn.Wireless.Protocols["clients"]) {
+			c := item(x)
+			if c == nil {
+				continue
+			}
+			mac, ip := wstr(c["mac"]), wstr(c["ip"])
+			sc := q.score(wstr(c["hostname"]), mac, ip, wstr(c["ssid"]), wstr(c["user"]), wstr(c["wtp_name"]), wstr(c["os"]), wstr(c["manufacturer"]))
+			if s := q.addrMatch(ip); s > sc {
+				sc = s
+			}
+			if d := strings.ReplaceAll(strings.ToLower(mac), ":", ""); hexq != "" && d != "" && strings.Contains(d, hexq) && sc < 60 {
+				sc = 60
+			}
+			if sc > 0 {
+				add(Hit{Kind: "client", Tab: "Wireless", Title: joinNon(" ", wstr(c["hostname"]), ifNon(wstr(c["hostname"]) == "", mac)),
+					Text: joinNon(" · ", ifNon(wstr(c["hostname"]) != "", mac), ip, ifNon(wstr(c["ssid"]) != "", "SSID "+wstr(c["ssid"])), ifNon(wstr(c["wtp_name"]) != "", "on "+wstr(c["wtp_name"]))), Find: firstNonEmpty(mac, ip, wstr(c["hostname"])), Score: sc})
+			}
+		}
+		for _, x := range anyList(sn.Wireless.Protocols["aps"]) {
+			a := item(x)
+			if a == nil {
+				continue
+			}
+			if sc := q.score(wstr(a["name"]), wstr(a["wtp_id"]), wstr(a["model"]), wstr(a["mac"]), wstr(a["ip"])); sc > 0 {
+				add(Hit{Kind: "accesspoint", Tab: "Wireless", Title: wstr(a["name"]), Text: joinNon(" · ", wstr(a["wtp_id"]), wstr(a["model"]), wstr(a["ip"]), wstr(a["connection_state"])), Find: wstr(a["name"]), Score: sc - 5})
+			}
+		}
+	}
 	for _, p := range sn.Probes {
 		sc := q.score(p.ID, p.Tag, p.Type, p.Target, p.State)
 		if s := q.addrMatch(p.Target); s > sc {
@@ -422,7 +453,7 @@ func (s *Service) Search(ctx context.Context, raw string) ([]Hit, []NodeError) {
 }
 
 // kindRank: which kind comes first among hits that score the same.
-var kindRank = map[string]int{"device": 0, "gateway": 1, "node": 2, "interface": 3, "peer": 4, "neighbor": 5, "route": 6, "mac": 6, "arp": 6, "vlan": 6, "inventory": 7, "probe": 8, "routing": 9, "setting": 10, "event": 11}
+var kindRank = map[string]int{"device": 0, "gateway": 1, "node": 2, "interface": 3, "peer": 4, "neighbor": 5, "route": 6, "mac": 6, "arp": 6, "client": 6, "accesspoint": 6, "vlan": 6, "inventory": 7, "probe": 8, "routing": 9, "setting": 10, "event": 11}
 
 // SortHits puts the best first: score, then kind, then device and title (numbers as numbers would be nicer; this is stable).
 func SortHits(hs []Hit) {
@@ -518,3 +549,17 @@ func ScoreFields(q Query, fields ...string) int { return q.score(fields...) }
 
 // AddrScore is the query's score against an address or a prefix (0: no match).
 func AddrScore(q Query, s string) int { return q.addrMatch(s) }
+
+func anyList(v any) []any {
+	l, _ := v.([]any)
+	return l
+}
+
+func firstNonEmpty(v ...string) string {
+	for _, x := range v {
+		if x != "" {
+			return x
+		}
+	}
+	return ""
+}

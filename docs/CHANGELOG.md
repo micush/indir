@@ -1,5 +1,13 @@
 # Changelog
 
+## [v276] - 2026-12-10 — Search finds wireless clients and access points
+
+### Added
+- The search box finds wireless clients (by name, IP address, MAC with or without colons, SSID, user, the access point they are on) and access points (name, serial, model, address) of the Wireless tab: "naveed" finds Naveeds-iPhone and opens the access point's Wireless tab. They show as "Wireless client" and "Access point" hits, ranked with MAC and ARP hits.
+
+### Verified
+- gofmt, vet, the whole test suite; a new test for the name, IP, MAC (both spellings), partial MAC, access point serial and a miss.
+
 ## [v275] - 2026-12-10 — Monitor ▸ Log opens on the whole cluster
 
 ### Changed

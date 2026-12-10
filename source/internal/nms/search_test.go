@@ -123,3 +123,19 @@ func contains(l []string, s string) bool {
 	}
 	return false
 }
+
+func TestSearchWirelessClients(t *testing.T) {
+	sn := &Snapshot{Device: "ap1", Wireless: &device.Wireless{Protocols: map[string]any{
+		"clients": []any{map[string]any{"hostname": "Naveeds-iPhone", "mac": "9e:07:b4:fc:14:9a", "ip": "10.135.21.57", "ssid": "corp", "wtp_name": "ap1"}, map[string]any{"mac": "dc:90:09:1f:b9:cc", "ip": "10.135.14.101"}},
+		"aps":     []any{map[string]any{"name": "ap1", "wtp_id": "Q2MR-AAAA-BBBB", "model": "MR56"}}}}}
+	find := func(q string) []Hit { hs := SearchSnapshot(sn, ParseQuery(q)); SortHits(hs); return hs }
+	for q, want := range map[string]string{"naveed": "Naveeds-iPhone", "10.135.21.57": "Naveeds-iPhone", "9e07b4fc149a": "Naveeds-iPhone", "dc:90:09": "dc:90:09:1f:b9:cc", "Q2MR-AAAA": "ap1"} {
+		hs := find(q)
+		if len(hs) == 0 || hs[0].Title != want || hs[0].Tab != "Wireless" {
+			t.Errorf("%q: %+v", q, hs)
+		}
+	}
+	if hs := find("nobody"); len(hs) != 0 {
+		t.Errorf("nobody: %+v", hs)
+	}
+}
