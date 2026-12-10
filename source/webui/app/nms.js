@@ -1166,13 +1166,13 @@ VIEWS.devices = (() => {
       const pveRow = (c) => [c.class, c.class === "Node" ? "" : String(c.index || "").split("/").pop(), c.name, c.class === "Node" ? "" : c.host, c.status, c.ip, c.cpus, size(c.mem), size(c.disk)].concat(pveTags ? [c.tags] : []).map((v) => (v == null ? "" : String(v)));
       clear(el).append(pve ? tableCard("Components", pveCols,
         inv.map((c) => h("tr", {}, ...pveRow(c).map((v, i) => h("td", { class: i === 4 && v === "offline" ? "bad" : i === 4 && v === "stopped" ? "muted" : i === 5 ? "mono" : i === 1 || i >= 6 && i <= 8 ? "num" : "" }, v || "–")))),
-        () => [pveCols, ...inv.map(pveRow)], [1, 6, 7, 8]) : cluster ? tableCard("Components", clCols,
+        () => [pveCols, ...inv.map(pveRow)], [1, 6, 7, 8], "", true) : cluster ? tableCard("Components", clCols,
         inv.map((c) => h("tr", {}, ...clRow(c).map((v, i) => h("td", { class: i === 3 && v === "unreachable" ? "bad" : i === 4 ? "mono" : "" }, v || "–")))),
-        () => [clCols, ...inv.map(clRow)]) : org ? tableCard("Components", orgCols,
+        () => [clCols, ...inv.map(clRow)], [], "", true) : org ? tableCard("Components", orgCols,
         inv.map((c) => h("tr", { oncontextmenu: orgMenu(c) }, ...orgRow(c).map((v, i) => h("td", { class: i === 2 && v === "offline" ? "bad" : i === 2 && v === "alerting" ? "warn" : i >= 3 && i <= 5 || i === 7 ? "mono" : "" }, v || "–")))),
-        () => [orgCols, ...inv.map(orgRow)]) : tableCard("Components", ["Class", "Name", "Description", "Model", "Serial", "Hardware", "Firmware", "Software"],
+        () => [orgCols, ...inv.map(orgRow)], [], "", true) : tableCard("Components", ["Class", "Name", "Description", "Model", "Serial", "Hardware", "Firmware", "Software"],
         inv.map((c) => h("tr", {}, h("td", {}, c.class || "–"), h("td", {}, c.name || ""), h("td", { class: "trunc", title: c.descr || "" }, c.descr || ""), h("td", {}, c.model || ""), h("td", { class: "mono" }, c.serial || ""), h("td", {}, c.hw_rev || ""), h("td", {}, c.fw_rev || ""), h("td", {}, c.sw_rev || ""))),
-        () => [["Index", "Parent", "Class", "Name", "Description", "Model", "Serial", "Vendor", "Hardware", "Firmware", "Software"], ...inv.map((c) => [c.index, c.parent || "", c.class, c.name, c.descr, c.model, c.serial, c.vendor, c.hw_rev, c.fw_rev, c.sw_rev])]),
+        () => [["Index", "Parent", "Class", "Name", "Description", "Model", "Serial", "Vendor", "Hardware", "Firmware", "Software"], ...inv.map((c) => [c.index, c.parent || "", c.class, c.name, c.descr, c.model, c.serial, c.vendor, c.hw_rev, c.fw_rev, c.sw_rev])], [], "", true),
       h("p", { class: "hint" }, pve ? "Read on every poll" + (sn.inventory_at ? ", last " + NMS.ago(sn.inventory_at) : "") + "." : inv.length ? "Read with the facts" + (sn.inventory_at ? ", last " + NMS.ago(sn.inventory_at) : "") + (cluster ? "." : ". A serial that changes is an event.") : unsupported("inventory") ? "This platform's driver does not list components; the chassis serial is in the facts above." : "Not read yet."));
       return;
     }

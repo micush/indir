@@ -1,5 +1,16 @@
 # Changelog
 
+## [v263] - 2026-12-10 — The Inventory tab filters and pages
+
+### Changed
+- Inventory tab: a list of more than 25 components (a Meraki organization's devices, a Proxmox cluster's guests, a Technitium cluster, any device's components) has the filter and pages the other long tables have.
+
+### Verified
+- JavaScript syntax check; gofmt, vet, five architectures, tests.
+
+### Not verified
+- Not looked at in a browser.
+
 ## [v262] - 2026-12-10 — Create device from a Meraki organization's inventory
 
 ### Added
