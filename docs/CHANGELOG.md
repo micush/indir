@@ -1,5 +1,22 @@
 # Changelog
 
+## [v251] - 2026-12-09 — The node's memory: no more every snapshot in memory at once
+
+From the bundle of 8 nodes taken two minutes after the nodes started on v250: each held 1.8 GB live after a collection (20 million objects) and 3.3–3.8 GB when the bundle was taken, and the process had peaked at 6.0–6.5 GB in those two minutes (cgroup memory.peak), with no swap yet; the collector used about 1% of the CPU.
+
+### Fixed
+- The Dashboard's part of each node (every minute, and at start) and the clean-up of old snapshots read every snapshot file of the node into memory together, whole, before looking at any of them: a switch's is megabytes (interface properties and counters), a router's with its tables tens (the bundle shows a 14.5 MB file). They are now read one at a time, in a short form: the interfaces without properties and counters, and only the fields these two look at (the routes, routing, neighbors, layer 2 tables and inventory are passed over as text). 100 synthetic switches: 305 ms and 125 MB held at once before, 65 ms and one snapshot at a time now; a real node with its routers is far more.
+- The snapshot summary of the bundle (nms-snapshots.json) reads them one at a time too. It, and raw-device-answers.json, were left out of all 8 nodes' bundles by the 60 s limit of v250.
+
+### Changed
+- The garbage collector runs when the heap has grown by half (GOGC=50) instead of doubled, unless GOGC is set. The nodes spent 1% of their CPU collecting; this makes it about 2% and holds the process nearer what it uses.
+
+### Verified
+- Benchmarks (perf_test.go) and a test of the short read; gofmt, vet, five architectures, tests.
+
+### Not verified
+- That these are all of what holds the 1.8 GB (the heap profile in memory.txt only accounted for 170 MB of it; the allocation sites it lists are the bundle's own). The node's polled devices keep their whole latest snapshot in memory; that is by design.
+
 ## [v250] - 2026-12-09 — The cluster's bundle no longer loses a node that is slow
 
 ### Fixed

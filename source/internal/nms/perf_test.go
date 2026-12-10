@@ -307,3 +307,53 @@ func TestStripPortExtras(t *testing.T) {
 		t.Error("odd input changed")
 	}
 }
+
+func perfNode(b testing.TB, n int) *Store {
+	st, _ := NewStore(b.TempDir())
+	for i := 0; i < n; i++ {
+		sn := perfSnap(56, 1000)
+		sn.Device = fmt.Sprintf("sw%03d", i)
+		for k := 0; k < 500; k++ {
+			sn.Routes = append(sn.Routes, device.Route{Prefix: fmt.Sprintf("10.%d.%d.0/24", i%250, k%250), NextHop: "10.0.0.1", Interface: "1/1/1", Protocol: "bgp", Raw: map[string]any{"a": "b", "c": k}})
+		}
+		sn.Probes = []device.Probe{{ID: "ping", State: "ok"}}
+		st.SaveSnapshot(sn)
+	}
+	return st
+}
+
+func BenchmarkSnapshotsAll(b *testing.B) {
+	st := perfNode(b, 100)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		n := 0
+		for _, sn := range st.Snapshots() {
+			n += len(sn.Ports)
+		}
+	}
+}
+
+func BenchmarkEachSnapshotView(b *testing.B) {
+	st := perfNode(b, 100)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		n := 0
+		st.EachSnapshotView(func(sn *Snapshot) { n += len(sn.Ports) })
+	}
+}
+
+func TestEachSnapshotView(t *testing.T) {
+	st := perfNode(t, 3)
+	n := 0
+	st.EachSnapshotView(func(sn *Snapshot) {
+		n++
+		if sn.Device == "" || sn.At != 1000 || len(sn.Ports) != 56 || len(sn.Probes) != 1 || sn.Ports[3].Name != "1/1/3" || sn.Ports[3].Properties != nil || sn.Routes != nil {
+			t.Errorf("%+v", sn)
+		}
+	})
+	if n != 3 {
+		t.Fatal(n)
+	}
+}

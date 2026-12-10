@@ -30,13 +30,13 @@ func (s *Service) Debug(ctx context.Context) map[string]any {
 		PeersAt     int64             `json:"peers_at"`
 	}
 	var sums []sum
-	for _, sn := range s.Store.Snapshots() {
+	s.Store.eachSnapshot(func(sn *Snapshot) {
 		x := sum{Device: sn.Device, Status: sn.Status, Detail: sn.Detail, At: sn.At, Errors: sn.Errors, Unsupported: sn.Unsupported, Ports: len(sn.Ports), Routes: len(sn.Routes), RouteCount: sn.RouteCount, RoutesAt: sn.RoutesAt, RoutesErr: sn.RoutesErr, DurationMS: sn.DurationMS, FactsAt: sn.FactsAt, PeersAt: sn.PeersAt}
 		if sn.Peers != nil {
 			x.Peers = len(sn.Peers.Peers)
 		}
 		sums = append(sums, x)
-	}
+	})
 	sort.Slice(sums, func(i, j int) bool { return sums[i].Device < sums[j].Device })
 	out := map[string]any{"nms-snapshots": sums}
 	raw := map[string]map[string]string{}

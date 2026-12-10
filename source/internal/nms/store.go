@@ -462,11 +462,11 @@ func (s *Store) Tidy(keepDays int, inventory map[string]bool) error {
 			_ = os.Remove(dp)
 		}
 	}
-	for _, sn := range s.Snapshots() {
+	s.EachSnapshotView(func(sn *Snapshot) {
 		if !inventory[sn.Device] && now.Sub(time.Unix(sn.At, 0)) > time.Duration(keepDays)*24*time.Hour {
 			errs = append(errs, os.Remove(filepath.Join(s.dir, "snap", sn.Device+".json")))
 		}
-	}
+	})
 	return errors.Join(errs...)
 }
 
@@ -494,4 +494,16 @@ func gzipFile(p string) error {
 		return err
 	}
 	return os.Remove(p)
+}
+
+// eachSnapshot calls fn with every snapshot this node kept, whole, one at a time (Snapshots holds them all at once).
+func (s *Store) eachSnapshot(fn func(*Snapshot)) {
+	ents, _ := os.ReadDir(filepath.Join(s.dir, "snap"))
+	for _, e := range ents {
+		if n, ok := strings.CutSuffix(e.Name(), ".json"); ok {
+			if sn := s.LoadSnapshot(n); sn != nil {
+				fn(sn)
+			}
+		}
+	}
 }

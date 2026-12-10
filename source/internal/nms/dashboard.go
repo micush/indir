@@ -105,7 +105,7 @@ func (s *Service) dashParts() []dashPart {
 	dashCache.Unlock() // not held while working it out: dashCached must never wait for this
 	out := []dashPart{}
 	from := now.Unix() - dashHours*3600
-	for _, sn := range s.Store.Snapshots() {
+	s.Store.EachSnapshotView(func(sn *Snapshot) {
 		p := dashPart{Device: sn.Device, At: sn.At}
 		desc := map[string]string{}
 		speed := map[string]int64{}
@@ -152,7 +152,7 @@ func (s *Service) dashParts() []dashPart {
 		smp = mergeSamples(DataOnly(smp))
 		p.dashTraffic(smp, desc, speed, lrates)
 		out = append(out, p)
-	}
+	})
 	dashCache.Lock()
 	dashCache.svc, dashCache.at, dashCache.val = s, now, out
 	dashCache.Unlock()

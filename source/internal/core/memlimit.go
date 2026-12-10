@@ -40,8 +40,16 @@ func MachineMemory() uint64 {
 
 // ApplyGoMemLimit sets the limit, unless the operator set GOMEMLIMIT in the environment.
 func ApplyGoMemLimit(total uint64, capPct int) {
+	if os.Getenv("GOGC") == "" {
+		// Go lets the heap grow to twice what is live before it collects (GOGC=100): a node with 1.8 GB live had 4.2 GB resident.  The
+		// collector took 1% of the CPU, so collecting at half as much again costs little and keeps the process 1.5 times what it holds.
+		debug.SetGCPercent(DefaultGCPercent)
+	}
 	if os.Getenv("GOMEMLIMIT") != "" {
 		return
 	}
 	debug.SetMemoryLimit(goMemLimit(total, capPct))
 }
+
+// DefaultGCPercent is the garbage collector's growth before it runs again, when GOGC is not set.
+const DefaultGCPercent = 50

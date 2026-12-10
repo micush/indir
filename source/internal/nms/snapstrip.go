@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"indir/device"
 )
 
 // stripPortExtras takes the "properties" and "counters" objects out of the interfaces of a snapshot's JSON (what is under "ports" at
@@ -190,4 +192,44 @@ func (s *Store) SnapshotsForSearch() []*Snapshot {
 		searchCache.Unlock()
 	}
 	return out
+}
+
+// snapView is the part of a snapshot the dashboard and the clean-up of old snapshots look at.  Reading a file into it leaves the
+// routes, the routing, the neighbors, the layer 2 tables, the inventory and the rest as bytes that are passed over.
+type snapView struct {
+	Device    string            `json:"device"`
+	Node      string            `json:"node"`
+	At        int64             `json:"at"`
+	Status    string            `json:"status"`
+	Ports     []device.Port     `json:"ports"`
+	Probes    []device.Probe    `json:"probes"`
+	Resources *device.Resources `json:"resources"`
+}
+
+// EachSnapshotView calls fn with a short form of every snapshot this node kept (the fields of snapView, the interfaces without their
+// properties and counters), one at a time: the snapshots of the whole node (a switch's is megabytes, a router's with its table
+// tens) are not in memory together.  What fn is given is its own.
+func (s *Store) EachSnapshotView(fn func(*Snapshot)) {
+	ents, _ := os.ReadDir(filepath.Join(s.dir, "snap"))
+	for _, e := range ents {
+		n, ok := strings.CutSuffix(e.Name(), ".json")
+		if !ok {
+			continue
+		}
+		dev, ok := devKey(n)
+		if !ok {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(s.dir, "snap", dev+".json"))
+		if err != nil {
+			continue
+		}
+		var v snapView
+		err = json.Unmarshal(stripPortExtras(b), &v)
+		b = nil
+		if err != nil || v.Device != dev {
+			continue
+		}
+		fn(&Snapshot{Device: v.Device, Node: v.Node, At: v.At, Status: v.Status, Ports: v.Ports, Probes: v.Probes, Resources: v.Resources})
+	}
 }
