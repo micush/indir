@@ -1,5 +1,17 @@
 # Changelog
 
+## [v300] - 2026-12-11 — SNMP: Cisco BFD sessions listed twice
+
+### Fixed
+- The BFD column of an ISR 4461 stayed empty. From its walk of CISCO-IETF-BFD-MIB: the router lists every session twice (index 327692 and 983052, 327695 and 983055, and so on, with the same local discriminator and address), so four sessions stood against two neighbors and none was matched. A session already read with the same address and discriminator is skipped now.
+
+### Verified
+- A test with the router's table (each session under both index ranges, two BGP neighbors over one address): two BFD entries, one per neighbor; the earlier cases still pass; `gofmt`, `go vet`, builds, full `go test`.
+- The address column of that walk is the router's own address (208.67.128.41 and 2620:ad:8081:8080:208:67:128:41), as v297 assumed; all sessions up.
+
+### Not verified
+- On the router itself.
+
 ## [v299] - 2026-12-11 — SNMP: Cisco BFD with two neighbors on one address
 
 ### Fixed

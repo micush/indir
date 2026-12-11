@@ -93,6 +93,7 @@ const (
 	oCbfdState = "1.3.6.1.4.1.9.10.137.1.2.1.6"
 	oCbfdAddr  = "1.3.6.1.4.1.9.10.137.1.2.1.14"
 	oCbfdIf    = "1.3.6.1.4.1.9.10.137.1.2.1.25"
+	oCbfdDisc  = "1.3.6.1.4.1.9.10.137.1.2.1.3" // the local discriminator
 )
 
 var bgpStates = map[int64]string{1: "idle", 2: "connect", 3: "active", 4: "opensent", 5: "openconfirm", 6: "established"}
@@ -251,8 +252,16 @@ func (i *ios) RoutingPeers(ctx context.Context) (PeerReport, error) {
 			rep.Peers = append(rep.Peers, Peer{Protocol: "bfd", Address: addrText(addr[k]), State: stateWord(bfdStates, st[k].Int), Up: st[k].Int == 4, AdminDown: st[k].Int == 1, Interface: ifName(ifx[k].Int)})
 		}
 	} else if st := col(oCbfdState); len(st) > 0 {
-		addr, ifx := col(oCbfdAddr), col(oCbfdIf)
+		addr, ifx, disc := col(oCbfdAddr), col(oCbfdIf), col(oCbfdDisc)
+		twice := map[string]bool{}
 		for _, k := range snmpKeys(st) {
+			// an ISR lists every session twice (two index ranges, 327692 and 983052, with the same discriminators): once is enough
+			if dk := addrText(addr[k]) + "|" + strconv.FormatInt(disc[k].Int, 10); disc[k].Int != 0 {
+				if twice[dk] {
+					continue
+				}
+				twice[dk] = true
+			}
 			// Cisco's table has one address, and it is the switch's own interface address, not the neighbor's
 			rep.Peers = append(rep.Peers, Peer{Protocol: "bfd", Local: addrText(addr[k]), State: stateWord(bfdStates, st[k].Int), Up: st[k].Int == 4, AdminDown: st[k].Int == 1, Interface: ifName(ifx[k].Int)})
 		}

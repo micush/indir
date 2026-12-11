@@ -100,10 +100,32 @@ func TestSNMPPeersVendor(t *testing.T) {
 		t.Errorf("juniper bfd: %+v", b)
 	}
 	// a Cisco IOS agent: CISCO-IETF-BFD-MIB only (the standard table is absent)
-	// two neighbors over one local address and two sessions in one state (the sessions cannot be told apart): each neighbor has one
 	bg := func(n byte) []snmpVar {
 		return []snmpVar{vInt(oJbgpState+".5.1.4.10.0.0.1.1.4.10.0.0."+string('0'+n), 6)}
 	}
+	// an ISR's table: the same sessions twice, under two index ranges, with the same discriminators
+	twiceRows := []snmpVar{}
+	for _, ix := range []string{".327692", ".327695", ".983052", ".983055"} {
+		d := int64(12)
+		if ix == ".327695" || ix == ".983055" {
+			d = 15
+		}
+		twiceRows = append(twiceRows, vInt(oCbfdState+ix, 4), vBytes(oCbfdAddr+ix, []byte{10, 0, 0, 1}), vGauge(oCbfdDisc+ix, d))
+	}
+	rep = peersOf(t, append(append(bg(5), bg(7)...), twiceRows...)...)
+	if peerBy(rep, "bfd", "10.0.0.5") == nil || peerBy(rep, "bfd", "10.0.0.7") == nil {
+		t.Errorf("sessions listed twice: %+v", rep.Peers)
+	}
+	n := 0
+	for _, p := range rep.Peers {
+		if p.Protocol == "bfd" {
+			n++
+		}
+	}
+	if n != 2 {
+		t.Errorf("sessions listed twice: %d bfd entries, want 2", n)
+	}
+	// two neighbors over one local address and two sessions in one state (the sessions cannot be told apart): each neighbor has one
 	rep = peersOf(t, append(bg(5), append(bg(7), vInt(oCbfdState+".1", 4), vBytes(oCbfdAddr+".1", []byte{10, 0, 0, 1}), vInt(oCbfdState+".2", 4), vBytes(oCbfdAddr+".2", []byte{10, 0, 0, 1}))...)...)
 	if peerBy(rep, "bfd", "10.0.0.5") == nil || peerBy(rep, "bfd", "10.0.0.7") == nil {
 		t.Errorf("two neighbors, two sessions in one state: %+v", rep.Peers)
