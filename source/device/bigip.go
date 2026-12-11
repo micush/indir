@@ -253,8 +253,8 @@ func (b *bigip) Firewall(ctx context.Context) (Firewall, error) {
 	}, func(p string) (any, error) { return b.get(ctx, p) })
 }
 
-// Resources: what the box says about its CPU, memory, disks and hardware, whole (BIG-IP's statistics are nested per object, so
-// they are not boiled down to a percentage here), and the high-availability state.
+// Resources: the box's CPU, memory and high-availability state worked out from its statistics, the health of its virtual servers
+// and pools (as sensors: an offline one is a problem the alert rules see), and everything it says, whole, in Details.
 func (b *bigip) Resources(ctx context.Context) (Resources, error) {
 	d, err := gather([]part{
 		{"cpu", "/mgmt/tm/sys/cpu"},
@@ -263,7 +263,156 @@ func (b *bigip) Resources(ctx context.Context) (Resources, error) {
 		{"disk", "/mgmt/tm/sys/disk/logical-disk"},
 		{"failover", "/mgmt/tm/cm/failover-status"},
 	}, func(p string) (any, error) { return b.get(ctx, p) })
-	return Resources{Details: d}, err
+	r := Resources{Details: d}
+	r.CPU = f5CPU(d.Protocols["cpu"])
+	r.Memory = f5Memory(d.Protocols["memory"])
+	if devs, e := b.items(ctx, "/mgmt/tm/cm/device"); e == nil && len(devs) > 1 { // in a pair or a cluster: this unit's state
+		r.HA = f5HA(d.Protocols["failover"])
+	}
+	for _, o := range []struct{ kind, path string }{{"virtual-server", "/mgmt/tm/ltm/virtual/stats"}, {"pool", "/mgmt/tm/ltm/pool/stats"}} {
+		if v, e := b.get(ctx, o.path); e == nil {
+			r.Sensors = append(r.Sensors, f5Health(o.kind, f5Stats(v))...)
+		}
+	}
+	return r, err
+}
+
+// f5Walk calls visit for every group of statistics in a BIG-IP answer, however deep it nests them: key is the name of the group (the
+// last part of its URL), flat its values.
+func f5Walk(v any, visit func(key string, flat map[string]any)) {
+	var rec func(key string, entries map[string]any)
+	rec = func(key string, entries map[string]any) {
+		flat := map[string]any{}
+		for k, x := range entries {
+			xm, _ := x.(map[string]any)
+			if d, ok := xm["description"]; ok {
+				flat[k] = d
+			} else if val, ok := xm["value"]; ok {
+				flat[k] = val
+			}
+		}
+		if len(flat) > 0 {
+			visit(key, flat)
+		}
+		for k, x := range entries {
+			xm, _ := x.(map[string]any)
+			if ns, ok := xm["nestedStats"].(map[string]any); ok {
+				if es, ok := ns["entries"].(map[string]any); ok {
+					rec(k, es)
+				}
+			}
+		}
+	}
+	m, _ := v.(map[string]any)
+	if es, ok := m["entries"].(map[string]any); ok {
+		for k, x := range es {
+			xm, _ := x.(map[string]any)
+			ns, _ := xm["nestedStats"].(map[string]any)
+			if inner, ok := ns["entries"].(map[string]any); ok {
+				rec(k, inner)
+			}
+		}
+	}
+}
+
+// f5CPU: the share of the CPU in use, the mean over the cores (100 less the idle time over 5 seconds, 1 minute and 5 minutes).
+func f5CPU(v any) *CPU {
+	var now, one, five []float64
+	f5Walk(v, func(_ string, f map[string]any) {
+		if _, ok := f["fiveSecAvgIdle"]; !ok {
+			return
+		}
+		now = append(now, 100-flt(f["fiveSecAvgIdle"]))
+		one = append(one, 100-flt(f["oneMinAvgIdle"]))
+		five = append(five, 100-flt(f["fiveMinAvgIdle"]))
+	})
+	if len(now) == 0 {
+		return nil
+	}
+	mean := func(x []float64) float64 {
+		t := 0.0
+		for _, v := range x {
+			t += v
+		}
+		return t / float64(len(x))
+	}
+	return &CPU{Now: mean(now), OneMin: mean(one), FiveMin: mean(five)}
+}
+
+// f5Memory: the host's memory and the memory TMM (the traffic processes) keeps, which is a heap of its own.
+func f5Memory(v any) []Memory {
+	var out []Memory
+	f5Walk(v, func(key string, f map[string]any) {
+		total, used := int64(flt(f["memoryTotal"])), int64(flt(f["memoryUsed"]))
+		if total <= 0 {
+			return
+		}
+		m := Memory{Name: "Memory", Total: total, Used: used, Free: total - used, UsedPercent: 100 * float64(used) / float64(total)}
+		switch k := strings.ToLower(key); {
+		case strings.Contains(k, "memory-host"):
+			m.Name = "Host"
+		case strings.Contains(k, "tmm"):
+			m.Name, m.Pool = "TMM", true
+		}
+		out = append(out, m)
+	})
+	sort.Slice(out, func(a, c int) bool { return out[a].Name < out[c].Name })
+	return out
+}
+
+// f5HA: this unit's failover state, "active" or "passive" (BIG-IP says ACTIVE, STANDBY, FORCED OFFLINE, ...).
+func f5HA(v any) string {
+	st := ""
+	f5Walk(v, func(_ string, f map[string]any) {
+		if s := strings.ToLower(strings.TrimSpace(str(f["status"]))); s != "" && st == "" {
+			st = s
+		}
+	})
+	switch {
+	case st == "active":
+		return "active"
+	case st == "standby":
+		return "passive"
+	}
+	return st
+}
+
+// f5Health: one sensor per virtual server or pool.  BIG-IP's availability is available, offline, unavailable or unknown (nothing
+// monitors it): an offline or unavailable one is a bad state; unknown and administratively disabled ones are not a fault.
+func f5Health(kind string, st map[string]map[string]any) []Sensor {
+	names := make([]string, 0, len(st))
+	for n := range st {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	if len(names) > 300 {
+		names = names[:300]
+	}
+	out := make([]Sensor, 0, len(names))
+	for _, n := range names {
+		f := st[n]
+		state := strings.ToLower(str(f["status.availabilityState"]))
+		switch {
+		case !strings.EqualFold(firstOf(str(f["status.enabledState"]), "enabled"), "enabled"):
+			state = "inactive"
+		case state == "available":
+			state = "ok"
+		case state == "unknown" || state == "":
+			state = ""
+		}
+		sn := Sensor{Name: n, Kind: kind, State: state, Raw: f}
+		if kind == "virtual-server" {
+			if _, ok := f["clientside.curConns"]; ok {
+				v := flt(f["clientside.curConns"])
+				sn.Reading, sn.Units = &v, "connections"
+			}
+		} else if _, ok := f["activeMemberCnt"]; ok {
+			v := flt(f["activeMemberCnt"])
+			sn.Reading, sn.Units = &v, "active members"
+		}
+		out = append(out, sn)
+	}
+	return out
 }
 
 func (b *bigip) VLANs(ctx context.Context) ([]VLAN, error) {

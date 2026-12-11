@@ -1,5 +1,17 @@
 # Changelog
 
+## [v292] - 2026-12-11 — F5 BIG-IP: CPU, memory, high availability and the health of virtual servers and pools
+
+### Added
+- BIG-IP polls gave only interface counters: no CPU, no memory, no HA state, so there was nothing to graph or alert on. Now: **CPU** (the mean over the cores of 100 less the idle time, over 5 seconds, 1 minute and 5 minutes), **memory** (the host's, and TMM's heap marked as a pool so the memory figure and alert are the host's), **HA** (this unit's failover state, active or passive, when the box is in a pair or cluster), and a **sensor for each virtual server and pool** (up to 300 of each): `ok` when available, `offline` or `unavailable` (an alert) when not, and neither for one nobody monitors (unknown) or one that is disabled. A virtual server's reading is its client connections, a pool's its active members.
+
+### Verified
+- A test with iControl REST statistics in the shape F5 documents (nested `nestedStats` per core, per memory group, per virtual server and pool): the figures, the host-not-TMM memory figure, the passive state, the sensor states. `gofmt`, `go vet`, builds, full `go test`.
+
+### Not verified
+- On a real BIG-IP: there is none on the devices I can reach, so the answer shapes are F5's documentation's. If a figure is missing on yours, `device_api_get /mgmt/tm/sys/cpu` (or memory, `ltm/virtual/stats`) on it shows what it sends.
+- Not read: uptime, temperatures and fans, disks, throughput and connection totals.
+
 ## [v291] - 2026-12-11 — Dashboard: interface and traffic figures after a start
 
 ### Fixed

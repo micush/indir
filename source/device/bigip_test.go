@@ -74,8 +74,19 @@ func bigipAnswers() map[string]any {
 		"/mgmt/tm/net/routing/bgp":          J{"items": []any{J{"name": "bgp1", "localAs": 65001, "password": "bgp-secret"}}},
 		"/mgmt/tm/security/firewall/policy": J{"items": []any{J{"name": "pol1"}}},
 		"/mgmt/tm/ltm/virtual":              J{"items": []any{J{"name": "web", "destination": "/Common/10.1.1.100:443"}}},
-		"/mgmt/tm/sys/cpu":                  J{"entries": J{}},
-		"/mgmt/tm/sys/memory":               J{"entries": J{}},
+		"/mgmt/tm/sys/cpu": J{"entries": J{"https://localhost/mgmt/tm/sys/cpu/0": J{"nestedStats": J{"entries": J{
+			"https://localhost/mgmt/tm/sys/cpu/0/cpuInfo/0": J{"nestedStats": J{"entries": J{"cpuId": J{"value": 0}, "fiveSecAvgIdle": J{"value": 90}, "oneMinAvgIdle": J{"value": 80}, "fiveMinAvgIdle": J{"value": 70}}}},
+			"https://localhost/mgmt/tm/sys/cpu/0/cpuInfo/1": J{"nestedStats": J{"entries": J{"cpuId": J{"value": 1}, "fiveSecAvgIdle": J{"value": 70}, "oneMinAvgIdle": J{"value": 60}, "fiveMinAvgIdle": J{"value": 50}}}}}}}}},
+		"/mgmt/tm/sys/memory": J{"entries": J{"https://localhost/mgmt/tm/sys/memory/0": J{"nestedStats": J{"entries": J{
+			"https://localhost/mgmt/tm/sys/memory/memory-host/0": J{"nestedStats": J{"entries": J{"memoryTotal": J{"value": 8000}, "memoryUsed": J{"value": 2000}}}},
+			"https://localhost/mgmt/tm/sys/memory/memory-tmm/0":  J{"nestedStats": J{"entries": J{"memoryTotal": J{"value": 1000}, "memoryUsed": J{"value": 990}}}}}}}}},
+		"/mgmt/tm/cm/failover-status": J{"entries": J{"https://localhost/mgmt/tm/cm/failover-status/0": J{"nestedStats": J{"entries": J{"status": J{"description": "STANDBY"}}}}}},
+		"/mgmt/tm/ltm/virtual/stats": J{"entries": J{
+			"https://localhost/mgmt/tm/ltm/virtual/~Common~web/stats": J{"nestedStats": J{"entries": J{"tmName": J{"description": "/Common/web"}, "status.availabilityState": J{"description": "available"}, "status.enabledState": J{"description": "enabled"}, "clientside.curConns": J{"value": 42}}}},
+			"https://localhost/mgmt/tm/ltm/virtual/~Common~old/stats": J{"nestedStats": J{"entries": J{"tmName": J{"description": "/Common/old"}, "status.availabilityState": J{"description": "offline"}, "status.enabledState": J{"description": "enabled"}}}}}},
+		"/mgmt/tm/ltm/pool/stats": J{"entries": J{
+			"https://localhost/mgmt/tm/ltm/pool/~Common~p1/stats": J{"nestedStats": J{"entries": J{"tmName": J{"description": "/Common/p1"}, "status.availabilityState": J{"description": "unknown"}, "status.enabledState": J{"description": "enabled"}, "activeMemberCnt": J{"value": 3}}}},
+			"https://localhost/mgmt/tm/ltm/pool/~Common~p2/stats": J{"nestedStats": J{"entries": J{"tmName": J{"description": "/Common/p2"}, "status.availabilityState": J{"description": "offline"}, "status.enabledState": J{"description": "disabled"}}}}}},
 	}
 }
 
@@ -119,6 +130,26 @@ func TestBigIP(t *testing.T) {
 	}
 	if r, err := drv.(Resourcer).Resources(ctx); err != nil || r.Details.Protocols["cpu"] == nil {
 		t.Errorf("resources: %v %+v", err, r)
+	}
+	r, _ := drv.(Resourcer).Resources(ctx)
+	if r.CPU == nil || r.CPU.Now != 20 || r.CPU.OneMin != 30 || r.CPU.FiveMin != 40 {
+		t.Errorf("cpu: the mean of the cores' busy time: %+v", r.CPU)
+	}
+	if len(r.Memory) != 2 || r.Memory[0].Name != "Host" || r.Memory[0].UsedPercent != 25 || !r.Memory[1].Pool {
+		t.Errorf("memory: host and the TMM heap: %+v", r.Memory)
+	}
+	if pct, ok := MemoryPercent(r.Memory); !ok || pct != 25 {
+		t.Errorf("the memory figure is the host's, not TMM's heap: %v", pct)
+	}
+	if r.HA != "passive" {
+		t.Errorf("ha: %q", r.HA)
+	}
+	got := map[string]string{}
+	for _, sn := range r.Sensors {
+		got[sn.Kind+" "+sn.Name] = sn.State
+	}
+	if got["virtual-server /Common/web"] != "ok" || got["virtual-server /Common/old"] != "offline" || got["pool /Common/p1"] != "" || got["pool /Common/p2"] != "inactive" {
+		t.Errorf("health of virtual servers and pools: %v", got)
 	}
 	if _, err := drv.Neighbors(ctx); err != ErrUnsupported {
 		t.Errorf("neighbors: %v", err)
