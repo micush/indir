@@ -1,5 +1,16 @@
 # Changelog
 
+## [v299] - 2026-12-11 — SNMP: Cisco BFD with two neighbors on one address
+
+### Fixed
+- A Cisco router with two BGP neighbors over one local address and interface (two providers on one port) still showed no BFD: its BFD table names the local address only, and two neighbors share it, so v297 matched none. When there are as many sessions as neighbors and all sessions are in the same state, each neighbor is now given one (they cannot be told apart, but each has a session in that state). Sessions in different states are not guessed: they are listed with their local address and no neighbor.
+
+### Verified
+- Tests: two neighbors and two sessions in one state; in different states (not guessed); one and one (unchanged); `gofmt`, `go vet`, builds, full `go test`.
+
+### Not verified
+- A real router. If one session of two is down, the column of those two stays empty: the MIB gives no way to say which neighbor it is.
+
 ## [v298] - 2026-12-11 — Faster global search
 
 ### Changed

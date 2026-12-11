@@ -286,30 +286,45 @@ func (i *ios) RoutingPeers(ctx context.Context) (PeerReport, error) {
 	return rep, nil
 }
 
-// ciscoBFDNeighbors gives each BFD session that has only a local address the neighbor of the routing session that runs over
-// the same local address (and interface, when several do): the address of its BGP or OSPF neighbor.  A session with no
-// single match keeps no neighbor.
+// ciscoBFDNeighbors gives the BFD sessions that have only a local address the neighbors of the routing sessions that run over
+// that address.  One session and one neighbor: that neighbor.  As many sessions as neighbors (two providers on one interface, say)
+// and all in the same state: the sessions cannot be told apart, but each neighbor has a session in that state, so they are
+// given the neighbors one by one.  Any other case keeps no neighbor.
 func ciscoBFDNeighbors(peers []Peer) {
-	for i := range peers {
-		b := &peers[i]
-		if b.Protocol != "bfd" || b.Address != "" || b.Local == "" {
+	groups := map[string][]int{}
+	var order []string
+	for i, b := range peers {
+		if b.Protocol == "bfd" && b.Address == "" && b.Local != "" {
+			if _, ok := groups[b.Local]; !ok {
+				order = append(order, b.Local)
+			}
+			groups[b.Local] = append(groups[b.Local], i)
+		}
+	}
+	for _, local := range order {
+		ss := groups[local]
+		var nbrs []string
+		seen := map[string]bool{}
+		for _, p := range peers {
+			if p.Protocol != "bfd" && p.Local == local && p.Address != "" && !seen[p.Address] {
+				seen[p.Address] = true
+				nbrs = append(nbrs, p.Address)
+			}
+		}
+		if len(nbrs) != len(ss) {
 			continue
 		}
-		var same, onIf []string
-		for _, p := range peers {
-			if p.Protocol == "bfd" || p.Local != b.Local || p.Address == "" {
-				continue
-			}
-			same = append(same, p.Address)
-			if b.Interface != "" && p.Interface == b.Interface {
-				onIf = append(onIf, p.Address)
+		same := true
+		for _, i := range ss {
+			if peers[i].State != peers[ss[0]].State || peers[i].Up != peers[ss[0]].Up {
+				same = false
 			}
 		}
-		if len(same) != 1 {
-			same = onIf
+		if len(ss) > 1 && !same {
+			continue
 		}
-		if len(same) == 1 {
-			b.Address = same[0]
+		for k, i := range ss {
+			peers[i].Address = nbrs[k]
 		}
 	}
 }
