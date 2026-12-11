@@ -1,5 +1,49 @@
 # Changelog
 
+## [v286] - 2026-12-11 — Flows and Logs tiles open the collector filtered to the device
+
+### Changed
+- Clicking a chart tile on a device's Flows or Logs tab now opens FlowDirector's `#flow?filter=exporter=…&range=…` or LogDirector's `#logs?source=…&range=…`: the device's exporter addresses (up to 8, joined with OR) or its first sender, and the range shown here (1h, 6h, 1d, 7d, 30d). Only addresses made of hex digits, `.` and `:` are passed. A collector older than FlowDirector v85 / LogDirector v81 opens the page unfiltered.
+
+### Verified
+- `node --check`; browser check of the generated link.
+
+### Not verified
+- Against real collectors after they are upgraded.
+
+## [v285] - 2026-12-11 — The Flows and Logs tiles open FlowDirector and LogDirector
+
+### Added
+- On a device's Flows tab the traffic and packet charts, and on its Logs tab the messages chart and the "In this range" tile, open the collector's own page in a new tab when clicked (FlowDirector's Flow page, LogDirector's Logs page; Enter or Space on the keyboard). The collector's address comes from the inventory (its port if it is not 443). The tables keep their own clicks, menus and filter box.
+
+### Verified
+- gofmt, vet, five-architecture builds, the whole test suite; a test of the address built for a collector; node --check.
+
+### Not verified
+- The click in a browser, and that the page opens on the right device: the collector opens its page unfiltered (it takes no filter in its address), so the device's exporter or sender is searched there by hand. Monitor ▸ Device logs (every device, several collectors) has no link: it is not one collector's page.
+
+## [v284] - 2026-12-11 — BFD shown for IOS-XE neighbors
+
+### Fixed
+- Routing neighbors on a Cisco IOS-XE switch (checked on a Catalyst 9300L, 17.18.4) showed "–" in the BFD column although all 33 sessions were up: IOS-XE 17 lists the sessions as `sessions/session/bfd-nbrs/bfd-nbr` and the reader accepted only keys with "session" in them. The BFD sessions (IPv4 and IPv6) are now read, and each neighbor shows its BFD state.
+
+### Verified
+- gofmt, vet, five-architecture builds, the whole test suite; a new test with the shape the switch answered.
+
+### Not verified
+- Other platforms' BFD columns (FortiOS has no BFD in its REST API and says so; the rest follow their documented shapes). On IOS-XE the next routing read (every 5 minutes) fills the column.
+
+## [v283] - 2026-12-11 — The dashboard's MCP chart is the link
+
+### Changed
+- The "MCP calls in 24 h" tile on the dashboard opens Monitor ▸ MCP when clicked (the count and the bars; Enter or Space on the keyboard) and the separate "Monitor ▸ MCP ›" link is gone. The bars brighten on hover.
+
+### Verified
+- gofmt, vet, five-architecture builds, the whole test suite, node --check on the page script.
+
+### Not verified
+- The click in a browser (the dashboard needs a full set of mocked answers; the change is one handler on the tile).
+
 ## [v282] - 2026-12-11 — Datacenter Manager inventory fixed against a real one
 
 ### Fixed

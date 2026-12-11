@@ -558,6 +558,7 @@ table.qflows td.qnamec .qaddr { max-width: 100%; }
 table.qflows td.qnamec .qaddr .qlink, table.qflows td.qnamec .qaddr .qname2 { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hostcharts { display: grid; grid-template-columns: repeat(auto-fit, minmax(26rem, 1fr)); gap: 1rem; margin-bottom: 1rem; }
 .hostcharts .card { margin: 0; }
+.hostcharts .card.go { cursor: pointer; } .hostcharts .card.go:hover { border-color: var(--accent); } .hostcharts .card.go:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .hosttables { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; margin-bottom: 1rem; }
 .hosttables .card { margin: 0; }
 /* the Flow page: wide enough for two full IPv6 addresses in one conversation row, and the top bar and banner follow it */
@@ -1232,6 +1233,7 @@ button.dash-tile { cursor: pointer; }
   border: 1px solid var(--border); background: var(--surface); transition: border-color .15s, transform .15s; }
 .dash-gw:hover { border-color: var(--accent); transform: translateY(-1px); }
 .dash-gw small { color: var(--muted); }
+.dash-mcp.go { cursor: pointer; border-radius: 8px; } .dash-mcp.go:hover .mb, .dash-mcp.go:focus-visible .mb { filter: brightness(1.2); } .dash-mcp.go:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
 .dash-mcp-h { font-size: .84rem; color: var(--muted); margin-bottom: .3rem; } .dash-mcp-h b { font-size: 1.3rem; color: var(--text); }
 .dash-mcp-bars { display: flex; align-items: flex-end; gap: 3px; height: 54px; margin-bottom: .3rem; }
 .dash-mcp-bars .mb { flex: 1; border-radius: 3px 3px 0 0; background: linear-gradient(180deg, var(--t7), color-mix(in srgb, var(--t1) 60%, transparent)); min-height: 3px; }

@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -27,6 +28,7 @@ import (
 type CollectorPart struct {
 	Collector string   `json:"collector"`         // its name in the inventory
 	Address   string   `json:"address,omitempty"` // where it is reached (its GUI, for a link)
+	GUI       string   `json:"gui,omitempty"`     // the address of its web interface, https://HOST[:PORT]: the Flows and Logs tiles open its pages
 	Matched   []string `json:"matched"`           // the exporters or senders that are this device (their addresses)
 	Hidden    int      `json:"hidden,omitempty"`  // exporters or senders whose address the key's privacy level hides
 	Data      any      `json:"data,omitempty"`
@@ -336,7 +338,7 @@ func (s *Service) collectOne(ctx context.Context, d device.Device, c device.Cred
 	ask func(ctx context.Context, rd device.CollectorReader, d device.Device, addrs []netip.Addr, names []string) CollectorPart) CollectorPart {
 	cctx, cancel := context.WithTimeout(ctx, collectorTimeout)
 	defer cancel()
-	part := CollectorPart{Collector: d.Name, Address: d.Address, Matched: []string{}}
+	part := CollectorPart{Collector: d.Name, Address: d.Address, GUI: collectorGUI(d), Matched: []string{}}
 	rd, done, err := s.openCollector(d, c)
 	if err != nil {
 		part.Error = err.Error()
@@ -859,4 +861,22 @@ func (s *Service) nameLogDevices(msgs map[string]any) {
 			}
 		}
 	}
+}
+
+// collectorGUI is the address of a collector's web interface (its API's address and port: they are the same server).
+func collectorGUI(d device.Device) string {
+	a := strings.TrimSpace(d.Address)
+	if a == "" || strings.ContainsAny(a, "/?# \t\r\n\\@") {
+		return ""
+	}
+	host := a
+	if ip, err := netip.ParseAddr(a); err == nil && ip.Is6() {
+		host = "[" + a + "]"
+	} else if strings.Contains(a, ":") {
+		return "" // not a bare name or address
+	}
+	if d.Port > 0 && d.Port != 443 {
+		return "https://" + host + ":" + strconv.Itoa(d.Port)
+	}
+	return "https://" + host
 }

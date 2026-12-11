@@ -726,15 +726,31 @@ VIEWS.devices = (() => {
   const addrName = (r, k) => { const a = (r.group || {})[k] || "", n = (r.names || {})[k]; return n ? h("span", { title: a }, n, h("span", { class: "muted mono small" }, " " + a)) : h("span", { class: "mono" }, a); };
   const share = (r) => (r.share_pct != null ? NMS.pct(r.share_pct) : "–");
   const rate = (r) => (r.avg_bits_per_sec != null ? NMS.bits(r.avg_bits_per_sec) : "–");
+  // The chart tiles of Flows and Logs open the collector's own page (FlowDirector's Flow, LogDirector's Logs) in a new tab.
+  function linkTiles(box, p, page, what) {
+    if (!p.gui || !/^https:\/\/[^/?#\s]+$/.test(p.gui)) return box;
+    // the page opens already set to this device (its exporter addresses, or its first sender) and the range shown here
+    const addrs = (p.matched || []).filter((a) => /^[0-9A-Fa-f:.]+$/.test(a)).slice(0, 8);
+    let hash = "#" + page;
+    if (addrs.length) hash += "?" + (page === "flow" ? "filter=" + encodeURIComponent(addrs.map((a) => "exporter=" + a).join(" OR ")) : "source=" + encodeURIComponent(addrs[0])) + "&range=" + encodeURIComponent(kept.range);
+    const url = p.gui + "/" + hash, title = "Open " + what + " on " + p.collector;
+    const go = () => window.open(url, "_blank", "noopener");
+    for (const c of box.querySelectorAll(":scope > .card")) {
+      c.classList.add("go"); c.setAttribute("role", "link"); c.tabIndex = 0; c.title = title;
+      c.addEventListener("click", (e) => { if (!e.target.closest("a, button, input, select, textarea")) go(); });
+      c.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === c) { e.preventDefault(); go(); } });
+    }
+    return box;
+  }
   function flowPart(p) {
     const d = p.data || {}, out = [];
     const ser = ((d.series || {}).series || []).find((x) => !x.group) || ((d.series || {}).series || [])[0];
     const g = ser && pointsGrid(ser.points);
     if (g) {
       const bps = ser.points.map((x) => (x.bytes * 8) / g.step), pps = ser.points.map((x) => x.packets / g.step);
-      out.push(h("div", { class: "hostcharts" },
+      out.push(linkTiles(h("div", { class: "hostcharts" },
         QCHARTS.lineChart("Traffic seen by " + (p.matched.length > 1 ? "its exporters" : "its exporter"), g, [{ label: "Traffic", cls: "t5", values: bps, text: (i) => NMS.bits(bps[i]) }], { unit: "bits/s", floor: 1000, axis: (v) => NMS.bits(v) }),
-        QCHARTS.lineChart("Packets", g, [{ label: "Packets", cls: "t6", values: pps, text: (i) => NMS.perSec(pps[i]) }], { unit: "per second", floor: 1, axis: (v) => NMS.num(v, 1) })));
+        QCHARTS.lineChart("Packets", g, [{ label: "Packets", cls: "t6", values: pps, text: (i) => NMS.perSec(pps[i]) }], { unit: "per second", floor: 1, axis: (v) => NMS.num(v, 1) })), p, "flow", "the flows"));
     }
     const rows = (k) => ((d[k] || {}).rows || []);
     const tot = (d.conversations || d.series || {}).total;
@@ -794,7 +810,7 @@ VIEWS.devices = (() => {
       h("div", { class: "nmslogsum" }, h("span", {}, h("strong", {}, Number(st.total).toLocaleString()), " messages"), ...sevs.map((k) => h("span", { class: "pill " + sevClass(k) }, k + " " + Number(bySev[k]).toLocaleString()))),
       ...(progs.length ? [h("table", { class: "tight" }, h("thead", {}, h("tr", {}, h("th", {}, "Busiest programs"), h("th", { class: "num" }, "Messages"))),
         h("tbody", {}, progs.slice(0, 8).map((x) => h("tr", {}, h("td", { class: "mono" }, x.name || "–"), h("td", { class: "num" }, Number(x.count).toLocaleString())))))] : [])));
-    if (charts.length) out.push(h("div", { class: "hostcharts" }, ...charts));
+    if (charts.length) out.push(linkTiles(h("div", { class: "hostcharts" }, ...charts), p, "logs", "the messages"));
     const msgs = [...(((d.messages || {}).messages) || [])].reverse();   // newest first
     const more = (d.messages || {}).truncated;
     const wide = !!box;   // every device's logs (Monitor ▸ Logs): a column for the device each message came from

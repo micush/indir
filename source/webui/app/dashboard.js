@@ -311,10 +311,10 @@ VIEWS.dashboard = (() => {
         h("div", { class: "dash-gws" }, gws.map((g) => h("button", { type: "button", class: "dash-gw st-" + (g.cluster_status || g.status || "idle"), onclick: () => { state.topo.gid = g.group_id; selectTab("topology"); },
           title: (g.cluster_detail || g.detail || "") }, h("i", { class: "dot st-" + (g.cluster_status || g.status || "idle") }), g.name || bareIP(g.vip4) || bareIP(g.vip6) || "gateway " + g.group_id,
           h("small", {}, ((n) => n + (n === 1 ? " device" : " devices"))(data.d.devices.filter((x) => (x.gateways || []).includes(g.group_id)).length))))),
-        h("div", { class: "dash-mcp" }, h("div", { class: "dash-mcp-h" }, h("b", {}, countUp(calls)), " MCP calls in 24 h"),
+        h("div", { class: "dash-mcp go", role: "link", tabindex: "0", "aria-label": "MCP calls in 24 hours: open Monitor, MCP", onclick: () => selectTab("mcpusage"),
+          onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selectTab("mcpusage"); } } }, h("div", { class: "dash-mcp-h" }, h("b", {}, countUp(calls)), " MCP calls in 24 h"),
           h("div", { class: "dash-mcp-bars" }, hours.map((x, i) => h("span", { class: "mb", title: hhmm(x.t) + ": " + x.calls + " calls" + (x.errors ? ", " + x.errors + " errors" : ""),
-            style: "height:" + Math.max(3, (x.calls / mx) * 100) + "%" + (drawn ? "" : ";animation-delay:" + i * 25 + "ms") }))),
-          h("button", { type: "button", class: "linklike", onclick: () => selectTab("mcpusage") }, "Monitor ▸ MCP ›"))));
+            style: "height:" + Math.max(3, (x.calls / mx) * 100) + "%" + (drawn ? "" : ";animation-delay:" + i * 25 + "ms") }))))));
   }
 
   // ── fetch and draw ──

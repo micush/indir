@@ -164,3 +164,25 @@ func TestAgeSecs(t *testing.T) {
 		}
 	}
 }
+
+// The shape of a Catalyst 9300 on IOS-XE 17.18 (Cisco-IOS-XE-bfd-oper:bfd-state): the sessions are bfd-nbrs/bfd-nbr, and the same
+// sessions are also listed under bfd-if/bfd-peer/peer (rem-addr, sess-state), which must not make a second row.
+func TestIOSXEPeersBFD17(t *testing.T) {
+	x := &iosxe{}
+	rep := x.PeersFrom(Routing{Protocols: map[string]any{
+		"bgp": map[string]any{"bgp-state-data": map[string]any{"neighbors": map[string]any{"neighbor": []any{
+			map[string]any{"afi-safi": "ipv4-unicast", "vrf-name": "default", "neighbor-id": "192.0.2.3", "as": 65001, "session-state": "fsm-established"},
+			map[string]any{"afi-safi": "ipv6-unicast", "vrf-name": "default", "neighbor-id": "2001:db8::3", "as": 65001, "session-state": "fsm-established"}}}}},
+		"bfd": map[string]any{"bfd-state": map[string]any{
+			"bfd-if": []any{map[string]any{"if-name": "Gi1/0/26", "bfd-peer": []any{map[string]any{"peer": map[string]any{"rem-addr": "192.0.2.3", "sess-state": "up"}}}}},
+			"sessions": map[string]any{"session": []any{
+				map[string]any{"type": "ipv4", "bfd-nbrs": map[string]any{"bfd-nbr": []any{map[string]any{"ip": "192.0.2.3", "interface": "GigabitEthernet1/0/26", "state": "up", "remote-state": "remote-up"}}}},
+				map[string]any{"type": "ipv6", "bfd-nbrs": map[string]any{"bfd-nbr": []any{map[string]any{"ip": "2001:db8::3", "interface": "GigabitEthernet1/0/26", "state": "down"}}}}}}}}}})
+	by := peersByKey(t, rep, 4)
+	if p := by["bfd 192.0.2.3"]; !p.Up || p.Interface != "GigabitEthernet1/0/26" {
+		t.Errorf("bfd v4 %+v", p)
+	}
+	if p := by["bfd 2001:db8::3"]; p.Up || p.State != "down" {
+		t.Errorf("bfd v6 %+v", p)
+	}
+}

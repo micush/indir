@@ -48,7 +48,8 @@ func (x *iosxe) PeersFrom(r Routing) PeerReport {
 	}
 	// BFD: bfd-state/sessions/session/…/ipv4-session (and the IPv6 and multihop lists)
 	walkMaps(r.Protocols["bfd"], nil, func(path []string, m map[string]any) {
-		if len(path) == 0 || !strings.Contains(path[len(path)-1], "session") {
+		// IOS-XE 17: sessions/session/bfd-nbrs/bfd-nbr (ip, state, interface), per address family; older models: …/ipv4-session
+		if len(path) == 0 || !(strings.Contains(path[len(path)-1], "session") || path[len(path)-1] == "bfd-nbr") {
 			return
 		}
 		addr, st := s1(m, "ip", "dest-ip", "neighbor"), peerState(s1(m, "state"))

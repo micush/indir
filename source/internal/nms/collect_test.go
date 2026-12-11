@@ -357,3 +357,22 @@ func TestDedupeLogs(t *testing.T) {
 		t.Errorf("%v", out)
 	}
 }
+
+func TestCollectorGUI(t *testing.T) {
+	for _, c := range []struct {
+		addr string
+		port int
+		want string
+	}{
+		{"flow1.example.net", 0, "https://flow1.example.net"},
+		{"10.0.5.30", 8443, "https://10.0.5.30:8443"},
+		{"fd00::30", 443, "https://[fd00::30]"},
+		{"evil.example/x", 0, ""},
+		{"host:99", 0, ""},
+		{"", 0, ""},
+	} {
+		if got := collectorGUI(device.Device{Address: c.addr, Port: c.port}); got != c.want {
+			t.Errorf("%q:%d = %q, want %q", c.addr, c.port, got, c.want)
+		}
+	}
+}
