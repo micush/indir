@@ -164,13 +164,7 @@ func (p *pdm) Inventory(ctx context.Context) ([]Component, error) {
 			out = append(out, Component{Index: "remote/" + name, Class: "Remote", Name: name, Status: "unreachable", Descr: RedactText(e)})
 		}
 		for _, r := range rows(rem["resources"]) {
-			typ := str(r["type"])
-			if typ == "" { // the type is the part of the ID before the number or name: remote/prod/qemu/100
-				segs := strings.Split(str(r["id"]), "/")
-				if len(segs) >= 3 {
-					typ = segs[len(segs)-2]
-				}
-			}
+			typ := pdmKind(str(r["type"]))
 			c := Component{Status: str(r["status"]), CPUs: num(r["maxcpu"]), Mem: num(r["maxmem"]), Disk: num(r["maxdisk"]), Name: str(r["name"])}
 			if ts, ok := r["tags"].([]any); ok {
 				var l []string
@@ -183,9 +177,10 @@ func (p *pdm) Inventory(ctx context.Context) ([]Component, error) {
 			}
 			node := str(r["node"])
 			switch typ {
-			case "node":
-				c.Class = "Node"
+			case "node", "pbs-node": // a PVE node has its name in node; a Backup Server's is localhost
+				c.Class = map[string]string{"node": "Node", "pbs-node": "Backup Server"}[typ]
 				node = firstOf(node, c.Name)
+				c.Name = firstOf(c.Name, node)
 				c.Index = "node/" + name + "/" + node
 			case "qemu", "lxc":
 				c.Class = map[string]string{"qemu": "VM", "lxc": "LXC"}[typ]
@@ -194,7 +189,7 @@ func (p *pdm) Inventory(ctx context.Context) ([]Component, error) {
 				continue
 			}
 			c.Host = strings.Trim(name+"/"+node, "/")
-			if c.Status == "" && typ == "node" {
+			if c.Status == "" && (typ == "node" || typ == "pbs-node") {
 				c.Status = "online"
 			}
 			if r["template"] == true || num(r["template"]) == 1 {
@@ -207,7 +202,7 @@ func (p *pdm) Inventory(ctx context.Context) ([]Component, error) {
 		switch {
 		case c.Class == "Remote":
 			return 0
-		case c.Class == "Node":
+		case c.Class == "Node" || c.Class == "Backup Server":
 			return 1
 		case strings.HasPrefix(c.Class, "VM"):
 			return 2
@@ -228,3 +223,8 @@ func (p *pdm) Inventory(ctx context.Context) ([]Component, error) {
 }
 
 func (p *pdm) LiveInventory() {}
+
+// pdmKind is the resource's kind: Datacenter Manager names a Proxmox VE one pve-qemu, pve-lxc or pve-node and a Backup Server one pbs-node.
+func pdmKind(t string) string {
+	return strings.TrimPrefix(t, "pve-")
+}

@@ -1231,7 +1231,7 @@ VIEWS.devices = (() => {
       const pve = (devData.platform === "proxmox" || devData.platform === "vcenter" || devData.platform === "xcpng" || devData.platform === "pdm") && inv.length > 0, pveTags = pve && inv.some((c) => c.tags);
       const pveCols = ["Type", "ID", "Name", "Node", "Status", "IP address", "CPUs", "Memory", "Disk"].concat(pveTags ? ["Tags"] : []);
       const size = (n) => { if (!n) return ""; const u = ["B", "KB", "MB", "GB", "TB"]; let i = 0; while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; } return (n >= 10 || Number.isInteger(n) ? Math.round(n) : n.toFixed(1)) + " " + u[i]; };
-      const pveRow = (c) => [c.class, c.class === "Node" || c.class === "Host" ? "" : String(c.index || "").split("/").pop(), c.name, c.class === "Node" || c.class === "Host" ? "" : c.host, c.status, c.ip, c.cpus, size(c.mem), size(c.disk)].concat(pveTags ? [c.tags] : []).map((v) => (v == null ? "" : String(v)));
+      const pveRow = (c) => [c.class, !/^(VM|LXC)/.test(c.class) ? "" : String(c.index || "").split("/").pop(), c.name, !/^(VM|LXC)/.test(c.class) ? "" : c.host, c.status, c.ip, c.cpus, size(c.mem), size(c.disk)].concat(pveTags ? [c.tags] : []).map((v) => (v == null ? "" : String(v)));
       clear(el).append(pve ? tableCard("Components", pveCols,
         inv.map((c) => h("tr", { oncontextmenu: pveMenu(c) }, ...pveRow(c).map((v, i) => h("td", { class: i === 4 && v === "offline" ? "bad" : i === 4 && v === "stopped" ? "muted" : i === 5 ? "mono" : i === 1 || i >= 6 && i <= 8 ? "num" : "" }, v || "–")))),
         () => [pveCols, ...inv.map(pveRow)], [1, 6, 7, 8], "", "always") : cluster ? tableCard("Components", clCols,

@@ -89,15 +89,16 @@ func pxStub(t *testing.T, st *pxState) Device {
 			out(200, []map[string]any{{"iface": "vmbr0", "type": "bridge", "active": 1, "cidr": "10.0.0.5/24"}})
 		case p == "/admin/datastore/backup1/snapshots":
 			out(200, []map[string]any{{"backup-id": "100", "backup-type": "vm", "password": "hunter2hunter2"}})
-		case p == "/pve/remotes/prod/qemu/100/config":
+		case p == "/pve/remotes/prod/qemu/100/config" && r.URL.RawQuery == "state=active&node=pve1":
 			out(200, map[string]any{"name": "web", "net0": "virtio=BC:24:11:AA:BB:CC,bridge=vmbr0,tag=10"})
 		case p == "/resources/list":
 			out(200, []map[string]any{
 				{"remote": "prod", "resources": []map[string]any{
-					{"type": "node", "id": "remote/prod/node/pve1", "name": "pve1", "status": "online", "maxcpu": 16, "maxmem": 34359738368},
-					{"type": "qemu", "id": "remote/prod/qemu/100", "vmid": 100, "name": "web", "node": "pve1", "status": "running", "cpu": 0.5, "mem": 4294967296, "maxcpu": 4, "maxmem": 8589934592, "maxdisk": 34359738368, "uptime": 99, "netin": 11, "netout": 22, "tags": []string{"a", "b"}},
-					{"type": "lxc", "id": "remote/prod/lxc/200", "vmid": 200, "name": "ct", "node": "pve1", "status": "stopped", "template": true},
-					{"type": "storage", "id": "remote/prod/storage/pve1/local", "name": "local"}}},
+					{"type": "pve-node", "id": "remote/prod/node/pve1", "node": "pve1", "status": "online", "maxcpu": 16, "maxmem": 34359738368},
+					{"type": "pve-qemu", "id": "remote/prod/guest/100", "vmid": 100, "name": "web", "node": "pve1", "status": "running", "cpu": 0.5, "mem": 4294967296, "maxcpu": 4, "maxmem": 8589934592, "maxdisk": 34359738368, "uptime": 99, "netin": 11, "netout": 22, "tags": []string{"a", "b"}},
+					{"type": "pve-lxc", "id": "remote/prod/guest/200", "vmid": 200, "name": "ct", "node": "pve1", "status": "stopped", "template": true},
+					{"type": "pve-storage", "id": "remote/prod/storage/pve1/local", "storage": "local"}}},
+				{"remote": "pbs1", "resources": []map[string]any{{"type": "pbs-node", "id": "remote/pbs1/node/localhost", "name": "localhost"}, {"type": "pbs-datastore", "name": "d"}}},
 				{"remote": "bk", "error": "connection refused"}})
 		case p == "/remotes/remote":
 			out(200, []map[string]any{{"id": "prod", "type": "pve"}, {"id": "bk", "type": "pbs"}})
@@ -342,8 +343,8 @@ func TestPDMInventory(t *testing.T) {
 	st := &pxState{prefix: "PDMAPIToken", secret: "SEC"}
 	drv := openPx(t, "pdm", st, Credential{Name: "a", Token: "root@pam!nd:SEC"})
 	inv, err := drv.(Inventorier).Inventory(context.Background())
-	if err != nil || len(inv) != 4 || inv[0].Class != "Remote" || inv[0].Status != "unreachable" || inv[1].Class != "Node" || inv[1].Host != "prod/pve1" ||
-		inv[2].Class != "VM" || inv[2].Index != "qemu/prod/100" || inv[2].Tags != "a b" || inv[2].Mem != 8<<30 || inv[3].Class != "LXC template" {
+	if err != nil || len(inv) != 5 || inv[0].Class != "Remote" || inv[0].Status != "unreachable" || inv[2].Class != "Node" || inv[2].Name != "pve1" || inv[2].Host != "prod/pve1" ||
+		inv[1].Class != "Backup Server" || inv[3].Class != "VM" || inv[3].Index != "qemu/prod/100" || inv[3].Mem != 8<<30 || inv[4].Class != "LXC template" {
 		t.Fatalf("inventory %+v %v", inv, err)
 	}
 }

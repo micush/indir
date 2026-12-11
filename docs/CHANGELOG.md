@@ -1,5 +1,16 @@
 # Changelog
 
+## [v282] - 2026-12-11 — Datacenter Manager inventory fixed against a real one
+
+### Fixed
+- The Datacenter Manager Inventory was empty: its resources are typed pve-qemu, pve-lxc, pve-node and pbs-node (not qemu, lxc, node), and a machine's configuration is read with ?state=active. Checked against the answer of a real Datacenter Manager (3 remotes). A Backup Server remote's node is listed as Backup Server. A guest's network devices show the static address of a container (ip=).
+
+### Verified
+- gofmt, vet, five-architecture builds, the whole test suite, with the tests rewritten to the real field names.
+
+### Not verified
+- A VM's traffic counters (/resources/list gives none for guests here: the port shows 0 until it does), and the guest's configuration read on the real system (the path was read with state=active and node=).
+
 ## [v281] - 2026-12-11 — Create device from the Datacenter Manager inventory
 
 ### Added

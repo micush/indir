@@ -28,7 +28,7 @@ func (p *pdm) guest(ctx context.Context) (map[string]any, string, error) {
 			return nil, "", fmt.Errorf("Datacenter Manager cannot reach the remote %s: %s", p.remote, RedactText(e))
 		}
 		for _, r := range rows(rem["resources"]) {
-			typ := str(r["type"])
+			typ := pdmKind(str(r["type"]))
 			if (typ == "qemu" || typ == "lxc") && str(r["vmid"]) == p.vmid {
 				return r, typ, nil
 			}
@@ -119,9 +119,9 @@ func (p *pdm) guestInterfaces(ctx context.Context) ([]Interface, error) {
 	if err != nil {
 		return nil, err
 	}
-	q := ""
+	q := "?state=active" // the running configuration; Datacenter Manager requires it
 	if n := str(r["node"]); pveNodeRE.MatchString(n) {
-		q = "?node=" + url.QueryEscape(n)
+		q += "&node=" + url.QueryEscape(n)
 	}
 	cv, err := p.get(ctx, "/pve/remotes/"+url.PathEscape(p.remote)+"/"+kind+"/"+url.PathEscape(p.vmid)+"/config"+q)
 	if err != nil {
