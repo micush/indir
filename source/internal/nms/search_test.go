@@ -139,3 +139,11 @@ func TestSearchWirelessClients(t *testing.T) {
 		t.Errorf("nobody: %+v", hs)
 	}
 }
+
+func TestContainsFold(t *testing.T) {
+	for _, c := range [][2]string{{"Gi1/0/1", "gi1"}, {"GigabitEthernet", "ether"}, {"abc", "abcd"}, {"", "a"}, {"abc", ""}, {"Zürich-SW", "zürich"}, {"ÄÖ x", "äö"}, {"aaab", "aab"}, {"10.1.2.3", "2.3"}, {"x", "y"}} {
+		if got, want := containsFold(c[0], c[1]), strings.Contains(strings.ToLower(c[0]), c[1]); got != want {
+			t.Errorf("containsFold(%q, %q) = %v, want %v", c[0], c[1], got, want)
+		}
+	}
+}

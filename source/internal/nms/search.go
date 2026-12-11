@@ -7,9 +7,11 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"indir/device"
@@ -125,9 +127,16 @@ func (q Query) score(fields ...string) int {
 	if len(q.Words) == 0 {
 		return 0
 	}
-	all := strings.ToLower(strings.Join(fields, " \x00 "))
+	// every word in some field, without building anything: nearly every row of a table fails here
 	for _, w := range q.Words {
-		if !strings.Contains(all, w) {
+		found := false
+		for _, f := range fields {
+			if containsFold(f, w) {
+				found = true
+				break
+			}
+		}
+		if !found {
 			return 0
 		}
 	}
@@ -146,6 +155,49 @@ func (q Query) score(fields ...string) int {
 		}
 	}
 	return best
+}
+
+// containsFold is strings.Contains(strings.ToLower(s), w) for a lower-case w, without the copy for text that is ASCII.
+func containsFold(s, w string) bool {
+	n := len(w)
+	if n == 0 {
+		return true
+	}
+	for i := 0; i < n; i++ {
+		if w[i] >= 0x80 {
+			return strings.Contains(strings.ToLower(s), w)
+		}
+	}
+	c0 := w[0]
+	for i := 0; i+n <= len(s); i++ {
+		c := s[i]
+		if c >= 0x80 {
+			return strings.Contains(strings.ToLower(s), w)
+		}
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		if c != c0 {
+			continue
+		}
+		j := 1
+		for ; j < n; j++ {
+			d := s[i+j]
+			if d >= 0x80 {
+				return strings.Contains(strings.ToLower(s), w)
+			}
+			if d >= 'A' && d <= 'Z' {
+				d += 'a' - 'A'
+			}
+			if d != w[j] {
+				break
+			}
+		}
+		if j == n {
+			return true
+		}
+	}
+	return false
 }
 
 // addrIn: an address of the form 10.1.2.3/24 (an interface's) or 10.1.2.3, and whether the query's address or prefix is in it.
@@ -418,14 +470,31 @@ func SearchEvents(evs []Event, q Query) []Hit {
 
 // searchHere is this node's part of a search: the newest snapshot it keeps of each device, and its events.
 func (s *Service) searchHere(q Query) []Hit {
-	var out []Hit
-	for _, sn := range s.Store.SnapshotsForSearch() {
+	snaps := s.Store.SnapshotsForSearch()
+	for i, sn := range snaps {
 		s.mu.Lock()
 		if st := s.devs[sn.Device]; st != nil && st.last != nil && st.last.At >= sn.At {
-			sn = st.last
+			snaps[i] = st.last
 		}
 		s.mu.Unlock()
-		out = append(out, SearchSnapshot(sn, q)...)
+	}
+	// the devices are searched side by side, one share for each core; the hits keep the devices' order
+	parts := make([][]Hit, len(snaps))
+	var wg sync.WaitGroup
+	workers := runtime.GOMAXPROCS(0)
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func(w int) {
+			defer wg.Done()
+			for i := w; i < len(snaps); i += workers {
+				parts[i] = SearchSnapshot(snaps[i], q)
+			}
+		}(w)
+	}
+	wg.Wait()
+	var out []Hit
+	for _, p := range parts {
+		out = append(out, p...)
 	}
 	now := time.Now().Unix()
 	out = append(out, SearchEvents(s.Store.recentEvents(now), q)...)

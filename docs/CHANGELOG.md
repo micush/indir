@@ -1,5 +1,17 @@
 # Changelog
 
+## [v301] - 2026-12-11 — Search: less work per row, all cores
+
+### Changed
+- The text match built a joined, lower-cased copy of every row it looked at, and almost every row fails it. It now looks for each word in the fields as they are (no copy for ASCII text) and builds nothing for a row that does not match. A word query over 100 devices of 4000 table rows each: 104 ms to 48 ms on one core; an address query 120 ms to 85 ms (parsing the addresses is most of what is left).
+- The devices are searched side by side, one share for each core of the node, instead of one after the other.
+
+### Verified
+- `containsFold` against `strings.Contains(strings.ToLower(…))` on ASCII, accented and edge cases; the search tests; `gofmt`, `go vet`, builds, full `go test`, race test of `internal/nms`.
+
+### Not verified
+- The gain on your nodes (their cores and tables decide it). What stays: the other node's answer is awaited (the slower of the two sets the time), and 150 ms of typing pause.
+
 ## [v300] - 2026-12-11 — SNMP: Cisco BFD sessions listed twice
 
 ### Fixed
