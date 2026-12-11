@@ -316,6 +316,9 @@ func TestFlowsCollectorsOneByOne(t *testing.T) {
 	if err != nil || len(rep.Parts) != 2 || rep.Parts[0].Collector != "flowA" || rep.Parts[0].Error == "" || rep.Parts[1].Collector != "flowB" || strings.Join(opened, ",") != "flowA,flowB" {
 		t.Fatalf("A is down, B knows the device, C is never asked: %v opened %v %+v", err, opened, rep.Parts)
 	}
+	if rep.Parts[0].GUI != "https://10.5.0.1" || rep.Parts[1].GUI != "https://10.5.0.2" { // the tiles on the Flows tab link to it: it must survive the collector's own answer
+		t.Fatalf("gui lost: %q %q", rep.Parts[0].GUI, rep.Parts[1].GUI)
+	}
 }
 
 func TestLogsAllMergesAndNamesDevices(t *testing.T) {

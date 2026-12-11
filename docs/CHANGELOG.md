@@ -1,5 +1,16 @@
 # Changelog
 
+## [v287] - 2026-12-11 — Fixed: the Flows and Logs tiles were never links
+
+### Fixed
+- The tiles on a device's Flows and Logs tabs did nothing since v285: the collector's web address was built, then dropped when the collector's answer replaced the part (only its name and address were kept). It is kept now. v285 and v286 never showed the link.
+
+### Verified
+- A test that goes through the real collector path and checks the address is in each part (it failed before the fix); `gofmt`, `go vet`, builds, full `go test`.
+
+### Not verified
+- On the real collectors.
+
 ## [v286] - 2026-12-11 — Flows and Logs tiles open the collector filtered to the device
 
 ### Changed

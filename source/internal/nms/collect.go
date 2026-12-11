@@ -346,7 +346,7 @@ func (s *Service) collectOne(ctx context.Context, d device.Device, c device.Cred
 	}
 	p := ask(cctx, rd, d, addrs, names)
 	done()
-	p.Collector, p.Address = part.Collector, part.Address
+	p.Collector, p.Address, p.GUI = part.Collector, part.Address, part.GUI
 	if p.Matched == nil {
 		p.Matched = []string{}
 	}
