@@ -131,6 +131,7 @@ func (s *Service) Start() {
 	s.started = s.now()
 	s.wg.Add(1)
 	go func() { defer s.wg.Done(); s.viewLoop(ctx) }()
+	s.dashCached() // the dashboard's interface and traffic figures are worked out now, not when the page first asks (they took minutes after a start)
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()

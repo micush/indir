@@ -1,5 +1,16 @@
 # Changelog
 
+## [v291] - 2026-12-11 — Dashboard: interface and traffic figures after a start
+
+### Fixed
+- After a node started (every upgrade), the dashboard showed 0 interfaces, 0 b/s and "No traffic counted yet" for minutes. The node worked those figures out only once the page first asked, reading six hours of samples for each device one after the other, and gave nothing until that was done. It now works them out at startup, reads four devices at a time, and the dashboard says "reading N devices…" (instead of zeros) for the devices whose figures are not in yet.
+
+### Verified
+- `gofmt`, `go vet`, builds, full `go test`, `go test -race` on the package; `node --check`.
+
+### Not verified
+- How long the first pass takes on your nodes (it depends on the samples on disk): the page now says so while it runs.
+
 ## [v290] - 2026-12-11 — FortiOS: the BFD column
 
 ### Fixed

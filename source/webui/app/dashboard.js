@@ -128,8 +128,10 @@ VIEWS.dashboard = (() => {
     const open = openList.length, crit = openList.filter((a) => a.severity === "critical" && !a.acked && !a.silenced_until).length;
     return h("div", { class: "dash-tiles span-8" },
       tile("c-t7", ICON.dev, "Vendors", countUp(vend.length), vend.length ? vend.map(([v, n]) => v + " " + n).join(" · ") : "none known yet", vendorBar(vend), () => VIEWS.devices.all()),
-      tile(ports.down ? "c-warn" : "c-ok", ICON.port, "Interfaces up", h("span", {}, countUp(ports.up || 0), h("small", {}, " / " + pTot)), (ports.down || 0) + " down · " + (ports.admin_down || 0) + " shut", null),
-      tile("c-t1", ICON.flow, "Throughput now", countUp(d.in_bps + d.out_bps, (v) => NMS.bits(v)), "↓ " + NMS.bits(d.in_bps) + "  ↑ " + NMS.bits(d.out_bps), null),
+      d.warming && !pTot ? tile("c-t7", ICON.port, "Interfaces up", "…", "reading " + d.warming + " devices", null)
+        : tile(ports.down ? "c-warn" : "c-ok", ICON.port, "Interfaces up", h("span", {}, countUp(ports.up || 0), h("small", {}, " / " + pTot)), (ports.down || 0) + " down · " + (ports.admin_down || 0) + " shut" + (d.warming ? " · " + d.warming + " still being read" : ""), null),
+      d.warming && !pTot ? tile("c-t1", ICON.flow, "Throughput now", "…", "reading " + d.warming + " devices", null)
+        : tile("c-t1", ICON.flow, "Throughput now", countUp(d.in_bps + d.out_bps, (v) => NMS.bits(v)), "↓ " + NMS.bits(d.in_bps) + "  ↑ " + NMS.bits(d.out_bps), null),
       tile(d.peers_down ? "c-bad" : "c-t7", ICON.route, "Routing sessions", h("span", {}, countUp(d.peers_up), h("small", {}, " up")), d.peers_down ? d.peers_down + " down" : d.peers_up ? "none down" : "no BGP, OSPF or BFD seen", null),
       tile(d.probes_bad ? "c-warn" : "c-t3", ICON.probe, "SLA probes", countUp(d.probes), d.probes ? (d.probes_bad ? d.probes_bad + " failing" : "all passing") + (d.rtt_avg != null ? " · " + d.rtt_avg.toFixed(1) + " ms avg" : "") : "none on the devices", null),
       tile(crit ? "c-bad" : open ? "c-warn" : "c-ok", ICON.bell, "Open alerts", countUp(open), crit ? crit + " critical" : open ? "warnings only" : "all quiet", null, () => selectTab("alerts")));
@@ -182,7 +184,7 @@ VIEWS.dashboard = (() => {
     const peakIn = Math.max(0, ...IN.map((x) => x || 0)), peakOut = Math.max(0, ...OUT.map((x) => x || 0));
     return card("span-12 dash-tpcard", "Throughput", "every device's physical interfaces · last 6 hours",
       h("div", { class: "dash-tp-legend" }, h("span", {}, h("i", { class: "sw in" }), "In · peak " + NMS.bits(peakIn)), h("span", {}, h("i", { class: "sw out" }), "Out · peak " + NMS.bits(peakOut))),
-      have ? h("div", { class: "dash-tp-wrap chart-hover" }, svg, tip) : h("div", { class: "dash-empty" }, "No traffic counted yet: it takes two polls."));
+      have ? h("div", { class: "dash-tp-wrap chart-hover" }, svg, tip) : h("div", { class: "dash-empty" }, d.warming ? "Reading the traffic of " + d.warming + " devices…" : "No traffic counted yet: it takes two polls."));
   }
 
   // ── every device as a tile: its state, its CPU as a bar, a pulse on the ones that are down ──
@@ -250,7 +252,7 @@ VIEWS.dashboard = (() => {
           h("span", { class: "dt-bars" },
             h("span", { class: "dt-bar in", style: "width:" + (x.in_bps / max) * 100 + "%" }), h("span", { class: "dt-bar out", style: "width:" + (x.out_bps / max) * 100 + "%" })),
           h("span", { class: "dt-v" }, "↓ " + NMS.bits(x.in_bps), h("br"), "↑ " + NMS.bits(x.out_bps)));
-      })) : h("div", { class: "dash-empty" }, "No traffic counted yet."));
+      })) : h("div", { class: "dash-empty" }, d.warming ? "Reading the traffic of " + d.warming + " devices…" : "No traffic counted yet."));
   }
 
   // ── the hottest devices: CPU outside, memory inside, as half-circle gauges ──

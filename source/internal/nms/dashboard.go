@@ -103,10 +103,14 @@ func (s *Service) dashParts() []dashPart {
 		return dashCache.val
 	}
 	dashCache.Unlock() // not held while working it out: dashCached must never wait for this
-	out := []dashPart{}
+	parts := []*dashPart{}
 	from := now.Unix() - dashHours*3600
+	// the samples of each device (six hours of files) are read a few devices at a time: one after the other, a node with many devices
+	// showed no interface or traffic figures for minutes after it started
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 4)
 	s.Store.EachSnapshotView(func(sn *Snapshot) {
-		p := dashPart{Device: sn.Device, At: sn.At}
+		p := &dashPart{Device: sn.Device, At: sn.At}
 		desc := map[string]string{}
 		speed := map[string]int64{}
 		lrates := s.LinkRatesOf(sn.Device)
@@ -147,12 +151,23 @@ func (s *Service) dashParts() []dashPart {
 				}
 			}
 		}
-		smp := s.Store.Samples(sn.Device, from, now.Unix()+1)
-		sort.SliceStable(smp, func(i, j int) bool { return smp[i].T < smp[j].T })
-		smp = mergeSamples(DataOnly(smp))
-		p.dashTraffic(smp, desc, speed, lrates)
-		out = append(out, p)
+		parts = append(parts, p)
+		dev := sn.Device
+		sem <- struct{}{}
+		wg.Add(1)
+		go func() {
+			defer func() { <-sem; wg.Done() }()
+			smp := s.Store.Samples(dev, from, now.Unix()+1)
+			sort.SliceStable(smp, func(i, j int) bool { return smp[i].T < smp[j].T })
+			smp = mergeSamples(DataOnly(smp))
+			p.dashTraffic(smp, desc, speed, lrates)
+		}()
 	})
+	wg.Wait()
+	out := make([]dashPart, len(parts))
+	for i, p := range parts {
+		out[i] = *p
+	}
 	dashCache.Lock()
 	dashCache.svc, dashCache.at, dashCache.val = s, now, out
 	dashCache.Unlock()
@@ -313,6 +328,7 @@ type DashReply struct {
 	Hours     []DashHour     `json:"hours"`
 	Recent    []Event        `json:"recent"`
 	Errors    []NodeError    `json:"errors,omitempty"`
+	Warming   int            `json:"warming,omitempty"` // devices polled (or paused) whose interface and traffic figures are not worked out yet: a node has just started
 }
 
 // Dashboard is the cluster at a glance.
@@ -395,6 +411,9 @@ func (s *Service) Dashboard(ctx context.Context) DashReply {
 			vendor = "unknown"
 		}
 		out.Vendors[vendor]++
+		if _, ok := best[row.Name]; !ok && !row.Disabled && row.Snap != nil {
+			out.Warming++
+		}
 		if p, ok := best[row.Name]; ok {
 			d.InBps, d.OutBps, d.PortsUp, d.PortsDown, d.TempMax = p.InBps, p.OutBps, p.PortsUp, p.PortsDown, p.TempMax
 			out.Ports["up"] += p.PortsUp
