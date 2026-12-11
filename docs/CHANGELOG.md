@@ -1,5 +1,17 @@
 # Changelog
 
+## [v288] - 2026-12-11 — Flows and Logs tiles: the collector's web port, no repeated address
+
+### Fixed
+- The tiles opened the collector at its API address (port 443, which serves only the MCP endpoint), so the page was "404 page not found". The link is now the collector's primary node on its web port (one below the cluster port `list_nodes` gives: FlowDirector 19996, LogDirector 11154); a short node name takes the domain of the device's address. If the nodes can't be read, the device's own host at those ports is used. Kept ten minutes.
+- An exporter listed twice (the same address) was repeated in the filter, `exporter=A OR exporter=A`; each address is now once.
+
+### Verified
+- Tests for the node choice (primary, unreachable primary skipped, short name, wrapped answer, junk), the fallback, and the real collector path; `gofmt`, `go vet`, builds, full `go test`.
+
+### Not verified
+- On your collectors: the node name has to resolve from your browser, and the node's web port must be reachable from it.
+
 ## [v287] - 2026-12-11 — Fixed: the Flows and Logs tiles were never links
 
 ### Fixed

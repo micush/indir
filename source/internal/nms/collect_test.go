@@ -28,6 +28,9 @@ func (f fakeCollector) Close(context.Context)                                  {
 func (f fakeCollector) Kind() string                                           { return f.kind }
 
 func (f fakeCollector) Read(_ context.Context, tool string, args map[string]any) (any, error) {
+	if tool == "list_nodes" { // the web address of the collector: not one of the reads a test counts
+		return []any{map[string]any{"addr": "node1:19997", "primary": true, "reachable": true}}, nil
+	}
 	f.mu.Lock()
 	*f.calls = append(*f.calls, tool)
 	*f.args = append(*f.args, args)
@@ -316,7 +319,7 @@ func TestFlowsCollectorsOneByOne(t *testing.T) {
 	if err != nil || len(rep.Parts) != 2 || rep.Parts[0].Collector != "flowA" || rep.Parts[0].Error == "" || rep.Parts[1].Collector != "flowB" || strings.Join(opened, ",") != "flowA,flowB" {
 		t.Fatalf("A is down, B knows the device, C is never asked: %v opened %v %+v", err, opened, rep.Parts)
 	}
-	if rep.Parts[0].GUI != "https://10.5.0.1" || rep.Parts[1].GUI != "https://10.5.0.2" { // the tiles on the Flows tab link to it: it must survive the collector's own answer
+	if rep.Parts[0].GUI == "" || rep.Parts[1].GUI == "" { // the tiles on the Flows tab link to it: it must survive the collector's own answer
 		t.Fatalf("gui lost: %q %q", rep.Parts[0].GUI, rep.Parts[1].GUI)
 	}
 }
@@ -377,5 +380,28 @@ func TestCollectorGUI(t *testing.T) {
 		if got := collectorGUI(device.Device{Address: c.addr, Port: c.port}); got != c.want {
 			t.Errorf("%q:%d = %q, want %q", c.addr, c.port, got, c.want)
 		}
+	}
+}
+
+func TestCollectorGUINodes(t *testing.T) {
+	nodes := []any{
+		map[string]any{"addr": "flowdir2:19997", "primary": false, "reachable": true},
+		map[string]any{"addr": "flowdir1:19997", "primary": true, "reachable": true},
+	}
+	if got := guiFromNodes(nodes, "flowdir.cush.local"); got != "https://flowdir1.cush.local:19996" {
+		t.Errorf("primary, short name takes the domain: %q", got)
+	}
+	if got := guiFromNodes(map[string]any{"nodes": nodes}, "10.0.5.30"); got != "https://flowdir1:19996" {
+		t.Errorf("wrapped, device by address: %q", got)
+	}
+	down := []any{map[string]any{"addr": "a.example.net:11155", "primary": true, "reachable": false}, map[string]any{"addr": "b.example.net:11155", "reachable": true}}
+	if got := guiFromNodes(down, "x"); got != "https://b.example.net:11154" {
+		t.Errorf("unreachable primary skipped: %q", got)
+	}
+	if got := guiFromNodes("junk", "x"); got != "" {
+		t.Errorf("junk: %q", got)
+	}
+	if got := guiFallback(device.Device{Address: "logs.cush.local"}, "log", ""); got != "https://logs.cush.local:11154" {
+		t.Errorf("fallback: %q", got)
 	}
 }

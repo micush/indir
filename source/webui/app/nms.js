@@ -730,7 +730,7 @@ VIEWS.devices = (() => {
   function linkTiles(box, p, page, what) {
     if (!p.gui || !/^https:\/\/[^/?#\s]+$/.test(p.gui)) return box;
     // the page opens already set to this device (its exporter addresses, or its first sender) and the range shown here
-    const addrs = (p.matched || []).filter((a) => /^[0-9A-Fa-f:.]+$/.test(a)).slice(0, 8);
+    const addrs = [...new Set((p.matched || []).filter((a) => /^[0-9A-Fa-f:.]+$/.test(a)))].slice(0, 8);
     let hash = "#" + page;
     if (addrs.length) hash += "?" + (page === "flow" ? "filter=" + encodeURIComponent(addrs.map((a) => "exporter=" + a).join(" OR ")) : "source=" + encodeURIComponent(addrs[0])) + "&range=" + encodeURIComponent(kept.range);
     const url = p.gui + "/" + hash, title = "Open " + what + " on " + p.collector;

@@ -345,6 +345,7 @@ func (s *Service) collectOne(ctx context.Context, d device.Device, c device.Cred
 		return part
 	}
 	p := ask(cctx, rd, d, addrs, names)
+	part.GUI = collectorGUINode(cctx, rd, d, part.GUI)
 	done()
 	p.Collector, p.Address, p.GUI = part.Collector, part.Address, part.GUI
 	if p.Matched == nil {
@@ -879,4 +880,91 @@ func collectorGUI(d device.Device) string {
 		return "https://" + host + ":" + strconv.Itoa(d.Port)
 	}
 	return "https://" + host
+}
+
+// The collector's web interface is not on the address its API (the MCP endpoint, port 443) is reached at: it is on each node's own
+// address, one port below the cluster port list_nodes gives (FlowDirector 19996, LogDirector 11154).  collectorGUINode finds the primary
+// node there, and falls back to the device's own host at the product's usual GUI port.  The answer is kept for ten minutes.
+var (
+	guiMu    sync.Mutex
+	guiCache = map[string]guiEntry{}
+)
+
+type guiEntry struct {
+	url string
+	at  time.Time
+}
+
+func collectorGUINode(ctx context.Context, rd device.CollectorReader, d device.Device, fallback string) string {
+	key := d.Name + "|" + d.Address
+	guiMu.Lock()
+	if e, ok := guiCache[key]; ok && time.Since(e.at) < 10*time.Minute {
+		guiMu.Unlock()
+		return e.url
+	}
+	guiMu.Unlock()
+	url := ""
+	if v, err := rd.Read(ctx, "list_nodes", nil); err == nil {
+		url = guiFromNodes(v, d.Address)
+	}
+	if url == "" {
+		url = guiFallback(d, rd.Kind(), fallback)
+	}
+	guiMu.Lock()
+	guiCache[key] = guiEntry{url, time.Now()}
+	guiMu.Unlock()
+	return url
+}
+
+// guiFromNodes reads list_nodes ([{addr "host:clusterport", primary, reachable}] or {nodes: [...]}) and gives https://HOST:GUIPORT for the
+// primary node (else the first reachable one).  A short host name takes the domain of the device's own address, as a browser needs it.
+func guiFromNodes(v any, devAddr string) string {
+	if m, ok := v.(map[string]any); ok {
+		v = m["nodes"]
+	}
+	list, _ := v.([]any)
+	pick := ""
+	for _, x := range list {
+		n, _ := x.(map[string]any)
+		addr, _ := n["addr"].(string)
+		if addr == "" {
+			continue
+		}
+		if r, has := n["reachable"].(bool); has && !r {
+			continue
+		}
+		if pr, _ := n["primary"].(bool); pr {
+			pick = addr
+			break
+		}
+		if pick == "" {
+			pick = addr
+		}
+	}
+	i := strings.LastIndex(pick, ":")
+	if i <= 0 {
+		return ""
+	}
+	host, port := pick[:i], pick[i+1:]
+	n, err := strconv.Atoi(port)
+	if err != nil || n < 2 || n > 65535 {
+		return ""
+	}
+	if !strings.Contains(host, ".") && !strings.Contains(host, ":") {
+		if j := strings.Index(devAddr, "."); j > 0 {
+			if _, perr := netip.ParseAddr(devAddr); perr != nil {
+				host += devAddr[j:]
+			}
+		}
+	}
+	return collectorGUI(device.Device{Address: host, Port: n - 1})
+}
+
+// guiFallback: the device's own host at the product's usual GUI port.
+func guiFallback(d device.Device, kind, base string) string {
+	port := map[string]int{"flow": 19996, "log": 11154}[kind]
+	if port == 0 {
+		return base
+	}
+	return collectorGUI(device.Device{Address: d.Address, Port: port})
 }
