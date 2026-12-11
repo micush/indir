@@ -138,6 +138,11 @@ type Store struct {
 	mu  sync.Mutex // the files: one writer at a time
 	now func() time.Time
 
+	evMu    sync.Mutex // the events a search reads (recentEvents)
+	evCache []Event
+	evSig   string
+	evAt    time.Time
+
 	lightMu sync.Mutex // the short form of each snapshot, so that listing the devices does not read them all again
 	light   map[string]lightEntry
 }

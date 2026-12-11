@@ -1,5 +1,17 @@
 # Changelog
 
+## [v298] - 2026-12-11 — Faster global search
+
+### Changed
+- A search parsed every line of both event files (up to 64 MB) on each node every time: 450 ms for a 25 MB file, before any device was looked at. The last week's events are now kept for 20 seconds (and for as long as the files do not change), so the events part of a search costs nothing after the first. A search shows events at most 20 seconds old.
+- The box waits 150 ms (was 250) after the last key before it searches.
+
+### Verified
+- Measured: reading the events 450 ms per search; the device part about 110 ms for 100 devices with 4000 table rows each (left as it is). `gofmt`, `go vet`, builds, full `go test`.
+
+### Not verified
+- The time on your cluster: the size of your event files and your tables decides it.
+
 ## [v297] - 2026-12-11 — SNMP: Cisco BFD sessions match their BGP neighbor
 
 ### Fixed

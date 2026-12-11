@@ -7,7 +7,7 @@
 //
 // Keys: "/" or Ctrl+K (⌘K) goes to the box from anywhere; ↓ ↑ pick a result, Enter opens it, Escape closes the list.
 const GSearch = (() => {
-  const DEBOUNCE_MS = 250, FIRST = 60;
+  const DEBOUNCE_MS = 150, FIRST = 60;
   const KIND = { device: "Device", gateway: "Gateway", node: "Node", interface: "Interface", peer: "Routing neighbor", neighbor: "LLDP/CDP",
     route: "Route", routing: "Routing", inventory: "Inventory", probe: "SLA probe", mac: "MAC address", arp: "ARP / neighbor", client: "Wireless client", accesspoint: "Access point", vlan: "VLAN", event: "Event", setting: "Setting" };
   const PAGE = { cfg_general: "Configure ▸ Settings", cfg_groups: "Configure ▸ Gateways", cfg_mcp: "Configure ▸ MCP", cfg_privacy: "Configure ▸ Privacy",

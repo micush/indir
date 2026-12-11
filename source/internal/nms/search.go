@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -426,9 +428,40 @@ func (s *Service) searchHere(q Query) []Hit {
 		out = append(out, SearchSnapshot(sn, q)...)
 	}
 	now := time.Now().Unix()
-	out = append(out, SearchEvents(s.Store.Events("", now-eventDays*86400, now, 5000), q)...)
+	out = append(out, SearchEvents(s.Store.recentEvents(now), q)...)
 	return out
 }
+
+// recentEvents is the last week's events (the newest 5000) for a search.  Reading them is the dearest part of a search (every line of
+// both event files is parsed: 450 ms for 25 MB), so the answer is kept for evCacheTTL, and longer while the files do not change.
+// What a search shows of the events is at most that much behind.
+func (st *Store) recentEvents(now int64) []Event {
+	sig := func() string {
+		var b strings.Builder
+		for _, n := range []string{"events.1.jsonl", "events.jsonl"} {
+			if fi, err := os.Stat(filepath.Join(st.dir, n)); err == nil {
+				fmt.Fprint(&b, n, fi.Size(), fi.ModTime().UnixNano(), ";")
+			}
+		}
+		return b.String()
+	}
+	st.evMu.Lock()
+	defer st.evMu.Unlock()
+	t := time.Now()
+	if st.evCache != nil && t.Sub(st.evAt) < evCacheTTL {
+		return st.evCache
+	}
+	g := sig()
+	if st.evCache != nil && g == st.evSig {
+		st.evAt = t
+		return st.evCache
+	}
+	st.evCache = st.Events("", now-eventDays*86400, now, 5000)
+	st.evSig, st.evAt = g, t
+	return st.evCache
+}
+
+const evCacheTTL = 20 * time.Second
 
 // Search asks every node and merges: one hit per thing (a device's second node keeps the same), the best first.
 func (s *Service) Search(ctx context.Context, raw string) ([]Hit, []NodeError) {
