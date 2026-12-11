@@ -253,8 +253,10 @@ func (i *ios) RoutingPeers(ctx context.Context) (PeerReport, error) {
 	} else if st := col(oCbfdState); len(st) > 0 {
 		addr, ifx := col(oCbfdAddr), col(oCbfdIf)
 		for _, k := range snmpKeys(st) {
-			rep.Peers = append(rep.Peers, Peer{Protocol: "bfd", Address: addrText(addr[k]), State: stateWord(bfdStates, st[k].Int), Up: st[k].Int == 4, AdminDown: st[k].Int == 1, Interface: ifName(ifx[k].Int)})
+			// Cisco's table has one address, and it is the switch's own interface address, not the neighbor's
+			rep.Peers = append(rep.Peers, Peer{Protocol: "bfd", Local: addrText(addr[k]), State: stateWord(bfdStates, st[k].Int), Up: st[k].Int == 4, AdminDown: st[k].Int == 1, Interface: ifName(ifx[k].Int)})
 		}
+		ciscoBFDNeighbors(rep.Peers)
 	} else {
 		rep.Unavailable["bfd"] = "the agent has none of BFD-STD-MIB, CISCO-IETF-BFD-MIB and Juniper's BFD MIB (or runs no BFD)"
 	}
@@ -282,6 +284,34 @@ func (i *ios) RoutingPeers(ctx context.Context) (PeerReport, error) {
 		rep.Unavailable = nil
 	}
 	return rep, nil
+}
+
+// ciscoBFDNeighbors gives each BFD session that has only a local address the neighbor of the routing session that runs over
+// the same local address (and interface, when several do): the address of its BGP or OSPF neighbor.  A session with no
+// single match keeps no neighbor.
+func ciscoBFDNeighbors(peers []Peer) {
+	for i := range peers {
+		b := &peers[i]
+		if b.Protocol != "bfd" || b.Address != "" || b.Local == "" {
+			continue
+		}
+		var same, onIf []string
+		for _, p := range peers {
+			if p.Protocol == "bfd" || p.Local != b.Local || p.Address == "" {
+				continue
+			}
+			same = append(same, p.Address)
+			if b.Interface != "" && p.Interface == b.Interface {
+				onIf = append(onIf, p.Address)
+			}
+		}
+		if len(same) != 1 {
+			same = onIf
+		}
+		if len(same) == 1 {
+			b.Address = same[0]
+		}
+	}
 }
 
 // inetIndex reads one InetAddressType, InetAddress pair from an index (type, length, the bytes) and returns the type, the

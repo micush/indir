@@ -104,10 +104,30 @@ func TestSNMPPeersVendor(t *testing.T) {
 		vInt(oCbfdState+".1", 4), vBytes(oCbfdAddr+".1", []byte{10, 0, 0, 5}), vInt(oCbfdIf+".1", 2),
 		vInt(oCbfdState+".2", 2), vBytes(oCbfdAddr+".2", []byte{10, 0, 0, 6}), vInt(oCbfdIf+".2", 2),
 	)
-	if b := peerBy(rep, "bfd", "10.0.0.5"); b == nil || !b.Up || b.State != "up" || b.Interface == "" {
+	// the same agent with a BGP session over the BFD session's local address: its neighbor is the BFD neighbor
+	rep = peersOf(t,
+		vInt(oJbgpState+".5.1.4.10.0.0.1.1.4.10.0.0.5", 6), vInt(oCbfdState+".1", 4), vBytes(oCbfdAddr+".1", []byte{10, 0, 0, 1}), vInt(oCbfdIf+".1", 2),
+	)
+	if b := peerBy(rep, "bfd", "10.0.0.5"); b == nil || b.Local != "10.0.0.1" {
+		t.Errorf("cisco bfd neighbor from the routing session: %+v", rep.Peers)
+	}
+	rep = peersOf(t,
+		vInt(oCbfdState+".1", 4), vBytes(oCbfdAddr+".1", []byte{10, 0, 0, 5}), vInt(oCbfdIf+".1", 2),
+		vInt(oCbfdState+".2", 2), vBytes(oCbfdAddr+".2", []byte{10, 0, 0, 6}), vInt(oCbfdIf+".2", 2),
+	)
+	if b := peerBy(rep, "bfd", "?"); b == nil || !b.Up || b.State != "up" || b.Interface == "" || b.Local != "10.0.0.5" {
 		t.Errorf("cisco bfd up: %+v", b)
 	}
-	if b := peerBy(rep, "bfd", "10.0.0.6"); b == nil || b.Up || b.State != "down" {
+	if n := 0; true {
+		for _, p := range rep.Peers {
+			if p.Protocol == "bfd" && p.Local == "10.0.0.6" && !p.Up && p.State == "down" {
+				n++
+			}
+		}
+		if n != 1 {
+			t.Errorf("cisco bfd down: %+v", rep.Peers)
+		}
+	} else if b := peerBy(rep, "bfd", "10.0.0.6"); b == nil {
 		t.Errorf("cisco bfd down: %+v", b)
 	}
 	if rep.Unavailable["bfd"] != "" {

@@ -1,5 +1,16 @@
 # Changelog
 
+## [v297] - 2026-12-11 — SNMP: Cisco BFD sessions match their BGP neighbor
+
+### Fixed
+- The BFD column of a Cisco switch read over SNMP stayed empty although the switch lists the sessions: CISCO-IETF-BFD-MIB has one address per session, and it is the switch's own interface address, not the neighbor's, so no session matched a neighbor. The address is now the session's local address, and its neighbor is taken from the BGP or OSPF session that runs over the same local address (and interface, when several do). A session with no single match is listed without a neighbor.
+
+### Verified
+- A test with a Cisco-only agent: a session with a matching BGP session gets its neighbor; without one it keeps the local address; `gofmt`, `go vet`, builds, full `go test`.
+
+### Not verified
+- A real Cisco agent: found from the sessions a switch reported, not from a walk. IPv6 sessions rely on the same address match.
+
 ## [v296] - 2026-12-11 — SNMP: BFD sessions on Cisco
 
 ### Fixed
