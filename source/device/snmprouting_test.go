@@ -99,6 +99,20 @@ func TestSNMPPeersVendor(t *testing.T) {
 	if b := peerBy(rep, "bfd", "10.0.0.9"); b == nil || !b.Up || b.Interface == "" {
 		t.Errorf("juniper bfd: %+v", b)
 	}
+	// a Cisco IOS agent: CISCO-IETF-BFD-MIB only (the standard table is absent)
+	rep = peersOf(t,
+		vInt(oCbfdState+".1", 4), vBytes(oCbfdAddr+".1", []byte{10, 0, 0, 5}), vInt(oCbfdIf+".1", 2),
+		vInt(oCbfdState+".2", 2), vBytes(oCbfdAddr+".2", []byte{10, 0, 0, 6}), vInt(oCbfdIf+".2", 2),
+	)
+	if b := peerBy(rep, "bfd", "10.0.0.5"); b == nil || !b.Up || b.State != "up" || b.Interface == "" {
+		t.Errorf("cisco bfd up: %+v", b)
+	}
+	if b := peerBy(rep, "bfd", "10.0.0.6"); b == nil || b.Up || b.State != "down" {
+		t.Errorf("cisco bfd down: %+v", b)
+	}
+	if rep.Unavailable["bfd"] != "" {
+		t.Errorf("bfd was found: %v", rep.Unavailable)
+	}
 }
 
 func TestInetIndex(t *testing.T) {

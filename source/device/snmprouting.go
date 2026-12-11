@@ -88,6 +88,11 @@ const (
 	oJbfdState = "1.3.6.1.4.1.2636.5.3.1.1.2.1.6"
 	oJbfdAddr  = "1.3.6.1.4.1.2636.5.3.1.1.2.1.14"
 	oJbfdIf    = "1.3.6.1.4.1.2636.5.3.1.1.2.1.18"
+	// CISCO-IETF-BFD-MIB ciscoBfdSessTable (IOS, IOS-XE, NX-OS: BFD-STD-MIB's draft, other columns), indexed by ciscoBfdSessIndex:
+	// state .6, the neighbor's address .14, the interface .25
+	oCbfdState = "1.3.6.1.4.1.9.10.137.1.2.1.6"
+	oCbfdAddr  = "1.3.6.1.4.1.9.10.137.1.2.1.14"
+	oCbfdIf    = "1.3.6.1.4.1.9.10.137.1.2.1.25"
 )
 
 var bgpStates = map[int64]string{1: "idle", 2: "connect", 3: "active", 4: "opensent", 5: "openconfirm", 6: "established"}
@@ -245,8 +250,13 @@ func (i *ios) RoutingPeers(ctx context.Context) (PeerReport, error) {
 		for _, k := range snmpKeys(st) {
 			rep.Peers = append(rep.Peers, Peer{Protocol: "bfd", Address: addrText(addr[k]), State: stateWord(bfdStates, st[k].Int), Up: st[k].Int == 4, AdminDown: st[k].Int == 1, Interface: ifName(ifx[k].Int)})
 		}
+	} else if st := col(oCbfdState); len(st) > 0 {
+		addr, ifx := col(oCbfdAddr), col(oCbfdIf)
+		for _, k := range snmpKeys(st) {
+			rep.Peers = append(rep.Peers, Peer{Protocol: "bfd", Address: addrText(addr[k]), State: stateWord(bfdStates, st[k].Int), Up: st[k].Int == 4, AdminDown: st[k].Int == 1, Interface: ifName(ifx[k].Int)})
+		}
 	} else {
-		rep.Unavailable["bfd"] = "the agent has neither BFD-STD-MIB nor Juniper's BFD MIB (or runs no BFD)"
+		rep.Unavailable["bfd"] = "the agent has none of BFD-STD-MIB, CISCO-IETF-BFD-MIB and Juniper's BFD MIB (or runs no BFD)"
 	}
 
 	if walked > 0 && failed == walked {

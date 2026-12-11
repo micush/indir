@@ -1,5 +1,16 @@
 # Changelog
 
+## [v296] - 2026-12-11 — SNMP: BFD sessions on Cisco
+
+### Fixed
+- Over SNMP no BFD session was found on a Cisco IOS, IOS-XE or NX-OS agent: they answer CISCO-IETF-BFD-MIB (`ciscoBfdSessTable`, 1.3.6.1.4.1.9.10.137.1.2.1) and not BFD-STD-MIB, and only the standard table and Juniper's were read. The Cisco table is read now when the other two are absent: the state (up, down, init, admin-down), the neighbor's address and the interface, so the BFD column of the neighbors and the BFD count show them. The columns (state .6, address .14, interface .25) are from the MIB as published; that agent's table has no local address.
+
+### Verified
+- A test with a Cisco-only agent (one up, one down); the standard and Juniper cases still pass; `gofmt`, `go vet`, builds, full `go test`.
+
+### Not verified
+- A real Cisco agent. VRF-aware sessions (the MIB is not VRF-aware for IPv6) are listed without a VRF.
+
 ## [v295] - 2026-12-11 — PAN-OS: the BFD column of the routing neighbors
 
 ### Fixed
