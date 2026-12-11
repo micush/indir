@@ -1195,7 +1195,7 @@ VIEWS.devices = (() => {
         } catch (e) { NMS.flash(e.message, true); }
       };
       // Create device on a Proxmox VM or container (option vmid) or a vCenter virtual machine (option vm): a device of its own with the cluster's address, login and gateways
-      const guestOpt = devData.platform === "vcenter" ? "vm" : "vmid";
+      const guestOpt = devData.platform === "proxmox" ? "vmid" : "vm";
       const createGuest = async (c) => {
         const vmid = String(c.index || "").split("/").pop();
         try {
@@ -1216,14 +1216,14 @@ VIEWS.devices = (() => {
           api("POST", "/api/nms/recheck?name=" + encodeURIComponent(nm), {}).catch(() => {});
         } catch (e) { NMS.flash(e.message, true); }
       };
-      const pveMenu = (c) => (canEdit() && (c.class === "VM" || c.class === "LXC") && /\/(vm-)?\d+$/.test(c.index || "") ? rowMenu([["Create device", () => createGuest(c)]]) : null);
+      const pveMenu = (c) => (canEdit() && (c.class === "VM" || c.class === "LXC") && /\/(vm-\d+|\d+|[0-9a-f]{8}-[0-9a-f-]{27})$/.test(c.index || "") ? rowMenu([["Create device", () => createGuest(c)]]) : null);
       const orgMenu = (c) => (canEdit() && c.serial ? rowMenu([...(c.ip ? [...netToolMenu(c.ip), "-"] : []), ["Create device", () => createMember(c)]]) : c.ip ? rowMenu(netToolMenu(c.ip)) : null);
       // a Technitium cluster's servers: what each is, how it answers and where
       const cluster = devData.platform === "technitium" && inv.some((c) => c.role);
       const clCols = ["Class", "Name", "Role", "Status", "IP address", "Model"];
       const clRow = (c) => [c.class, c.name, c.role, c.status, c.ip, c.model].map((v) => v || "");
       // a Proxmox cluster's nodes, VMs and containers
-      const pve = (devData.platform === "proxmox" || devData.platform === "vcenter") && inv.length > 0, pveTags = pve && inv.some((c) => c.tags);
+      const pve = (devData.platform === "proxmox" || devData.platform === "vcenter" || devData.platform === "xcpng") && inv.length > 0, pveTags = pve && inv.some((c) => c.tags);
       const pveCols = ["Type", "ID", "Name", "Node", "Status", "IP address", "CPUs", "Memory", "Disk"].concat(pveTags ? ["Tags"] : []);
       const size = (n) => { if (!n) return ""; const u = ["B", "KB", "MB", "GB", "TB"]; let i = 0; while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; } return (n >= 10 || Number.isInteger(n) ? Math.round(n) : n.toFixed(1)) + " " + u[i]; };
       const pveRow = (c) => [c.class, c.class === "Node" || c.class === "Host" ? "" : String(c.index || "").split("/").pop(), c.name, c.class === "Node" || c.class === "Host" ? "" : c.host, c.status, c.ip, c.cpus, size(c.mem), size(c.disk)].concat(pveTags ? [c.tags] : []).map((v) => (v == null ? "" : String(v)));

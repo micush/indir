@@ -1,5 +1,18 @@
 # Changelog
 
+## [v278] - 2026-12-11 — XCP-ng (and XenServer) platform
+
+### Added
+- Platform **XCP-ng**: the pool master's XAPI over JSON-RPC (`/jsonrpc`, HTTPS port 443; credential a pool user such as root and its password). A member of the pool answers with the master's address. The device shows the pool and its master's release, the hosts (down or disabled raises an alert), each host's memory, each storage repository's use (an alert at 90 %), and an Inventory of the hosts and virtual machines (state, host, address from the guest tools, vCPUs, memory, tags; templates, snapshots and control domains left out).
+- Right-click a VM in an XCP-ng Inventory ▸ **Create device**: a device of its own (option `vm` = the UUID) with its power state (not running is bad and an alert), memory given, guest OS, uptime, and its virtual interfaces with network, MAC and addresses.
+- `device_show`: show vms, vm NAME|UUID, hosts, srs, networks, pool, version. `device_api_get`: any `get_` method of the classes VM, host, pool, SR, network, PIF, VIF, VBD, VDI, PBD, metrics, message and task (`/VM.get_all_records`, `/VM.get_record?arg=REF`); sessions, users, roles, secrets and authentication are refused, and free-form maps that carry user data are left out. `device_change_raw` (rw keys): POST `/VM.clean_shutdown` with the parameters after the session as a JSON array, the first one may be a UUID. With INDIR_DEVICE_GUARDS=1 only a VM's power, name, description and tags.
+
+### Verified
+- gofmt, vet, five-architecture builds, the whole test suite, race tests for the device package; tests against a stub pool (sign-in, an ended session renewed, refused sign-in, hosts, storage, inventory, one machine, reads, changes and refusals); the right-click in a headless browser.
+
+### Not verified
+- Against a real XCP-ng or XenServer pool: the field names of the release in use, a pool with HA or many hundreds of machines (the whole VM list is read at each poll), the guest tools' address keys on Windows guests, and AD users. No live CPU or network traffic: XAPI keeps those in RRDs.
+
 ## [v277] - 2026-12-10 — Create device on a Proxmox or vCenter VM
 
 ### Added

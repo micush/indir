@@ -222,7 +222,7 @@ const PLATFORM_LABEL = {
   junos: "Juniper Junos", linux: "Linux (SSH)", meraki: "Cisco Meraki", nios: "Infoblox NIOS", nxos: "Cisco NX-OS", panos: "Palo Alto PanOS", dns: "DNS check", http: "HTTP(S) check", ping: "Ping (up or down)", technitium: "Technitium DNS", windows: "Windows (SSH)", winrm: "Windows (WinRM)",
   flowdir: "FlowDirector (flows)", logdir: "LogDirector (logs)", cfgdir: "ConfigDirector (configs)",   // the collectors a device's Flows and Logs tabs read (nms/collect.go)
   // servers devices are imported from (IMPORT_FROM)
-  observium: "Observium", ipfabric: "IP Fabric", centreon: "Centreon", panorama: "Palo Alto Panorama", proxmox: "Proxmox VE", pdm: "Proxmox Datacenter Manager", vcenter: "VMware vCenter",
+  observium: "Observium", ipfabric: "IP Fabric", centreon: "Centreon", panorama: "Palo Alto Panorama", proxmox: "Proxmox VE", pdm: "Proxmox Datacenter Manager", vcenter: "VMware vCenter", xcpng: "XCP-ng",
   afc: "Aruba Fabric Composer", unimus: "Unimus", device42: "Device42",
 };
 // A DNS check's own fields, kept as options of the device (device/dnscheck.go).

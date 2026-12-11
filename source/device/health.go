@@ -237,7 +237,7 @@ func (m *Monitor) Recheck(ctx context.Context, d Device, c Credential, now time.
 var udpPlatforms = map[string]bool{"ios": true}
 
 // alertPlatforms are the platforms whose driver reports alerts (AlertReporter), with the platform's name in the detail.
-var alertPlatforms = map[string]string{"observium": "Observium", "centreon": "Centreon", "afc": "Aruba Fabric Composer", "aviatrix": "Aviatrix Controller", "meraki": "Meraki", "unimus": "Unimus", "proxmox": "Proxmox", "vcenter": "vCenter", "pbs": "Proxmox Backup Server", "pdm": "Proxmox Datacenter Manager",
+var alertPlatforms = map[string]string{"observium": "Observium", "centreon": "Centreon", "afc": "Aruba Fabric Composer", "aviatrix": "Aviatrix Controller", "meraki": "Meraki", "unimus": "Unimus", "proxmox": "Proxmox", "vcenter": "vCenter", "xcpng": "XCP-ng", "pbs": "Proxmox Backup Server", "pdm": "Proxmox Datacenter Manager",
 	"aviatrixcopilot": "Aviatrix CoPilot", "panorama": "Panorama"}
 
 // alertEvery is the shortest time between two alert requests to one device (the reach check is more often than that).
