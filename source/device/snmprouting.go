@@ -29,6 +29,7 @@ type Peer struct {
 	Prefixes  *int64 `json:"prefixes,omitempty"`   // BGP: accepted prefixes, all address families together
 	Interface string `json:"interface,omitempty"`  // OSPFv3 and BFD from the MIB; OSPF from the subnet of a port, by the poller
 	VRF       string `json:"vrf,omitempty"`        // Juniper's routing instance, when the MIB names one
+	BFD       string `json:"bfd,omitempty"`        // "enabled": BFD is switched on for this neighbor in the configuration, and the device does not report the session itself (FortiOS)
 }
 
 // Key names a peer across polls: the protocol, the VRF and the address.

@@ -15,6 +15,11 @@ func TestFortiOSRoutingPeers(t *testing.T) {
 		"/api/v2/monitor/router/ospf/neighbors": map[string]any{"results": []any{
 			map[string]any{"neighbor_ip": "10.1.1.2", "router_id": "2.2.2.2", "state": "Full", "interface": "port2"}}},
 		// neighbors6 and ospf6 answer 404: no IPv6 BGP, no OSPFv3
+		// BFD is only in the configuration (the REST API has no session monitor): on for the first BGP neighbor and for port2 of OSPF
+		"/api/v2/cmdb/router/bgp": map[string]any{"results": map[string]any{"neighbor": []any{
+			map[string]any{"ip": "192.168.0.6", "bfd": "enable"}, map[string]any{"ip": "192.168.0.8", "bfd": "disable"}}}},
+		"/api/v2/cmdb/router/ospf": map[string]any{"results": map[string]any{"bfd": "disable", "ospf-interface": []any{
+			map[string]any{"name": "a", "interface": "port2", "bfd": "enable"}}}},
 	})
 	drv, err := Open(d, Credential{Token: "t"})
 	if err != nil {
@@ -39,6 +44,14 @@ func TestFortiOSRoutingPeers(t *testing.T) {
 	}
 	if p := by["10.1.1.2"]; p.Protocol != "ospf" || !p.Up || p.RouterID != "2.2.2.2" || p.Interface != "port2" {
 		t.Errorf("ospf neighbor %+v", p)
+	}
+	if by["192.168.0.6"].BFD != "enabled" || by["192.168.0.8"].BFD != "" || by["10.1.1.2"].BFD != "enabled" {
+		t.Errorf("bfd from the configuration: %+v %+v %+v", by["192.168.0.6"], by["192.168.0.8"], by["10.1.1.2"])
+	}
+	for _, p := range rep.Peers {
+		if p.Protocol == "bfd" {
+			t.Errorf("a configured BFD is not a session: %+v", p)
+		}
 	}
 	if _, ok := rep.Unavailable["bgp"]; ok {
 		t.Errorf("bgp named unavailable though its IPv4 half answered: %v", rep.Unavailable)

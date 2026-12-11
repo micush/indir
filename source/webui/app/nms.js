@@ -726,6 +726,41 @@ VIEWS.devices = (() => {
   const addrName = (r, k) => { const a = (r.group || {})[k] || "", n = (r.names || {})[k]; return n ? h("span", { title: a }, n, h("span", { class: "muted mono small" }, " " + a)) : h("span", { class: "mono" }, a); };
   const share = (r) => (r.share_pct != null ? NMS.pct(r.share_pct) : "–");
   const rate = (r) => (r.avg_bits_per_sec != null ? NMS.bits(r.avg_bits_per_sec) : "–");
+  // A row of a Flows or Logs table opens the collector's page on just that: its own filter, and the range shown here (or, for a message, the
+  // minute it was sent).  params is what the page reads from its address (collector: #flow?filter=… and #logs?q=…); nothing is added when the
+  // collector has no usable web address.
+  const OKADDR = /^[0-9A-Fa-f:.]+$/, OKWORD = /^[\w.%\-\/]{1,80}$/;
+  function rowLink(tr, p, page, params, what) {
+    if (!params || !p.gui || !/^https:\/\/[^/?#\s]+$/.test(p.gui)) return tr;
+    const url = p.gui + "/#" + page + "?" + Object.entries(params).map(([k, v]) => k + "=" + encodeURIComponent(v)).join("&");
+    const go = () => { if (!String(window.getSelection && window.getSelection()).length) window.open(url, "_blank", "noopener"); };
+    tr.classList.add("go"); tr.setAttribute("role", "link"); tr.tabIndex = 0; tr.title = "Open " + what + " on " + p.collector;
+    tr.addEventListener("click", (e) => { if (!e.target.closest("a, button, input, select, textarea")) go(); });
+    tr.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === tr) { e.preventDefault(); go(); } });
+    return tr;
+  }
+  // the filter of one flow row, and the grouping to show it by (FlowDirector's own next level down)
+  const flowRowParams = (kind, g) => {
+    let filter = "", by = "";
+    if (kind === "conv" && OKADDR.test(g.a || "") && OKADDR.test(g.b || "")) { filter = "(src=" + g.a + " AND dst=" + g.b + ") OR (src=" + g.b + " AND dst=" + g.a + ")"; by = "service"; }
+    else if (kind === "svc" && /^\d{1,5}$/.test(String(g.port || "")) && g.port !== "0") { filter = "port=" + g.port + (OKWORD.test(String(g.proto || "")) ? " AND proto=" + g.proto : ""); by = "host"; }
+    else if (kind === "if" && OKWORD.test(String(g.exporter || "")) && /^\d{1,10}$/.test(String(g.ifindex || ""))) { filter = "exporter=" + g.exporter + " AND interface=" + g.ifindex; by = "host"; }
+    return filter ? { filter, by, range: kept.range } : null;
+  };
+  // the words of a log line that make a safe search: no operators, no field syntax, at most five
+  const logWords = (text) => String(text || "").split(/\s+/).filter((w) => /^[A-Za-z0-9][\w.\-\/:]{2,40}$/.test(w) && !/^(and|or|not)$/i.test(w) && !/[=<>]/.test(w)).slice(0, 5).join(" and ");
+  const logRowParams = (m) => {
+    const t = Math.floor(Number(m.t) / 1000);
+    if (!(t > 1e9)) return null;
+    const o = {};
+    if (OKADDR.test(m.source || "")) o.source = m.source;
+    if (OKWORD.test(m.program || "")) o.program = m.program;
+    const q = logWords(m.message);
+    if (q) o.q = q;
+    if (!o.source && !o.program && !o.q) return null;
+    o.from = t - 60; o.to = t + 60;
+    return o;
+  };
   // The chart tiles of Flows and Logs open the collector's own page (FlowDirector's Flow, LogDirector's Logs) in a new tab.
   function linkTiles(box, p, page, what) {
     if (!p.gui || !/^https:\/\/[^/?#\s]+$/.test(p.gui)) return box;
@@ -756,13 +791,13 @@ VIEWS.devices = (() => {
     const tot = (d.conversations || d.series || {}).total;
     if (tot) out.push(h("p", { class: "hint" }, "In this range: " + bytes(tot.bytes) + ", " + (tot.packets || 0).toLocaleString() + " packets, " + (tot.flows || 0).toLocaleString() + " flows" + (tot.avg_bits_per_sec ? ", " + NMS.bits(tot.avg_bits_per_sec) + " on average" : "") + ((d.conversations || {}).approximate ? " (long ranges come from hourly rollups that keep only the biggest)" : "") + "."));
     const conv = rows("conversations");
-    out.push(tableCard("Top conversations", ["Host", "Host", "Bytes", "Share", "Average"], conv.map((r) => h("tr", {}, h("td", {}, addrName(r, "a")), h("td", {}, addrName(r, "b")), h("td", { class: "num" }, bytes(r.bytes)), h("td", { class: "num" }, share(r)), h("td", { class: "num" }, rate(r)))),
+    out.push(tableCard("Top conversations", ["Host", "Host", "Bytes", "Share", "Average"], conv.map((r) => rowLink(h("tr", {}, h("td", {}, addrName(r, "a")), h("td", {}, addrName(r, "b")), h("td", { class: "num" }, bytes(r.bytes)), h("td", { class: "num" }, share(r)), h("td", { class: "num" }, rate(r))), p, "flow", flowRowParams("conv", r.group), "these flows")),
       () => [["A", "A name", "B", "B name", "Bytes", "Packets", "Flows", "Share (%)", "Average (b/s)"], ...conv.map((r) => [r.group.a, (r.names || {}).a || "", r.group.b, (r.names || {}).b || "", r.bytes, r.packets, r.flows, r.share_pct ?? "", r.avg_bits_per_sec ?? ""])], [2, 3, 4]));
     const svc = rows("services");
-    if (d.services) out.push(tableCard("Top services", ["Service", "Protocol", "Bytes", "Share", "Average"], svc.map((r) => h("tr", {}, h("td", {}, (r.names || {}).port || (r.group.port && r.group.port !== "0" ? "port " + r.group.port : "–"), r.group.port && r.group.port !== "0" ? h("span", { class: "muted mono small" }, " " + r.group.port) : null), h("td", {}, (r.names || {}).proto || r.group.proto), h("td", { class: "num" }, bytes(r.bytes)), h("td", { class: "num" }, share(r)), h("td", { class: "num" }, rate(r)))),
+    if (d.services) out.push(tableCard("Top services", ["Service", "Protocol", "Bytes", "Share", "Average"], svc.map((r) => rowLink(h("tr", {}, h("td", {}, (r.names || {}).port || (r.group.port && r.group.port !== "0" ? "port " + r.group.port : "–"), r.group.port && r.group.port !== "0" ? h("span", { class: "muted mono small" }, " " + r.group.port) : null), h("td", {}, (r.names || {}).proto || r.group.proto), h("td", { class: "num" }, bytes(r.bytes)), h("td", { class: "num" }, share(r)), h("td", { class: "num" }, rate(r))), p, "flow", flowRowParams("svc", r.group), "these flows")),
       () => [["Port", "Service", "Protocol", "Bytes", "Packets", "Flows", "Share (%)", "Average (b/s)"], ...svc.map((r) => [r.group.port, (r.names || {}).port || "", (r.names || {}).proto || r.group.proto, r.bytes, r.packets, r.flows, r.share_pct ?? "", r.avg_bits_per_sec ?? ""])], [2, 3, 4]));
     const ifs = rows("interfaces");
-    if (d.interfaces) out.push(tableCard("Interfaces in the flows", ["Interface", "Direction", "Bytes", "Share", "Average"], ifs.map((r) => h("tr", {}, h("td", {}, (r.names || {}).interface || h("span", { class: "muted" }, "ifIndex " + r.group.ifindex)), h("td", {}, r.group.direction || ""), h("td", { class: "num" }, bytes(r.bytes)), h("td", { class: "num" }, share(r)), h("td", { class: "num" }, rate(r)))),
+    if (d.interfaces) out.push(tableCard("Interfaces in the flows", ["Interface", "Direction", "Bytes", "Share", "Average"], ifs.map((r) => rowLink(h("tr", {}, h("td", {}, (r.names || {}).interface || h("span", { class: "muted" }, "ifIndex " + r.group.ifindex)), h("td", {}, r.group.direction || ""), h("td", { class: "num" }, bytes(r.bytes)), h("td", { class: "num" }, share(r)), h("td", { class: "num" }, rate(r))), p, "flow", flowRowParams("if", r.group), "these flows")),
       () => [["Exporter", "ifIndex", "Interface", "Direction", "Bytes", "Packets", "Flows", "Share (%)", "Average (b/s)"], ...ifs.map((r) => [r.group.exporter, r.group.ifindex, (r.names || {}).interface || "", r.group.direction || "", r.bytes, r.packets, r.flows, r.share_pct ?? "", r.avg_bits_per_sec ?? ""])], [2, 3, 4]));
     const ex = d.exporters || [];
     out.push(h("p", { class: "hint" }, "Exported as " + ex.map((e) => e.addr + (e.format ? " (" + e.format + (e.sampling_rate > 1 ? ", 1 in " + e.sampling_rate : "") + (e.last_seen ? ", last heard " + NMS.ago(e.last_seen) : "") + ")" : "")).join(", ") + "."));
@@ -815,9 +850,9 @@ VIEWS.devices = (() => {
     const more = (d.messages || {}).truncated;
     const wide = !!box;   // every device's logs (Monitor ▸ Logs): a column for the device each message came from
     const msgCard = tableCard("Messages" + (msgs.length ? " (" + (more ? "newest " : "") + msgs.length.toLocaleString() + ")" : ""), wide ? ["When", "Device", "Severity", "Program", "Message"] : ["When", "Severity", "Program", "Message"],
-      msgs.map((m) => h("tr", {}, h("td", { class: "mono", title: m.time || "" }, new Date(m.t).toLocaleString()),
+      msgs.map((m) => rowLink(h("tr", {}, h("td", { class: "mono", title: m.time || "" }, new Date(m.t).toLocaleString()),
         ...(wide ? [h("td", { class: "mono", title: (m.host || "") + (m.source ? " " + m.source : "") }, m.device || m.host || m.source || "")] : []),
-        h("td", {}, h("span", { class: "pill " + sevClass(m.severity) }, m.severity)), h("td", { class: "mono" }, m.program || ""), h("td", { class: "wrap mono small" }, m.message || ""))),
+        h("td", {}, h("span", { class: "pill " + sevClass(m.severity) }, m.severity)), h("td", { class: "mono" }, m.program || ""), h("td", { class: "wrap mono small" }, m.message || "")), p, "logs", wide ? null : logRowParams(m), "these messages")),
       () => [["Time (UTC)", "Device", "Severity", "Facility", "Host", "Program", "Sender", "Message"], ...msgs.map((m) => [m.time || new Date(m.t).toISOString(), m.device || "", m.severity, m.facility || "", m.host || "", m.program || "", m.source || "", m.message || ""])], [], "tight nmslogs");
     // the filter sits in the Messages bar, between its title and the download, as in LogDirector
     const bar = msgCard.querySelector("header.bar");
@@ -1324,9 +1359,9 @@ VIEWS.devices = (() => {
       const peerCard = tableCard("Routing neighbors", ["Protocol", "Neighbor", "AS / router ID", "Local address", "State", "BFD", "For", "Prefixes", "Interface", "VRF"],
         peers.map((p) => h("tr", { oncontextmenu: p.address && p.address !== "?" ? rowMenu(netToolMenu(p.address)) : null },
           h("td", {}, PROTO[p.protocol] || p.protocol), h("td", { class: "mono" }, p.address), h("td", { class: "mono" }, p.remote_as ? "AS " + p.remote_as : p.router_id || "–"), h("td", { class: "mono" }, p.local || "–"),
-          h("td", {}, peerState(p)), h("td", {}, bfdOf.has(bfdKey(p)) ? h("span", { class: "pill " + (bfdOf.get(bfdKey(p)) === "up" ? "ok" : "bad") }, bfdOf.get(bfdKey(p))) : "–"), h("td", { class: "num" }, p.up && p.up_s ? NMS.dur(p.up_s) : "–"), h("td", { class: "num" }, p.prefixes == null ? "–" : p.prefixes.toLocaleString()),
+          h("td", {}, peerState(p)), h("td", {}, bfdOf.has(bfdKey(p)) ? h("span", { class: "pill " + (bfdOf.get(bfdKey(p)) === "up" ? "ok" : "bad") }, bfdOf.get(bfdKey(p))) : p.bfd ? h("span", { class: "pill", title: "BFD is switched on for this neighbor in the configuration; this device does not report the session itself" }, "on") : "–"), h("td", { class: "num" }, p.up && p.up_s ? NMS.dur(p.up_s) : "–"), h("td", { class: "num" }, p.prefixes == null ? "–" : p.prefixes.toLocaleString()),
           h("td", {}, p.interface || "–"), h("td", {}, p.vrf || ""))),
-        () => [["Protocol", "Neighbor", "Router ID", "Remote AS", "Local AS", "Local address", "State", "BFD", "Up", "Switched off", "Up for (s)", "Prefixes", "Interface", "VRF"], ...peers.map((p) => [p.protocol, p.address, p.router_id || "", p.remote_as || "", p.local_as || "", p.local || "", p.state, bfdOf.get(bfdKey(p)) || "", p.up, !!p.admin_down, p.up_s || "", p.prefixes ?? "", p.interface || "", p.vrf || ""])], [6, 7]);
+        () => [["Protocol", "Neighbor", "Router ID", "Remote AS", "Local AS", "Local address", "State", "BFD", "Up", "Switched off", "Up for (s)", "Prefixes", "Interface", "VRF"], ...peers.map((p) => [p.protocol, p.address, p.router_id || "", p.remote_as || "", p.local_as || "", p.local || "", p.state, bfdOf.get(bfdKey(p)) || (p.bfd ? "on" : ""), p.up, !!p.admin_down, p.up_s || "", p.prefixes ?? "", p.interface || "", p.vrf || ""])], [6, 7]);
       const peerWhy = pr && pr.unavailable ? Object.entries(pr.unavailable).map(([k, v]) => (PROTO[k] || k) + " (" + DATAVIEW.reason(v) + ")").join(", ") : "";
       clear(el).append(
         ...[DATAVIEW.routingCharts(peers, rs, sn.route_count || 0)].filter(Boolean),

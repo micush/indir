@@ -6,6 +6,7 @@ package device
 
 import (
 	"context"
+	"net/netip"
 	"sort"
 	"strings"
 )
@@ -18,7 +19,8 @@ func (f *fortios) PeersFrom(r Routing) PeerReport {
 	s.missFrom(r, map[string]string{"bgp_neighbors": "bgp", "ospf_neighbors": "ospf", "ospf6_neighbors": "ospfv3"})
 	// FortiOS has no REST monitor for BFD (its router monitor answers BGP, OSPF, routes and SD-WAN): the sessions show only in the CLI
 	// (get router info bfd neighbor), which indir does not use on a FortiGate.
-	s.miss("bfd", "FortiOS answers BFD sessions only in its CLI (get router info bfd neighbor); its REST API has no BFD monitor, so they are not shown")
+	s.miss("bfd", "FortiOS answers BFD sessions only in its CLI (get router info bfd neighbor); its REST API has no BFD monitor, so the state of a session is not shown: a neighbor with BFD switched on in the configuration says \"on\"")
+	bfdBGP, bfdOSPF := fortiBFDConfig(r)
 	for _, part := range []string{"bgp_neighbors", "bgp_neighbors_ipv6"} {
 		for _, row := range fortiList(r.Protocols[part]) {
 			st := str(row["state"])
@@ -27,6 +29,9 @@ func (f *fortios) PeersFrom(r Routing) PeerReport {
 			if a, ok := row["admin_status"].(bool); ok && !a {
 				p.AdminDown = true
 			}
+			if bfdBGP[normAddr(p.Address)] {
+				p.BFD = "enabled"
+			}
 			s.add(p)
 		}
 	}
@@ -34,8 +39,12 @@ func (f *fortios) PeersFrom(r Routing) PeerReport {
 		for _, row := range fortiList(r.Protocols[c.part]) {
 			st := strings.ToLower(str(row["state"]))
 			rid := firstOf(str(row["router_id"]), str(row["neighbor_id"]))
-			s.add(Peer{Protocol: c.proto, Address: firstOf(str(row["neighbor_ip"]), str(row["address"]), str(row["ip"]), rid), RouterID: rid, State: st,
-				Up: ospfUp(st), Interface: firstOf(str(row["interface"]), str(row["interface_name"])), VRF: str(row["vdom"])})
+			pr := Peer{Protocol: c.proto, Address: firstOf(str(row["neighbor_ip"]), str(row["address"]), str(row["ip"]), rid), RouterID: rid, State: st,
+				Up: ospfUp(st), Interface: firstOf(str(row["interface"]), str(row["interface_name"])), VRF: str(row["vdom"])}
+			if c.proto == "ospf" && bfdOSPF(pr.Interface) {
+				pr.BFD = "enabled"
+			}
+			s.add(pr)
 		}
 	}
 	return s.done()
@@ -73,4 +82,43 @@ func ospfUp(st string) bool {
 		return true
 	}
 	return false
+}
+
+// fortiBFDConfig reads where BFD is switched on in the configuration, since the REST API has no BFD session monitor: the BGP neighbors with
+// "set bfd enable" (by address), and the OSPF interfaces (the interface's own setting wins, else the one of the OSPF process).
+func fortiBFDConfig(r Routing) (map[string]bool, func(iface string) bool) {
+	bgp := map[string]bool{}
+	if m, ok := r.Protocols["config_bgp"].(map[string]any); ok {
+		for _, key := range []string{"neighbor"} {
+			for _, n := range fortiList(m[key]) {
+				if strings.EqualFold(str(n["bfd"]), "enable") {
+					bgp[normAddr(str(n["ip"]))] = true
+				}
+			}
+		}
+	}
+	global, byIf := false, map[string]string{}
+	if m, ok := r.Protocols["config_ospf"].(map[string]any); ok {
+		global = strings.EqualFold(str(m["bfd"]), "enable")
+		for _, e := range fortiList(m["ospf-interface"]) {
+			byIf[str(e["interface"])] = strings.ToLower(str(e["bfd"]))
+		}
+	}
+	return bgp, func(iface string) bool {
+		switch byIf[iface] {
+		case "enable":
+			return true
+		case "disable":
+			return false
+		}
+		return global && iface != ""
+	}
+}
+
+// normAddr is an address in one spelling, for comparing the monitor's with the configuration's.
+func normAddr(a string) string {
+	if ip, err := netip.ParseAddr(strings.TrimSpace(a)); err == nil {
+		return ip.String()
+	}
+	return strings.ToLower(strings.TrimSpace(a))
 }

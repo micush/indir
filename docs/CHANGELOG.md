@@ -1,5 +1,28 @@
 # Changelog
 
+## [v290] - 2026-12-11 — FortiOS: the BFD column
+
+### Fixed
+- The BFD column of Routing neighbors was empty ("–") for every neighbor on a FortiGate. FortiOS has no BFD session monitor in its REST API (the monitor path answers 404 on a FortiGate 7.6.3), so nothing could fill it. The column now says **on** for a BGP neighbor that has `set bfd enable` in its configuration and for an OSPF neighbor on an interface with BFD enabled (its own setting, else the OSPF process's). It does not say up or down: the device does not report the session over the API. The pill's tooltip says so; the CSV has "on". A configured BFD is not a session, so it raises no alert and counts in no peer total.
+
+### Verified
+- On the real FG200E: the BGP neighbors (two IPv4, one IPv6) carry `bfd: enable` in the configuration and the monitor has no BFD; the OSPF configuration answers `bfd` and `ospf-interface`. A test with those shapes; a browser check of the table.
+- Not changed, not run on a real device: NX-OS, PAN-OS, EOS, AOS-CX, Junos and FRR read BFD sessions from the shapes in their documentation. IOS-XE was fixed in v284 against a real switch.
+
+### Not verified
+- OSPF interface BFD on a real FortiGate (the one here runs no OSPF).
+
+## [v289] - 2026-12-11 — Flow rows and log lines open the collector on just that
+
+### Added
+- On a device's Flows tab, a row of Top conversations, Top services or Interfaces opens FlowDirector on those flows (the pair of hosts in either direction, the port and protocol, or the exporter and interface), grouped one level down, for the range shown here. On the Logs tab, a line opens LogDirector on its sender, its program, up to five plain words of the message (all of them, in any order) and the minute it was sent (a window of two minutes: LogDirector v82 and later read `from` and `to`; an older one ignores them and shows the last hour). Rows keep a pointer cursor and a tooltip, and do nothing when the text is being selected. Needs FlowDirector v85 and LogDirector v81 or later; Monitor ▸ Logs (every device) has no links.
+
+### Verified
+- `node --check`; browser run: the links of a conversation, a service, an interface and a log line.
+
+### Not verified
+- On your collectors.
+
 ## [v288] - 2026-12-11 — Flows and Logs tiles: the collector's web port, no repeated address
 
 ### Fixed
