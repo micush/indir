@@ -253,8 +253,8 @@ func (b *bigip) Firewall(ctx context.Context) (Firewall, error) {
 	}, func(p string) (any, error) { return b.get(ctx, p) })
 }
 
-// Resources: the box's CPU, memory and high-availability state worked out from its statistics, the health of its virtual servers
-// and pools (as sensors: an offline one is a problem the alert rules see), and everything it says, whole, in Details.
+// Resources: the box's CPU, memory and high-availability state worked out from its statistics, and everything it says, whole, in
+// Details.  The virtual servers and pools are its Inventory.
 func (b *bigip) Resources(ctx context.Context) (Resources, error) {
 	d, err := gather([]part{
 		{"cpu", "/mgmt/tm/sys/cpu"},
@@ -269,13 +269,75 @@ func (b *bigip) Resources(ctx context.Context) (Resources, error) {
 	if devs, e := b.items(ctx, "/mgmt/tm/cm/device"); e == nil && len(devs) > 1 { // in a pair or a cluster: this unit's state
 		r.HA = f5HA(d.Protocols["failover"])
 	}
-	for _, o := range []struct{ kind, path string }{{"virtual-server", "/mgmt/tm/ltm/virtual/stats"}, {"pool", "/mgmt/tm/ltm/pool/stats"}} {
-		if v, e := b.get(ctx, o.path); e == nil {
-			r.Sensors = append(r.Sensors, f5Health(o.kind, f5Stats(v))...)
-		}
-	}
 	return r, err
 }
+
+// Inventory: the virtual servers and pools (LTM), each with its availability, as the components of the box.
+func (b *bigip) Inventory(ctx context.Context) ([]Component, error) {
+	var out []Component
+	cfg := map[string]map[string]any{}
+	if items, err := b.items(ctx, "/mgmt/tm/ltm/virtual"); err == nil {
+		for _, it := range items {
+			cfg[firstOf(str(it["fullPath"]), "/"+firstOf(str(it["partition"]), "Common")+"/"+str(it["name"]))] = it
+		}
+	}
+	if v, err := b.get(ctx, "/mgmt/tm/ltm/virtual/stats"); err == nil {
+		for _, n := range f5Names(f5Stats(v)) {
+			f := f5Stats(v)[n]
+			c := Component{Index: "vs/" + n, Class: "Virtual server", Name: n, Status: f5Availability(f), IP: f5Dest(firstOf(str(cfg[n]["destination"]), str(f["destination"])))}
+			var d []string
+			if pl := base(str(cfg[n]["pool"])); pl != "" {
+				d = append(d, "pool "+pl)
+			}
+			if _, ok := f["clientside.curConns"]; ok {
+				d = append(d, fmt.Sprintf("%d connections", int64(flt(f["clientside.curConns"]))))
+			}
+			c.Descr = strings.Join(d, " · ")
+			out = append(out, c)
+		}
+	}
+	if v, err := b.get(ctx, "/mgmt/tm/ltm/pool/stats"); err == nil {
+		st := f5Stats(v)
+		for _, n := range f5Names(st) {
+			f := st[n]
+			c := Component{Index: "pool/" + n, Class: "Pool", Name: n, Status: f5Availability(f)}
+			if _, ok := f["activeMemberCnt"]; ok {
+				c.Descr = fmt.Sprintf("%d active members", int64(flt(f["activeMemberCnt"])))
+				if t := firstOf(str(f["memberCnt"]), str(f["totalMemberCnt"])); t != "" {
+					c.Descr = fmt.Sprintf("%d of %d members active", int64(flt(f["activeMemberCnt"])), int64(flt(t)))
+				}
+			}
+			out = append(out, c)
+		}
+	}
+	if len(out) > 2000 {
+		out = out[:2000]
+	}
+	if len(out) == 0 {
+		return nil, ErrUnsupported
+	}
+	return out, nil
+}
+
+func f5Names(m map[string]map[string]any) []string {
+	k := make([]string, 0, len(m))
+	for n := range m {
+		k = append(k, n)
+	}
+	sort.Strings(k)
+	return k
+}
+
+// f5Availability: available, offline, unavailable or unknown (nothing monitors it); "disabled" when it is switched off.
+func f5Availability(f map[string]any) string {
+	if e := str(f["status.enabledState"]); e != "" && !strings.EqualFold(e, "enabled") {
+		return "disabled"
+	}
+	return firstOf(strings.ToLower(str(f["status.availabilityState"])), "unknown")
+}
+
+// f5Dest is "10.1.1.100:443" from "/Common/10.1.1.100:443".
+func f5Dest(d string) string { return base(d) }
 
 // f5Walk calls visit for every group of statistics in a BIG-IP answer, however deep it nests them: key is the name of the group (the
 // last part of its URL), flat its values.
@@ -375,44 +437,6 @@ func f5HA(v any) string {
 		return "passive"
 	}
 	return st
-}
-
-// f5Health: one sensor per virtual server or pool.  BIG-IP's availability is available, offline, unavailable or unknown (nothing
-// monitors it): an offline or unavailable one is a bad state; unknown and administratively disabled ones are not a fault.
-func f5Health(kind string, st map[string]map[string]any) []Sensor {
-	names := make([]string, 0, len(st))
-	for n := range st {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	if len(names) > 300 {
-		names = names[:300]
-	}
-	out := make([]Sensor, 0, len(names))
-	for _, n := range names {
-		f := st[n]
-		state := strings.ToLower(str(f["status.availabilityState"]))
-		switch {
-		case !strings.EqualFold(firstOf(str(f["status.enabledState"]), "enabled"), "enabled"):
-			state = "inactive"
-		case state == "available":
-			state = "ok"
-		case state == "unknown" || state == "":
-			state = ""
-		}
-		sn := Sensor{Name: n, Kind: kind, State: state, Raw: f}
-		if kind == "virtual-server" {
-			if _, ok := f["clientside.curConns"]; ok {
-				v := flt(f["clientside.curConns"])
-				sn.Reading, sn.Units = &v, "connections"
-			}
-		} else if _, ok := f["activeMemberCnt"]; ok {
-			v := flt(f["activeMemberCnt"])
-			sn.Reading, sn.Units = &v, "active members"
-		}
-		out = append(out, sn)
-	}
-	return out
 }
 
 func (b *bigip) VLANs(ctx context.Context) ([]VLAN, error) {

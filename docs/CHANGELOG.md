@@ -1,6 +1,17 @@
 # Changelog
 
-## [v292] - 2026-12-11 — F5 BIG-IP: CPU, memory, high availability and the health of virtual servers and pools
+## [v293] - 2026-12-11 — F5 BIG-IP: virtual servers and pools are Inventory
+
+### Changed
+- v292 listed the virtual servers and pools among the power, fans and sensors. They are now the **Inventory** of a BIG-IP: each virtual server with its availability (available, offline, unavailable, unknown or disabled), its address and port, its pool and its client connections; each pool with its availability and how many members are active. They are no longer sensors, so an offline pool or virtual server no longer raises a sensor alert (Inventory has no alert rule).
+
+### Verified
+- The test now checks the Inventory rows and that no sensors are listed. `gofmt`, `go vet`, builds, full `go test`.
+
+### Not verified
+- On a real BIG-IP (none reachable here); the answer shapes are F5's documentation's.
+
+## [v292] - 2026-12-11 — F5 BIG-IP: CPU, memory and high availability (virtual servers and pools: see v293)
 
 ### Added
 - BIG-IP polls gave only interface counters: no CPU, no memory, no HA state, so there was nothing to graph or alert on. Now: **CPU** (the mean over the cores of 100 less the idle time, over 5 seconds, 1 minute and 5 minutes), **memory** (the host's, and TMM's heap marked as a pool so the memory figure and alert are the host's), **HA** (this unit's failover state, active or passive, when the box is in a pair or cluster), and a **sensor for each virtual server and pool** (up to 300 of each): `ok` when available, `offline` or `unavailable` (an alert) when not, and neither for one nobody monitors (unknown) or one that is disabled. A virtual server's reading is its client connections, a pool's its active members.

@@ -144,12 +144,19 @@ func TestBigIP(t *testing.T) {
 	if r.HA != "passive" {
 		t.Errorf("ha: %q", r.HA)
 	}
-	got := map[string]string{}
-	for _, sn := range r.Sensors {
-		got[sn.Kind+" "+sn.Name] = sn.State
+	if len(r.Sensors) != 0 {
+		t.Errorf("virtual servers and pools are inventory, not sensors: %+v", r.Sensors)
 	}
-	if got["virtual-server /Common/web"] != "ok" || got["virtual-server /Common/old"] != "offline" || got["pool /Common/p1"] != "" || got["pool /Common/p2"] != "inactive" {
-		t.Errorf("health of virtual servers and pools: %v", got)
+	cs, err := drv.(interface {
+		Inventory(context.Context) ([]Component, error)
+	}).Inventory(ctx)
+	got := map[string]string{}
+	for _, c := range cs {
+		got[c.Class+" "+c.Name] = c.Status + "|" + c.Descr + "|" + c.IP
+	}
+	if err != nil || got["Virtual server /Common/web"] != "available|42 connections|10.1.1.100:443" || got["Virtual server /Common/old"] != "offline||" ||
+		got["Pool /Common/p1"] != "unknown|3 active members|" || got["Pool /Common/p2"] != "disabled||" {
+		t.Errorf("inventory of virtual servers and pools: %v %v", err, got)
 	}
 	if _, err := drv.Neighbors(ctx); err != ErrUnsupported {
 		t.Errorf("neighbors: %v", err)
