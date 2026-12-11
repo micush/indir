@@ -88,8 +88,18 @@ func TestPANOSPeersFrom(t *testing.T) {
 			"remote-as": "64500", "status": "Established", "status-duration": "86400", "peer-router-id": "203.0.113.1",
 			"prefix-counter": map[string]any{"entry": []any{map[string]any{"afi-safi": "bgpAfiIpv4-unicast", "incoming-accepted": "800"}}}}}},
 		"ospf_neighbors": map[string]any{"entry": []any{map[string]any{"virtual-router": "default", "neighbor-address": "10.1.1.2", "neighbor-router-id": "2.2.2.2", "status": "full"}}},
+		// the sessions as a firewall lists them (the columns of its BFD table): one IPv4 up, one IPv6 down
+		"bfd": map[string]any{"entry": []any{
+			map[string]any{"session-id": "1", "interface": "ethernet1/1", "local-ip-address": "203.0.113.2", "neighbor-ip-address": "203.0.113.1", "state-local": "up", "discriminator-local": "0x592d0001"},
+			map[string]any{"session-id": "5", "interface": "ethernet1/1", "local-ip-address": "2620:ad:8081:f8ff:10:129:5:254", "neighbor-ip-address": "2620:ad:8081:f8ff:10:129:5:250", "state-local": "down"}}},
 	}})
-	by := peersByKey(t, rep, 2)
+	by := peersByKey(t, rep, 4)
+	if p := by["bfd 203.0.113.1"]; !p.Up || p.Interface != "ethernet1/1" || p.Local != "203.0.113.2" {
+		t.Errorf("bfd v4 %+v", p)
+	}
+	if p := by["bfd 2620:ad:8081:f8ff:10:129:5:250"]; p.Up || p.State != "down" {
+		t.Errorf("bfd v6 %+v", p)
+	}
 	if p := by["bgp 203.0.113.1"]; !p.Up || p.Local != "203.0.113.2" || p.RemoteAS != 64500 || p.UpS != 86400 || *p.Prefixes != 800 {
 		t.Errorf("bgp %+v", p)
 	}
@@ -158,7 +168,7 @@ func TestAgeSecs(t *testing.T) {
 			t.Errorf("ageSecs(%q) = %d, want %d", in, got, want)
 		}
 	}
-	for in, want := range map[string]string{"10.0.0.1:179": "10.0.0.1", "[2001:db8::1]:179": "2001:db8::1", "10.0.0.1+179": "10.0.0.1", "2001:db8::1": "2001:db8::1"} {
+	for in, want := range map[string]string{"10.0.0.1:179": "10.0.0.1", "[2001:db8::1]:179": "2001:db8::1", "10.0.0.1+179": "10.0.0.1", "2001:db8::1": "2001:db8::1", "2620:ad:8081:8080:208:67:128:41:179": "2620:ad:8081:8080:208:67:128:41", "2620:ad:8081:8080:208:67:128:52:37279": "2620:ad:8081:8080:208:67:128:52", "2001:db8::1:179": "2001:db8::1:179", "fe80::1": "fe80::1"} {
 		if got := hostOnly(in); got != want {
 			t.Errorf("hostOnly(%q) = %q", in, got)
 		}

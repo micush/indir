@@ -136,8 +136,9 @@ func (p *panos) PeersFrom(r Routing) PeerReport {
 		s.add(Peer{Protocol: "ospf", Address: firstOf(s1(e, "neighbor-address"), rid), RouterID: rid, State: st, Up: ospfUp(st), VRF: s1(e, "virtual-router")})
 	}
 	for _, e := range rows(dig(r.Protocols["bfd"], "entry")) {
-		st := strings.ToLower(s1(e, "state", "status", "local-state"))
-		s.add(Peer{Protocol: "bfd", Address: s1(e, "peer-ip", "remote-ip", "neighbor"), Local: s1(e, "local-ip"), State: st, Up: st == "up", Interface: s1(e, "interface"),
+		// a PA-440 on 11.x lists a session as: session-id, interface, local-ip-address, neighbor-ip-address, state-local, discriminator-local, ...
+		st := strings.ToLower(s1(e, "state-local", "state", "status", "local-state"))
+		s.add(Peer{Protocol: "bfd", Address: hostOnly(s1(e, "neighbor-ip-address", "peer-ip", "remote-ip", "neighbor")), Local: hostOnly(s1(e, "local-ip-address", "local-ip")), State: st, Up: st == "up", Interface: s1(e, "interface"),
 			VRF: s1(e, "virtual-router", "vr")})
 	}
 	return s.done()

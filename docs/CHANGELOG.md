@@ -1,5 +1,28 @@
 # Changelog
 
+## [v295] - 2026-12-11 — PAN-OS: the BFD column of the routing neighbors
+
+### Fixed
+- The BFD column was "–" for every PAN-OS neighbor although the BFD card lists the sessions. The reader looked for the fields `peer-ip` and `state`; a firewall's BFD table has `neighbor-ip-address`, `local-ip-address` and `state-local` (taken from the columns of the card on a PA firewall). It reads those now (and the older names), so each BGP or OSPF neighbor shows its BFD session's state, IPv4 and IPv6.
+- A device that names the VRF on its neighbor list and not on its BFD list is matched by the address alone.
+
+### Verified
+- A test with two sessions shaped as the BFD card's columns (IPv4 up, IPv6 down); `gofmt`, `go vet`, builds, full `go test`.
+
+### Not verified
+- The firewall itself: the field names come from the card's column headings, not from a raw answer.
+
+## [v294] - 2026-12-11 — PAN-OS: IPv6 BGP neighbors shown with the port stuck on
+
+### Fixed
+- A PAN-OS IPv6 BGP neighbor was listed as `2620:ad:8081:8080:208:67:128:41:179` and its local address as `…:128:52:37279`: PAN-OS writes the port after an unbracketed IPv6 address, and only the IPv4 and bracketed forms were cut. An address too long to be an IPv6 address whose part before the last colon is one now loses that last part. A short form such as `2001:db8::1:179` is a valid address as it stands and is left alone (it cannot be told from one without a port).
+
+### Verified
+- A test with the two spellings from a PAN-OS neighbor table; `gofmt`, `go vet`, builds, full `go test`.
+
+### Not verified
+- BFD on PAN-OS: you say these have none, so the "–" is right and nothing was changed there.
+
 ## [v293] - 2026-12-11 — F5 BIG-IP: virtual servers and pools are Inventory
 
 ### Changed

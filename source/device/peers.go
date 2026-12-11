@@ -7,6 +7,7 @@ package device
 import (
 	"context"
 	"net"
+	"net/netip"
 	"regexp"
 	"sort"
 	"strconv"
@@ -129,6 +130,15 @@ func hostOnly(s string) string {
 	}
 	if h, _, err := net.SplitHostPort(s); err == nil {
 		return h
+	}
+	// an IPv6 address with its port and no brackets (PAN-OS: "2620:ad:8081:8080:208:67:128:41:179"): too long to be an address, and the part
+	// before the last colon is one
+	if i := strings.LastIndexByte(s, ':'); i > 0 && strings.Count(s, ":") >= 3 {
+		if _, err := netip.ParseAddr(s); err != nil {
+			if _, err2 := netip.ParseAddr(s[:i]); err2 == nil {
+				return s[:i]
+			}
+		}
 	}
 	return s
 }

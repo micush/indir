@@ -1341,6 +1341,9 @@ VIEWS.devices = (() => {
       // BFD is not a routing protocol: its sessions are not rows, they are the BFD column of the neighbor with the same address (and VRF)
       const bfdKey = (p) => (p.vrf || "") + "|" + String(p.address || "").toLowerCase();
       const bfdOf = new Map(allPeers.filter((p) => p.protocol === "bfd").map((p) => [bfdKey(p), p.up ? "up" : "down"]));
+      // a session is found by its VRF and address; a device that names the VRF on one list and not on the other (a firewall's BFD table) is found by the address
+      const bfdAddr = new Map(); for (const p of allPeers) if (p.protocol === "bfd" && !bfdAddr.has(String(p.address || "").toLowerCase())) bfdAddr.set(String(p.address || "").toLowerCase(), p.up ? "up" : "down");
+      const bfdOfPeer = (p) => bfdOf.get(bfdKey(p)) || bfdAddr.get(String(p.address || "").toLowerCase());
       const peers = allPeers.filter((p) => p.protocol !== "bfd");
       const PROTO = { bgp: "BGP", ospf: "OSPF", ospfv3: "OSPFv3", bfd: "BFD" };
       // what the device answered in its own shape, as tables: the live state first, the configuration folded away under it.
@@ -1359,9 +1362,9 @@ VIEWS.devices = (() => {
       const peerCard = tableCard("Routing neighbors", ["Protocol", "Neighbor", "AS / router ID", "Local address", "State", "BFD", "For", "Prefixes", "Interface", "VRF"],
         peers.map((p) => h("tr", { oncontextmenu: p.address && p.address !== "?" ? rowMenu(netToolMenu(p.address)) : null },
           h("td", {}, PROTO[p.protocol] || p.protocol), h("td", { class: "mono" }, p.address), h("td", { class: "mono" }, p.remote_as ? "AS " + p.remote_as : p.router_id || "–"), h("td", { class: "mono" }, p.local || "–"),
-          h("td", {}, peerState(p)), h("td", {}, bfdOf.has(bfdKey(p)) ? h("span", { class: "pill " + (bfdOf.get(bfdKey(p)) === "up" ? "ok" : "bad") }, bfdOf.get(bfdKey(p))) : p.bfd ? h("span", { class: "pill", title: "BFD is switched on for this neighbor in the configuration; this device does not report the session itself" }, "on") : "–"), h("td", { class: "num" }, p.up && p.up_s ? NMS.dur(p.up_s) : "–"), h("td", { class: "num" }, p.prefixes == null ? "–" : p.prefixes.toLocaleString()),
+          h("td", {}, peerState(p)), h("td", {}, bfdOfPeer(p) ? h("span", { class: "pill " + (bfdOfPeer(p) === "up" ? "ok" : "bad") }, bfdOfPeer(p)) : p.bfd ? h("span", { class: "pill", title: "BFD is switched on for this neighbor in the configuration; this device does not report the session itself" }, "on") : "–"), h("td", { class: "num" }, p.up && p.up_s ? NMS.dur(p.up_s) : "–"), h("td", { class: "num" }, p.prefixes == null ? "–" : p.prefixes.toLocaleString()),
           h("td", {}, p.interface || "–"), h("td", {}, p.vrf || ""))),
-        () => [["Protocol", "Neighbor", "Router ID", "Remote AS", "Local AS", "Local address", "State", "BFD", "Up", "Switched off", "Up for (s)", "Prefixes", "Interface", "VRF"], ...peers.map((p) => [p.protocol, p.address, p.router_id || "", p.remote_as || "", p.local_as || "", p.local || "", p.state, bfdOf.get(bfdKey(p)) || (p.bfd ? "on" : ""), p.up, !!p.admin_down, p.up_s || "", p.prefixes ?? "", p.interface || "", p.vrf || ""])], [6, 7]);
+        () => [["Protocol", "Neighbor", "Router ID", "Remote AS", "Local AS", "Local address", "State", "BFD", "Up", "Switched off", "Up for (s)", "Prefixes", "Interface", "VRF"], ...peers.map((p) => [p.protocol, p.address, p.router_id || "", p.remote_as || "", p.local_as || "", p.local || "", p.state, bfdOfPeer(p) || (p.bfd ? "on" : ""), p.up, !!p.admin_down, p.up_s || "", p.prefixes ?? "", p.interface || "", p.vrf || ""])], [6, 7]);
       const peerWhy = pr && pr.unavailable ? Object.entries(pr.unavailable).map(([k, v]) => (PROTO[k] || k) + " (" + DATAVIEW.reason(v) + ")").join(", ") : "";
       clear(el).append(
         ...[DATAVIEW.routingCharts(peers, rs, sn.route_count || 0)].filter(Boolean),
