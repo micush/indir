@@ -679,8 +679,11 @@ VIEWS.devices = (() => {
   }
   const card = (title, ...kids) => h("div", { class: "card" }, h("header", { class: "bar" }, h("h2", {}, tc(title))), h("div", { class: "body" }, ...kids));
   // paged: a long table gets a filter and pages in its header (rows are <tr>s, matched by their text)
+  const pagerKept = {};
   const tableCard = (title, cols, rows, csvRows, numCols = [], tableClass = "", paged = false, extra = null, emptyText = "Nothing reported.") => {
-    const pg = paged && rows.length > 25 ? DATAVIEW.pager(() => paint()) : null;
+    // a table with paged === "always" (the inventory) has the filter and the pages whatever its length; both keep what was typed and the page
+    // across the redrawing of the tab
+    const pg = paged && (paged === "always" || rows.length > 25) ? DATAVIEW.pager(() => paint(), 50, (pagerKept[dev + "|" + title] = pagerKept[dev + "|" + title] || {})) : null;
     const tbody = h("tbody", {}, pg ? [] : rows);
     function paint() { clear(tbody).append(...pg.slice(rows, (tr) => tr.textContent)); }
     if (pg) paint();
@@ -1195,19 +1198,21 @@ VIEWS.devices = (() => {
         } catch (e) { NMS.flash(e.message, true); }
       };
       // Create device on a Proxmox VM or container (option vmid) or a vCenter virtual machine (option vm): a device of its own with the cluster's address, login and gateways
-      const guestOpt = devData.platform === "proxmox" ? "vmid" : "vm";
+      const guestOpt = devData.platform === "proxmox" || devData.platform === "pdm" ? "vmid" : "vm";
       const createGuest = async (c) => {
-        const vmid = String(c.index || "").split("/").pop();
+        const parts = String(c.index || "").split("/"), vmid = parts.pop();
+        const remote = devData.platform === "pdm" ? parts[1] || "" : "";   // Datacenter Manager: qemu/REMOTE/100
         try {
           const inv = (await api("GET", "/api/nms/inventory")).data, devs = inv.devices || [];
           const org = devs.find((x) => x.name === dev);
           if (!org) { NMS.flash("No device " + dev + " in the inventory.", true); return; }
-          const have = devs.find((x) => x.platform === devData.platform && String((x.options || {})[guestOpt] || "") === vmid && x.address === org.address && (x.port || 0) === (org.port || 0));
+          const have = devs.find((x) => x.platform === devData.platform && String((x.options || {})[guestOpt] || "") === vmid && (!remote || (x.options || {}).remote === remote) && x.address === org.address && (x.port || 0) === (org.port || 0));
           if (have) { NMS.flash(c.class + " " + vmid + " is already the device " + have.name + ".", true); return; }
           const taken = new Set(devs.map((x) => x.name.toLowerCase()));
           let nm = String(c.name || "guest-" + vmid).replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[^A-Za-z0-9]+/, "").slice(0, 64) || "guest-" + vmid;
-          if (taken.has(nm.toLowerCase())) nm = nm.slice(0, 64 - vmid.length - 1) + "-" + vmid;
-          const opts = { ...(org.options || {}), [guestOpt]: vmid };
+          const sfx = (remote ? remote + "-" : "") + vmid;
+          if (taken.has(nm.toLowerCase())) nm = nm.slice(0, Math.max(1, 64 - sfx.length - 1)) + "-" + sfx;
+          const opts = { ...(org.options || {}), [guestOpt]: vmid, ...(remote ? { remote } : {}) };
           delete opts.node;   // the guest is found wherever it runs
           const device = { name: nm, platform: devData.platform, address: org.address, options: opts,
             ...(org.port ? { port: org.port } : {}), ...(org.insecure ? { insecure: true } : {}), ...(org.ca_pem ? { ca_pem: org.ca_pem } : {}), ...(org.credential ? { credential: org.credential } : {}), ...(org.poll_node ? { poll_node: org.poll_node } : {}) };
@@ -1223,19 +1228,19 @@ VIEWS.devices = (() => {
       const clCols = ["Class", "Name", "Role", "Status", "IP address", "Model"];
       const clRow = (c) => [c.class, c.name, c.role, c.status, c.ip, c.model].map((v) => v || "");
       // a Proxmox cluster's nodes, VMs and containers
-      const pve = (devData.platform === "proxmox" || devData.platform === "vcenter" || devData.platform === "xcpng") && inv.length > 0, pveTags = pve && inv.some((c) => c.tags);
+      const pve = (devData.platform === "proxmox" || devData.platform === "vcenter" || devData.platform === "xcpng" || devData.platform === "pdm") && inv.length > 0, pveTags = pve && inv.some((c) => c.tags);
       const pveCols = ["Type", "ID", "Name", "Node", "Status", "IP address", "CPUs", "Memory", "Disk"].concat(pveTags ? ["Tags"] : []);
       const size = (n) => { if (!n) return ""; const u = ["B", "KB", "MB", "GB", "TB"]; let i = 0; while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; } return (n >= 10 || Number.isInteger(n) ? Math.round(n) : n.toFixed(1)) + " " + u[i]; };
       const pveRow = (c) => [c.class, c.class === "Node" || c.class === "Host" ? "" : String(c.index || "").split("/").pop(), c.name, c.class === "Node" || c.class === "Host" ? "" : c.host, c.status, c.ip, c.cpus, size(c.mem), size(c.disk)].concat(pveTags ? [c.tags] : []).map((v) => (v == null ? "" : String(v)));
       clear(el).append(pve ? tableCard("Components", pveCols,
         inv.map((c) => h("tr", { oncontextmenu: pveMenu(c) }, ...pveRow(c).map((v, i) => h("td", { class: i === 4 && v === "offline" ? "bad" : i === 4 && v === "stopped" ? "muted" : i === 5 ? "mono" : i === 1 || i >= 6 && i <= 8 ? "num" : "" }, v || "–")))),
-        () => [pveCols, ...inv.map(pveRow)], [1, 6, 7, 8], "", true) : cluster ? tableCard("Components", clCols,
+        () => [pveCols, ...inv.map(pveRow)], [1, 6, 7, 8], "", "always") : cluster ? tableCard("Components", clCols,
         inv.map((c) => h("tr", {}, ...clRow(c).map((v, i) => h("td", { class: i === 3 && v === "unreachable" ? "bad" : i === 4 ? "mono" : "" }, v || "–")))),
-        () => [clCols, ...inv.map(clRow)], [], "", true) : org ? tableCard("Components", orgCols,
+        () => [clCols, ...inv.map(clRow)], [], "", "always") : org ? tableCard("Components", orgCols,
         inv.map((c) => h("tr", { oncontextmenu: orgMenu(c) }, ...orgRow(c).map((v, i) => h("td", { class: i === 2 && v === "offline" ? "bad" : i === 2 && v === "alerting" ? "warn" : i >= 3 && i <= 5 || i === 7 ? "mono" : "" }, v || "–")))),
-        () => [orgCols, ...inv.map(orgRow)], [], "", true) : tableCard("Components", ["Class", "Name", "Description", "Model", "Serial", "Hardware", "Firmware", "Software"],
+        () => [orgCols, ...inv.map(orgRow)], [], "", "always") : tableCard("Components", ["Class", "Name", "Description", "Model", "Serial", "Hardware", "Firmware", "Software"],
         inv.map((c) => h("tr", {}, h("td", {}, c.class || "–"), h("td", {}, c.name || ""), h("td", { class: "trunc", title: c.descr || "" }, c.descr || ""), h("td", {}, c.model || ""), h("td", { class: "mono" }, c.serial || ""), h("td", {}, c.hw_rev || ""), h("td", {}, c.fw_rev || ""), h("td", {}, c.sw_rev || ""))),
-        () => [["Index", "Parent", "Class", "Name", "Description", "Model", "Serial", "Vendor", "Hardware", "Firmware", "Software"], ...inv.map((c) => [c.index, c.parent || "", c.class, c.name, c.descr, c.model, c.serial, c.vendor, c.hw_rev, c.fw_rev, c.sw_rev])], [], "", true),
+        () => [["Index", "Parent", "Class", "Name", "Description", "Model", "Serial", "Vendor", "Hardware", "Firmware", "Software"], ...inv.map((c) => [c.index, c.parent || "", c.class, c.name, c.descr, c.model, c.serial, c.vendor, c.hw_rev, c.fw_rev, c.sw_rev])], [], "", "always"),
       h("p", { class: "hint" }, pve ? "Read on every poll" + (sn.inventory_at ? ", last " + NMS.ago(sn.inventory_at) : "") + "." : inv.length ? "Read with the facts" + (sn.inventory_at ? ", last " + NMS.ago(sn.inventory_at) : "") + (cluster ? "." : ". A serial that changes is an event.") : unsupported("inventory") ? "This platform's driver does not list components; the chassis serial is in the facts above." : "Not read yet."));
       return;
     }
@@ -1514,7 +1519,7 @@ VIEWS.devices = (() => {
       else body.append(h("div", { class: "empty" }, "Loading…"));   // the list waits for every node: not a blank page meanwhile
       load();
     },
-    async poll() { if (!busy && !kept.gwEdit && Date.now() - lastAt >= (dev ? 30000 : REFRESH_MS)) await load(); },
+    async poll() { if (!busy && !kept.gwEdit && !(body && document.activeElement && body.contains(document.activeElement) && document.activeElement.matches("input.policy-filter")) && Date.now() - lastAt >= (dev ? 30000 : REFRESH_MS)) await load(); },
     open(name) { selectTab("devices"); open(name); },
     // openAt: a device on one of its tabs (the global search: "Routing", "Interfaces", …; "" keeps the tab it was on)
     openAt(name, tab, ifName) { selectTab("devices"); open(name, TABS.includes(tab) ? tab : TABS[kept.tab], ifName); },

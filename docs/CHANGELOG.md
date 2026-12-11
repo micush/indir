@@ -1,5 +1,38 @@
 # Changelog
 
+## [v281] - 2026-12-11 — Create device from the Datacenter Manager inventory
+
+### Added
+- Right-click a VM or container in a Proxmox Datacenter Manager's Inventory ▸ **Create device**: a device of its own (platform pdm, options `remote` and `vmid`, the Datacenter Manager's address, token and gateways), read through Datacenter Manager, so it is found wherever the remote runs it. It shows the machine's state (not running is bad and an alert; a template is not), uptime, CPU, memory and disk as the host sees them, its network traffic in all, and its network devices with bridge, VLAN and MAC. No addresses: Datacenter Manager does not pass the guest agent through. A name already taken gets the remote and the number added.
+
+### Verified
+- gofmt, vet, five-architecture builds, the whole test suite; tests for a running guest, a template, a missing guest and options without a vmid; the menu in a headless browser.
+
+### Not verified
+- Against a real Datacenter Manager: /resources/list field names (see v280) and the guest's config read at /pve/remotes/REMOTE/qemu|lxc/VMID/config?node=NODE.
+
+## [v280] - 2026-12-11 — Proxmox Datacenter Manager inventory
+
+### Added
+- Proxmox Datacenter Manager: Inventory lists every remote's nodes, virtual machines and containers (from `/resources/list`: type, ID, name, remote/node, state, vCPUs, memory, disk, tags; a remote it cannot reach is a row marked unreachable), read on every poll, with the filter and pages of the other inventories. No Create device here: a machine of a remote is a device of that remote's own Proxmox device.
+
+### Verified
+- gofmt, vet, five-architecture builds, the whole test suite; a test with a stub /resources/list; the table in a headless browser.
+
+### Not verified
+- Against a real Datacenter Manager: the field names of /resources/list (type, vmid, node, status, maxcpu, maxmem, tags, template) follow its documented resource types and were not read from a live one.
+
+## [v279] - 2026-12-11 — Filter and pages on every Inventory table
+
+### Changed
+- Inventory ▸ Components always has the filter, the page controls and the page size above it (before: only past 25 rows). The filter, the page and the page size now stay when the tab is drawn again (every poll, or a visit to another tab and back); the 30-second refresh waits while the cursor is in the filter box. Same on the Proxmox, vCenter and XCP-ng, Meraki and Technitium tables.
+
+### Verified
+- gofmt, vet, five-architecture builds, the whole test suite; in a headless browser: 61 rows in pages of 50, the filter, the page, and both kept after a round trip through another tab.
+
+### Not verified
+- Other tables that use the same card with a 25-row threshold keep it; only Inventory is always on.
+
 ## [v278] - 2026-12-11 — XCP-ng (and XenServer) platform
 
 ### Added

@@ -180,9 +180,12 @@ const DATAVIEW = (() => {
   // pager(onchange) is {el, slice(items, textOf)}: slice keeps the items that match the filter, shows one page of them and writes the
   // count and the page controls; a change of the filter, the page or the page size calls onchange to draw again.
   const PAGE_SIZES = [25, 50, 100, 250, 500];
-  function pager(onchange, size = 50) {
-    let q = "", page = 0, shownN = 0;
-    const filter = h("input", { type: "text", class: "policy-filter", placeholder: "Filter", "aria-label": "Filter rows", autocomplete: "off", spellcheck: "false" });
+  // st (optional) is an object that keeps the filter, the page and the page size from one drawing of the table to the next.
+  function pager(onchange, size = 50, st = null) {
+    let q = st && st.q || "", page = st && st.page || 0, shownN = 0;
+    if (st && st.size) size = st.size;
+    const save = () => { if (st) { st.q = q; st.page = page; st.size = size; } };
+    const filter = h("input", { type: "text", class: "policy-filter", placeholder: "Filter", "aria-label": "Filter rows", autocomplete: "off", spellcheck: "false", value: q });
     const count = h("span", { class: "policy-count muted" }, "");
     const sizeSel = h("select", { "aria-label": "Rows per page" }, PAGE_SIZES.map((n) => h("option", { value: String(n) }, n + " per page")));
     sizeSel.value = String(size);
@@ -193,9 +196,9 @@ const DATAVIEW = (() => {
     const pg = h("span", { class: "policy-pager" }, first, prev, pageIn, pages, next, last);
     const el = h("span", { class: "policy-bar dv-pager" }, count, filter, pg, sizeSel);
     let nPages = 1;
-    const go = (n) => { page = Math.min(Math.max(n, 0), nPages - 1); onchange(); };
-    filter.addEventListener("input", () => { q = filter.value; page = 0; onchange(); });
-    sizeSel.addEventListener("change", () => { size = +sizeSel.value; page = 0; onchange(); });
+    const go = (n) => { page = Math.min(Math.max(n, 0), nPages - 1); save(); onchange(); };
+    filter.addEventListener("input", () => { q = filter.value; page = 0; save(); onchange(); });
+    sizeSel.addEventListener("change", () => { size = +sizeSel.value; page = 0; save(); onchange(); });
     first.onclick = () => go(0); prev.onclick = () => go(page - 1); next.onclick = () => go(page + 1); last.onclick = () => go(nPages - 1);
     pageIn.addEventListener("change", () => go((parseInt(pageIn.value, 10) || 1) - 1));
     // inside a <summary> a click or a key is the card's own, not a toggle
@@ -207,6 +210,7 @@ const DATAVIEW = (() => {
         const flt = parseFilter(q), vis = flt.empty ? items : items.filter((x) => { const t = textOf(x).toLowerCase(); return flt.match((w) => t.includes(w)); });
         nPages = Math.max(1, Math.ceil(vis.length / size));
         page = Math.min(Math.max(page, 0), nPages - 1);
+        save();
         const from = page * size, out = vis.slice(from, from + size);
         shownN = vis.length;
         count.textContent = vis.length ? (from + 1) + "–" + (from + out.length) + " of " + vis.length.toLocaleString() + (vis.length !== items.length ? " (filtered from " + items.length.toLocaleString() + ")" : "") : (items.length ? "0 of " + items.length.toLocaleString() : "0 rows");

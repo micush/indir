@@ -89,6 +89,16 @@ func pxStub(t *testing.T, st *pxState) Device {
 			out(200, []map[string]any{{"iface": "vmbr0", "type": "bridge", "active": 1, "cidr": "10.0.0.5/24"}})
 		case p == "/admin/datastore/backup1/snapshots":
 			out(200, []map[string]any{{"backup-id": "100", "backup-type": "vm", "password": "hunter2hunter2"}})
+		case p == "/pve/remotes/prod/qemu/100/config":
+			out(200, map[string]any{"name": "web", "net0": "virtio=BC:24:11:AA:BB:CC,bridge=vmbr0,tag=10"})
+		case p == "/resources/list":
+			out(200, []map[string]any{
+				{"remote": "prod", "resources": []map[string]any{
+					{"type": "node", "id": "remote/prod/node/pve1", "name": "pve1", "status": "online", "maxcpu": 16, "maxmem": 34359738368},
+					{"type": "qemu", "id": "remote/prod/qemu/100", "vmid": 100, "name": "web", "node": "pve1", "status": "running", "cpu": 0.5, "mem": 4294967296, "maxcpu": 4, "maxmem": 8589934592, "maxdisk": 34359738368, "uptime": 99, "netin": 11, "netout": 22, "tags": []string{"a", "b"}},
+					{"type": "lxc", "id": "remote/prod/lxc/200", "vmid": 200, "name": "ct", "node": "pve1", "status": "stopped", "template": true},
+					{"type": "storage", "id": "remote/prod/storage/pve1/local", "name": "local"}}},
+				{"remote": "bk", "error": "connection refused"}})
 		case p == "/remotes/remote":
 			out(200, []map[string]any{{"id": "prod", "type": "pve"}, {"id": "bk", "type": "pbs"}})
 		case p == "/pve/remotes/prod/qemu":
@@ -325,5 +335,65 @@ func TestPBSPathsAndDatastoreNames(t *testing.T) {
 		if err := p.rawGuard("POST", no); err == nil {
 			t.Errorf("change %s is allowed", no)
 		}
+	}
+}
+
+func TestPDMInventory(t *testing.T) {
+	st := &pxState{prefix: "PDMAPIToken", secret: "SEC"}
+	drv := openPx(t, "pdm", st, Credential{Name: "a", Token: "root@pam!nd:SEC"})
+	inv, err := drv.(Inventorier).Inventory(context.Background())
+	if err != nil || len(inv) != 4 || inv[0].Class != "Remote" || inv[0].Status != "unreachable" || inv[1].Class != "Node" || inv[1].Host != "prod/pve1" ||
+		inv[2].Class != "VM" || inv[2].Index != "qemu/prod/100" || inv[2].Tags != "a b" || inv[2].Mem != 8<<30 || inv[3].Class != "LXC template" {
+		t.Fatalf("inventory %+v %v", inv, err)
+	}
+}
+
+func TestPDMGuest(t *testing.T) {
+	st := &pxState{prefix: "PDMAPIToken", secret: "SEC"}
+	ctx := context.Background()
+	st.product = "pdm"
+	d := pxStub(t, st)
+	d.Options = map[string]string{"remote": "prod", "vmid": "100"}
+	cred := Credential{Name: "a", Token: "root@pam!nd:SEC"}
+	openPxDev := func(t *testing.T, d Device, _ *pxState, c Credential) Driver {
+		drv, err := Open(d, c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return drv
+	}
+	drv := openPxDev(t, d, st, cred)
+	f, err := drv.Facts(ctx)
+	if err != nil || f.Hostname != "web" || f.Serial != "100" || f.UptimeS != 99 || f.Model != "VM on prod/pve1, 4 CPU, 8.0 GB" {
+		t.Fatalf("facts %+v %v", f, err)
+	}
+	r, err := drv.(Resourcer).Resources(ctx)
+	if err != nil || r.CPU == nil || r.CPU.Now != 50 || len(r.Memory) != 1 || r.Memory[0].UsedPercent != 50 || r.Sensors[0].State != "ok" {
+		t.Errorf("resources %+v %v", r, err)
+	}
+	ps, err := drv.(Porter).Ports(ctx)
+	if err != nil || len(ps) != 1 || ps[0].Counters.InOctets != 11 || ps[0].Counters.OutOctets != 22 {
+		t.Errorf("ports %+v %v", ps, err)
+	}
+	ifs, err := drv.Interfaces(ctx)
+	if err != nil || len(ifs) != 1 || ifs[0].MAC != "bc:24:11:aa:bb:cc" || ifs[0].Description != "bridge vmbr0 VLAN 10" {
+		t.Errorf("interfaces %+v %v", ifs, err)
+	}
+	if _, err := drv.(Inventorier).Inventory(ctx); err != ErrUnsupported {
+		t.Errorf("a guest has no list: %v", err)
+	}
+	d.Options["vmid"] = "200"
+	drv = openPxDev(t, d, st, Credential{Name: "a", Token: "root@pam!nd:SEC"})
+	if a, err := drv.(AlertReporter).ActiveAlerts(ctx); err != nil || len(a) != 0 { // a template is not an alert
+		t.Errorf("template alerts %v %v", a, err)
+	}
+	d.Options["vmid"] = "999"
+	drv = openPxDev(t, d, st, Credential{Name: "a", Token: "root@pam!nd:SEC"})
+	if _, err := drv.Facts(ctx); err == nil || !strings.Contains(err.Error(), "no VM or container 999") {
+		t.Errorf("missing: %v", err)
+	}
+	d.Options = map[string]string{"remote": "bk"}
+	if _, err := newPDM(d, Credential{Name: "a", Token: "root@pam!nd:SEC"}); err == nil {
+		t.Errorf("remote without vmid was taken")
 	}
 }

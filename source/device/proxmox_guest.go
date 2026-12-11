@@ -169,35 +169,7 @@ func (p *proxmox) guestInterfaces(ctx context.Context) ([]Interface, error) {
 	}
 	cfg, _ := cv.(map[string]any)
 	up := g.status == "running"
-	var out []Interface
-	for i := 0; i < 32; i++ {
-		key := fmt.Sprintf("net%d", i)
-		raw := str(cfg[key])
-		if raw == "" {
-			continue
-		}
-		kv := map[string]string{}
-		var first string
-		for j, part := range strings.Split(raw, ",") {
-			k, v, ok := strings.Cut(part, "=")
-			if !ok {
-				continue
-			}
-			kv[k] = v
-			if j == 0 && g.kind == "qemu" { // virtio=BC:24:..: the model, then its MAC
-				first = v
-			}
-		}
-		x := Interface{Name: key, MAC: strings.ToLower(firstOf(kv["hwaddr"], first)), AdminUp: boolp(kv["link_down"] != "1"), OperUp: boolp(up && kv["link_down"] != "1")}
-		if g.kind == "lxc" && kv["name"] != "" {
-			x.Name = kv["name"]
-		}
-		x.Description = strings.TrimSpace("bridge " + kv["bridge"] + ifStr(kv["tag"] != "", " VLAN "+kv["tag"]))
-		if ip := kv["ip"]; strings.Contains(ip, "/") {
-			x.Addresses = append(x.Addresses, ip)
-		}
-		out = append(out, x)
-	}
+	out := pveNets(cfg, g.kind, up)
 	if !up {
 		return out, nil
 	}
@@ -250,4 +222,38 @@ func ifStr(ok bool, s string) string {
 		return s
 	}
 	return ""
+}
+
+// pveNets: the network devices of a guest's configuration (net0, net1, ...) as interfaces; up says whether the guest runs.
+func pveNets(cfg map[string]any, kind string, up bool) []Interface {
+	var out []Interface
+	for i := 0; i < 32; i++ {
+		key := fmt.Sprintf("net%d", i)
+		raw := str(cfg[key])
+		if raw == "" {
+			continue
+		}
+		kv := map[string]string{}
+		var first string
+		for j, part := range strings.Split(raw, ",") {
+			k, v, ok := strings.Cut(part, "=")
+			if !ok {
+				continue
+			}
+			kv[k] = v
+			if j == 0 && kind == "qemu" { // virtio=BC:24:..: the model, then its MAC
+				first = v
+			}
+		}
+		x := Interface{Name: key, MAC: strings.ToLower(firstOf(kv["hwaddr"], first)), AdminUp: boolp(kv["link_down"] != "1"), OperUp: boolp(up && kv["link_down"] != "1")}
+		if kind == "lxc" && kv["name"] != "" {
+			x.Name = kv["name"]
+		}
+		x.Description = strings.TrimSpace("bridge " + kv["bridge"] + ifStr(kv["tag"] != "", " VLAN "+kv["tag"]))
+		if ip := kv["ip"]; strings.Contains(ip, "/") {
+			x.Addresses = append(x.Addresses, ip)
+		}
+		out = append(out, x)
+	}
+	return out
 }

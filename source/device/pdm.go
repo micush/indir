@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sort"
 	"strings"
 )
 
@@ -59,17 +60,29 @@ func pdmGuard(method string, segs []string) error {
 	return nil
 }
 
-type pdm struct{ *pxmx }
+type pdm struct {
+	*pxmx
+	remote, vmid string // one guest of one remote (options remote and vmid), or "" for Datacenter Manager itself
+}
 
 func newPDM(d Device, c Credential) (Driver, error) {
 	p, err := newPxmx(pdmSpec, d, c)
 	if err != nil {
 		return nil, err
 	}
-	return &pdm{p}, nil
+	g := &pdm{pxmx: p, remote: strings.TrimSpace(d.Options["remote"]), vmid: strings.TrimSpace(d.Options["vmid"])}
+	if g.remote != "" || g.vmid != "" {
+		if !pdmRemoteRE.MatchString(g.remote) || !pveVMIDRE.MatchString(g.vmid) {
+			return nil, fmt.Errorf("device %s: options remote (the name of the remote) and vmid (the number of a VM or container, 100 and up) go together", d.Name)
+		}
+	}
+	return g, nil
 }
 
 func (p *pdm) Facts(ctx context.Context) (Facts, error) {
+	if p.vmid != "" {
+		return p.guestFacts(ctx)
+	}
 	f := Facts{Vendor: "Proxmox", Model: "Proxmox Datacenter Manager", Hostname: p.d.Name}
 	v, err := p.get(ctx, "/version")
 	if err != nil {
@@ -87,6 +100,9 @@ func (p *pdm) Facts(ctx context.Context) (Facts, error) {
 // ActiveAlerts are the remotes Datacenter Manager cannot reach and the nodes it counts as offline (/resources/status: failed_remotes,
 // failed_remotes_list, pve_nodes and pbs_nodes with offline).  Not tried against a real Datacenter Manager.
 func (p *pdm) ActiveAlerts(ctx context.Context) ([]string, error) {
+	if p.vmid != "" {
+		return p.guestAlerts(ctx)
+	}
 	v, err := p.get(ctx, "/resources/status")
 	if err != nil {
 		return nil, err
@@ -112,7 +128,12 @@ func (p *pdm) ActiveAlerts(ctx context.Context) ([]string, error) {
 	return out, nil
 }
 
-func (p *pdm) Interfaces(ctx context.Context) ([]Interface, error)  { return p.interfaces(ctx) }
+func (p *pdm) Interfaces(ctx context.Context) ([]Interface, error) {
+	if p.vmid != "" {
+		return p.guestInterfaces(ctx)
+	}
+	return p.interfaces(ctx)
+}
 func (p *pdm) Neighbors(context.Context) ([]Neighbor, error)        { return nil, ErrUnsupported }
 func (p *pdm) Config(context.Context) (string, error)               { return "", ErrUnsupported }
 func (p *pdm) Show(ctx context.Context, cmd string) (string, error) { return p.show(ctx, cmd) }
@@ -124,3 +145,86 @@ func (p *pdm) RawChange(ctx context.Context, r Raw, dry bool) (RawResult, error)
 	return p.rawChange(ctx, r, dry, false)
 }
 func (p *pdm) Close(context.Context) { p.api.close() }
+
+// Inventory is every remote's nodes, virtual machines and containers (/resources/list: one entry per remote, with its resources, or an
+// error when Datacenter Manager cannot reach it).  The node column holds the remote and the node.  Storage and the rest are not listed.
+// Field names follow Datacenter Manager's resource types; not tried against a real one.
+func (p *pdm) Inventory(ctx context.Context) ([]Component, error) {
+	if p.vmid != "" {
+		return nil, ErrUnsupported
+	}
+	v, err := p.get(ctx, "/resources/list")
+	if err != nil {
+		return nil, err
+	}
+	var out []Component
+	for _, rem := range rows(v) {
+		name := firstOf(str(rem["remote"]), str(rem["id"]), str(rem["name"]))
+		if e := str(rem["error"]); e != "" {
+			out = append(out, Component{Index: "remote/" + name, Class: "Remote", Name: name, Status: "unreachable", Descr: RedactText(e)})
+		}
+		for _, r := range rows(rem["resources"]) {
+			typ := str(r["type"])
+			if typ == "" { // the type is the part of the ID before the number or name: remote/prod/qemu/100
+				segs := strings.Split(str(r["id"]), "/")
+				if len(segs) >= 3 {
+					typ = segs[len(segs)-2]
+				}
+			}
+			c := Component{Status: str(r["status"]), CPUs: num(r["maxcpu"]), Mem: num(r["maxmem"]), Disk: num(r["maxdisk"]), Name: str(r["name"])}
+			if ts, ok := r["tags"].([]any); ok {
+				var l []string
+				for _, t := range ts {
+					l = append(l, str(t))
+				}
+				c.Tags = strings.Join(l, " ")
+			} else {
+				c.Tags = strings.ReplaceAll(str(r["tags"]), ";", " ")
+			}
+			node := str(r["node"])
+			switch typ {
+			case "node":
+				c.Class = "Node"
+				node = firstOf(node, c.Name)
+				c.Index = "node/" + name + "/" + node
+			case "qemu", "lxc":
+				c.Class = map[string]string{"qemu": "VM", "lxc": "LXC"}[typ]
+				c.Index = typ + "/" + name + "/" + str(r["vmid"])
+			default:
+				continue
+			}
+			c.Host = strings.Trim(name+"/"+node, "/")
+			if c.Status == "" && typ == "node" {
+				c.Status = "online"
+			}
+			if r["template"] == true || num(r["template"]) == 1 {
+				c.Class += " template"
+			}
+			out = append(out, c)
+		}
+	}
+	rank := func(c Component) int {
+		switch {
+		case c.Class == "Remote":
+			return 0
+		case c.Class == "Node":
+			return 1
+		case strings.HasPrefix(c.Class, "VM"):
+			return 2
+		}
+		return 3
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if rank(a) != rank(b) {
+			return rank(a) < rank(b)
+		}
+		if a.Host != b.Host {
+			return a.Host < b.Host
+		}
+		return a.Index < b.Index
+	})
+	return out, nil
+}
+
+func (p *pdm) LiveInventory() {}
