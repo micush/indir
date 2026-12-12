@@ -28,3 +28,16 @@ func TestImportSourcesAreInThePlatformList(t *testing.T) {
 		}
 	}
 }
+
+// The backup server and the datacenter manager have drivers that are of no use unless the GUI offers them.
+func TestProxmoxPlatformsAreInThePlatformList(t *testing.T) {
+	b, err := os.ReadFile("webui/app/core.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"proxmox", "pbs", "pdm"} {
+		if !strings.Contains(string(b), " "+p+": \"") {
+			t.Errorf("%s is not in PLATFORM_LABEL", p)
+		}
+	}
+}

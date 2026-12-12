@@ -1467,3 +1467,12 @@ table.l2t th.num, table.l2t td.num { text-align: left; }
 /* the device page's tabs stay on one row (about 15 of them); a narrow window scrolls them instead of wrapping */
 .dtabs.nmsdevwide { flex-wrap: nowrap; gap: .1rem; overflow-x: auto; scrollbar-width: thin; }
 .dtabs.nmsdevwide .dtab { padding: .6rem .7rem; white-space: nowrap; flex: 0 0 auto; }
+
+/* Devices ▸ Inventory of a backup server: the tree of what it holds */
+table.bk-tree td.bk-name { white-space: nowrap; }
+.bk-tog { display: inline-block; width: 1.3rem; margin-right: .2rem; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; text-align: center; }
+button.bk-tog { cursor: pointer; }
+button.bk-tog:hover { color: var(--text); }
+.bk-tree .pill.tiny { margin-right: .45rem; }
+.bk-datastore .bk-label, .bk-namespace .bk-label { font-weight: 600; }
+.bk-note { margin-left: .6rem; }

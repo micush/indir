@@ -692,6 +692,101 @@ VIEWS.devices = (() => {
       rows.length ? h("div", { class: "body flush" }, h("div", { class: "scroll" }, h("table", { class: tableClass }, h("thead", {}, h("tr", {}, cols.map((c, i) => h("th", { class: numCols.includes(i) ? "num" : "" }, c)))), tbody)))
         : h("div", { class: "body" }, h("div", { class: "empty" }, emptyText)));
   };
+  // What a Proxmox Backup Server holds, as a tree: datastore → namespace → backup group → snapshot (each component names its
+  // parent).  Datastores and namespaces start open, groups closed; what was opened, and the filter, stay across a redraw of the tab.
+  const treeKept = {};
+  function backupTree(inv, readAt) {
+    const kept = (treeKept[dev] = treeKept[dev] || { open: {}, q: "" });
+    const byId = new Map(inv.map((c) => [c.index, c])), kids = new Map();
+    for (const c of inv) { const p = byId.has(c.parent) ? c.parent : ""; if (!kids.has(p)) kids.set(p, []); kids.get(p).push(c); }
+    const below = (c) => kids.get(c.index) || [];
+    const isGroup = (c) => c.count > 0 && c.class !== "Snapshot";
+    const isOpen = (c) => (c.index in kept.open ? kept.open[c.index] : c.class === "Datastore" || c.class === "Namespace");
+    // what is beneath a row: snapshots, the newest of them, and how the listed ones were verified
+    const sums = new Map();
+    const sum = (c) => {
+      let s = sums.get(c.index);
+      if (s) return s;
+      s = { n: 0, at: 0, seen: 0, ok: 0, failed: 0 };
+      if (c.class === "Snapshot") { s.n = s.seen = 1; s.at = c.time || 0; s.ok = c.status === "verified" ? 1 : 0; s.failed = c.status === "verify failed" ? 1 : 0; }
+      else {
+        for (const k of below(c)) { const x = sum(k); s.n += x.n; s.seen += x.seen; s.ok += x.ok; s.failed += x.failed; s.at = Math.max(s.at, x.at); }
+        if (isGroup(c)) { s.n = c.count; s.at = c.time || s.at; }
+      }
+      sums.set(c.index, s);
+      return s;
+    };
+    const size = (n) => { if (!n) return ""; const u = ["B", "KB", "MB", "GB", "TB", "PB"]; let i = 0; while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; } return (n >= 10 || Number.isInteger(n) ? Math.round(n) : n.toFixed(1)) + " " + u[i]; };
+    const verified = (c) => {
+      const s = sum(c);
+      if (c.status === "not read" || c.status === "maintenance") return h("span", { class: "pill warn" }, c.status);
+      if (s.failed) return h("span", { class: "pill bad" }, c.class === "Snapshot" ? "failed" : s.failed + " failed");
+      if (!s.ok) return h("span", { class: "muted" }, "–");
+      // a group past the listing limit has snapshots whose verification is not known here
+      return s.ok === s.n ? h("span", { class: "pill ok" }, "verified") : h("span", { class: "muted" }, s.ok + " of " + s.n);
+    };
+    const label = (c) => (c.class === "Snapshot" ? NMS.when(c.time) : c.class === "Namespace" ? String(c.name).split("/").pop() : c.name);
+    const KIND = { Datastore: "Datastore", Namespace: "Namespace", VM: "VM", CT: "CT", Host: "Host" };
+    const matches = (c, q) => [c.name, c.descr, c.owner, c.tags, c.status, c.class, c.class === "Snapshot" ? NMS.when(c.time) : ""].join(" ").toLowerCase().includes(q);
+    const tbody = h("tbody", {});
+    const count = h("span", { class: "policy-count muted" });
+    function paint() {
+      const q = kept.q.trim().toLowerCase();
+      // with a filter: the rows that match, what leads to them (opened) and, under a match, whatever is opened
+      const hit = new Set();
+      if (q) {
+        const mark = (c) => { let any = matches(c, q); for (const k of below(c)) any = mark(k) || any; if (any) hit.add(c.index); return any; };
+        (kids.get("") || []).forEach(mark);
+      }
+      const out = [];
+      const walk = (c, depth, inMatch) => {
+        const self = !q || matches(c, q);
+        if (q && !inMatch && !hit.has(c.index)) return;
+        const ch = below(c), forced = !!q && ch.some((k) => hit.has(k.index)) && !(c.index in kept.open);
+        const open = forced || isOpen(c), s = sum(c), snap = c.class === "Snapshot";
+        const toggle = ch.length ? h("button", { type: "button", class: "bk-tog", "aria-expanded": String(open), "aria-label": (open ? "Close " : "Open ") + c.name, onclick: () => { kept.open[c.index] = !open; paint(); } }, open ? "▾" : "▸") : h("span", { class: "bk-tog" });
+        const first = h("td", { class: "bk-name" }, toggle, KIND[c.class] ? h("span", { class: "pill tiny" }, KIND[c.class]) : null, h("span", { class: snap ? "" : "bk-label" }, label(c)),
+          c.descr ? h("span", { class: "muted bk-note", title: c.descr }, c.descr) : null);
+        first.style.paddingLeft = 0.6 + depth * 1.4 + "rem";
+        out.push(h("tr", { class: "bk-" + c.class.toLowerCase() }, first,
+          h("td", { title: s.at ? NMS.when(s.at) : "" }, snap ? NMS.ago(c.time) : s.at ? NMS.ago(s.at) : "–"),
+          h("td", { class: "num" }, c.class === "Datastore" ? (c.total ? size(c.disk) + " of " + size(c.total) : "–") : size(c.disk) || "–"),
+          h("td", { class: "num" }, snap ? "" : s.n.toLocaleString()),
+          h("td", {}, verified(c)), h("td", {}, c.tags || ""), h("td", {}, c.owner || "")));
+        if (!open) return;
+        for (const k of ch) walk(k, depth + 1, inMatch || (!!q && self));
+        // newest only were kept: say how many the server holds beyond them
+        if (isGroup(c) && c.count > ch.length && !q) {
+          const more = h("td", { class: "muted bk-name", colspan: "7" }, h("span", { class: "bk-tog" }), (c.count - ch.length).toLocaleString() + " older snapshots are not listed");
+          more.style.paddingLeft = 0.6 + (depth + 1) * 1.4 + "rem";
+          out.push(h("tr", {}, more));
+        }
+      };
+      (kids.get("") || []).forEach((c) => walk(c, 0, false));
+      count.textContent = q && !out.length ? "Nothing matches" : "";
+      clear(tbody).append(...out);
+    }
+    const all = (open) => { for (const c of inv) if (below(c).length) kept.open[c.index] = open || c.class === "Datastore"; paint(); };
+    const filter = h("input", { type: "text", class: "policy-filter", placeholder: "Filter", "aria-label": "Filter backups", autocomplete: "off", spellcheck: "false", value: kept.q });
+    filter.addEventListener("input", () => { kept.q = filter.value; paint(); });
+    const csv = () => {
+      const rows = [["Datastore", "Namespace", "Type", "ID", "Name", "Taken (UTC)", "Size (bytes)", "Snapshots in group", "Verification", "Flags", "Owner"]];
+      for (const s of inv) {
+        if (s.class !== "Snapshot") continue;
+        const g = byId.get(s.parent) || {};
+        let up = byId.get(g.parent), ns = "";
+        while (up && up.class === "Namespace") { ns = ns || up.name; up = byId.get(up.parent); }
+        rows.push([up ? up.name : "", ns, g.class || "", String(g.name || "").split("/").pop(), s.descr || "", new Date(s.time * 1000).toISOString(), s.disk || "", g.count || "", s.status || "", s.tags || "", s.owner || ""]);
+      }
+      return rows;
+    };
+    paint();
+    const cols = ["Backup", "Latest", "Size", "Snapshots", "Verification", "Flags", "Owner"];
+    return [h("div", { class: "card" }, h("header", { class: "bar" }, h("h2", {}, tc("Backups")), h("span", { class: "grow" }), h("span", { class: "policy-bar dv-pager" }, count, filter,
+        h("button", { type: "button", class: "btn small", onclick: () => all(true) }, "Expand all"), h("button", { type: "button", class: "btn small", onclick: () => all(false) }, "Collapse all")), csvButton(dev + " Backups", csv)),
+      h("div", { class: "body flush" }, h("div", { class: "scroll" }, h("table", { class: "nosort bk-tree" }, h("thead", {}, h("tr", {}, cols.map((c, i) => h("th", { class: i === 2 || i === 3 ? "num" : "" }, c)))), tbody)))),
+      h("p", { class: "hint" }, "Read with the facts" + (readAt ? ", last " + NMS.ago(readAt) : "") + ". A group's size is that of its newest snapshot, before deduplication.")];
+  }
   const pctAxis = (v) => (Number.isInteger(v) ? v : v.toFixed(1)) + "%";
   // The enlarged chart: drawn again at a large size over the small one, centred on it and kept inside the window, so the
   // pointer is on it as it appears; it goes when the pointer leaves it, on Escape, on scrolling, and when the tab is redrawn.
@@ -1226,6 +1321,7 @@ VIEWS.devices = (() => {
     }
     case "Inventory": {
       const inv = sn.inventory || [];
+      if (devData.platform === "pbs" && inv.length) { clear(el).append(...backupTree(inv, sn.inventory_at)); return; }
       // an organization's list (Meraki) has its own columns: the site and the addresses of each member
       const org = devData.platform === "meraki" && inv.some((c) => c.site || c.mac), tags = org && inv.some((c) => c.tags);
       const orgCols = ["Site", "Name", "Status", "IP address", "Public IP", "MAC address", "Model", "Serial", "Firmware"].concat(tags ? ["Tags"] : []);

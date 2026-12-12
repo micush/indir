@@ -219,6 +219,7 @@ func (p *pdm) Inventory(ctx context.Context) ([]Component, error) {
 		}
 		return a.Index < b.Index
 	})
+	p.addresses(ctx, out)
 	return out, nil
 }
 

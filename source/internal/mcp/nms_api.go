@@ -16,6 +16,9 @@ import (
 
 var nmsRanges = []string{"15m", "1h", "6h", "1d", "7d", "30d", "90d"}
 
+// nmsMaxSnapshotRows: an inventory longer than this loses its backup snapshots in an answer.
+const nmsMaxSnapshotRows = 1000
+
 var nmsParts = []string{"interfaces", "health", "neighbors", "peers", "sla", "inventory", "routes", "routing", "l2", "services", "tcp", "wireless", "members", "polling"}
 
 func nmsMCPTools() []mcpTool {
@@ -31,7 +34,7 @@ func nmsMCPTools() []mcpTool {
 			desc: "What a device answered at its last poll. Facts (host name, vendor, model, serial, software, uptime) and status always; then the parts asked for (all but routes and routing by default): " +
 				"interfaces (state, speed, description, addresses and the traffic now: bits and packets a second, use %, errors and discards a second), health (CPU, memory pools, storage, power supplies, fans, temperatures and other sensors with their state), " +
 				"neighbors (LLDP and CDP), peers (BGP, OSPF, OSPFv3 and BFD sessions: state, AS, uptime, accepted prefixes, interface, VRF), sla (the device's own IP SLA / RPM probes: RTT, jitter, loss, MOS), " +
-				"inventory (components with serial numbers), routes (the routing table, the first `max_routes`), routing (the routing protocols as the device answered them, API platforms only), " +
+				"inventory (components with serial numbers; a Proxmox Backup Server: its datastores, namespaces, backup groups and snapshots, the snapshots left out past 1000 rows), routes (the routing table, the first `max_routes`), routing (the routing protocols as the device answered them, API platforms only), " +
 				"l2 (the MAC table: address, VLAN, port; the ARP and IPv6 neighbor table: IP, MAC, interface; and the VLANs; narrow with `l2_filter`, at most `max_l2` rows of each; SNMP platforms), " +
 				"services (the watched services of a Linux or Windows host and whether they run), tcp (the TCP ports the device is tested on: state and connect time), wireless (a controller's access points, clients and switches), members (a cloud organization's devices), " +
 				"polling (how the polls go: the reads that failed and why, what each read took, reads the platform has no driver for, how late the poll started). Each part has the time it was read (…_at).",
@@ -233,6 +236,17 @@ func nmsDeviceRun(c *mcpCtx) (any, error) {
 	pick("peers", "peers", "peers_at")
 	pick("sla", "probes", "probes_at")
 	pick("inventory", "inventory", "inventory_at")
+	if inv, _ := out["inventory"].([]any); len(inv) > nmsMaxSnapshotRows { // a backup server's list: the tree without its leaves
+		kept := make([]any, 0, len(inv))
+		for _, x := range inv {
+			if m, _ := x.(map[string]any); m["class"] != "Snapshot" {
+				kept = append(kept, x)
+			}
+		}
+		if n := len(inv) - len(kept); n > 0 {
+			out["inventory"], out["inventory_snapshots_omitted"] = kept, n
+		}
+	}
 	pick("routing", "routing", "routing_at")
 	pick("services", "services", "services_at")
 	pick("tcp", "port_checks", "port_checks_at")

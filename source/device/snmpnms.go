@@ -54,6 +54,12 @@ type Component struct {
 	CPUs int64  `json:"cpus,omitempty"`
 	Mem  int64  `json:"mem,omitempty"`  // bytes
 	Disk int64  `json:"disk,omitempty"` // bytes
+	// what a backup server (PBS) holds: when a snapshot was taken (a group: its newest), how many snapshots a group has, who owns
+	// it, and a datastore's size (Disk is what of it is used)
+	Time  int64  `json:"time,omitempty"`
+	Count int64  `json:"count,omitempty"`
+	Owner string `json:"owner,omitempty"`
+	Total int64  `json:"total,omitempty"` // bytes
 }
 
 // SLAer is a driver that reads the probes the device runs (IP SLA, RPM, DISMAN-PING).

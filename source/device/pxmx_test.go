@@ -91,6 +91,8 @@ func pxStub(t *testing.T, st *pxState) Device {
 			out(200, []map[string]any{{"backup-id": "100", "backup-type": "vm", "password": "hunter2hunter2"}})
 		case p == "/pve/remotes/prod/qemu/100/config" && r.URL.RawQuery == "state=active&node=pve1":
 			out(200, map[string]any{"name": "web", "net0": "virtio=BC:24:11:AA:BB:CC,bridge=vmbr0,tag=10"})
+		case p == "/pve/remotes/prod/lxc/200/config":
+			out(200, map[string]any{"net0": "name=eth0,bridge=vmbr0,ip=10.9.0.20/24"})
 		case p == "/resources/list":
 			out(200, []map[string]any{
 				{"remote": "prod", "resources": []map[string]any{
@@ -344,7 +346,7 @@ func TestPDMInventory(t *testing.T) {
 	drv := openPx(t, "pdm", st, Credential{Name: "a", Token: "root@pam!nd:SEC"})
 	inv, err := drv.(Inventorier).Inventory(context.Background())
 	if err != nil || len(inv) != 5 || inv[0].Class != "Remote" || inv[0].Status != "unreachable" || inv[2].Class != "Node" || inv[2].Name != "pve1" || inv[2].Host != "prod/pve1" ||
-		inv[1].Class != "Backup Server" || inv[3].Class != "VM" || inv[3].Index != "qemu/prod/100" || inv[3].Mem != 8<<30 || inv[4].Class != "LXC template" {
+		inv[1].Class != "Backup Server" || inv[3].Class != "VM" || inv[3].Index != "qemu/prod/100" || inv[3].Mem != 8<<30 || inv[4].Class != "LXC template" || inv[4].IP != "10.9.0.20" || inv[3].IP != "" {
 		t.Fatalf("inventory %+v %v", inv, err)
 	}
 }

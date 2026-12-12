@@ -1,5 +1,33 @@
 # Changelog
 
+## [v309] - 2026-12-12 — Addresses in the Datacenter Manager inventory
+
+### Fixed
+- The IP address column of a Proxmox Datacenter Manager's VMs and containers was always empty. It now shows the address written in the guest's configuration: a container's static `ip`/`ip6`, a VM's cloud-init `ipconfig`. Each configuration is read again after 10 minutes.
+
+### Verified
+- `gofmt`, `go vet` and `go test -race` pass, vet also with cgo off; cross-builds for amd64, arm64, arm, 386 and riscv64.
+- Against a real Datacenter Manager 1.2 (by hand): a container's configuration holds its static address; its resource list holds none.
+
+### Not verified
+- indir itself has not read these from a real Datacenter Manager. DHCP addresses and addresses set inside a VM are not shown: Datacenter Manager does not offer them.
+
+## [v308] - 2026-12-12 — Proxmox Backup Server, with its backups as a tree
+
+### Added
+- **Proxmox Backup Server** can be added as a device (port 8007). Its driver was there but the GUI's platform list did not offer it.
+- Its Inventory is a tree: datastore → namespace → backup group (VM, CT, Host) → snapshot, with time, size, verification, protected/encrypted and owner; expand and collapse, a filter, CSV. Past 10,000 snapshots each group lists its newest ones and those that failed verification. It is read with the facts (6 hours by default).
+- Its Health tab: CPU, memory, swap, the root file system and how full each datastore is.
+- `nms_device` leaves the snapshots out of an inventory longer than 1,000 rows and says how many.
+
+### Verified
+- `gofmt`, `go vet` and `go test -race` pass, vet also with cgo off; cross-builds for amd64, arm64, arm, 386 and riscv64.
+- The built daemon polled a mock Backup Server shaped like a 4.2's answers; in Chromium: the tree, expand and collapse, the filter across a refresh, the Health tab. The field names were compared with a real 4.2 server's answers.
+- PAM sign-in: a member gets in; a wrong password and a user outside the group are refused (the root attempt met the lockout).
+
+### Not verified
+- indir itself has not polled a real Backup Server. Encrypted and protected snapshots and a datastore in maintenance were only tried against mocks.
+
 ## [v307] - 2026-12-12 — BFD timers in milliseconds
 
 ### Changed
