@@ -1,5 +1,27 @@
 # Changelog
 
+## [v311] - 2026-12-12 — Layer 2 and Layer 3 maps on the Topology page
+
+### Added
+- **Layer 2** and **Layer 3** tabs beside **Insight** on a gateway's drawing, laid out from what the polls found and refreshed while open. Layer 2 is cabling from LLDP and CDP; Layer 3 is shared subnets and routing sessions.
+- **Internet** is at the top, with the devices directly connected to it right below.
+- The interface name at both ends of each line, where the polls know it.
+- Status colours, grouping of many devices on one box, the device filter, click a box or a line to open it, drag to rearrange (kept per browser), Fit, Reset layout, Export SVG.
+- `GET /api/nms/map?gateway=N&layer=2|3`.
+
+### Fixed
+- Fleet-wide interface, neighbor, peer, VLAN and route results could include devices that had been removed from the inventory.
+
+### Verified
+- `gofmt`, `go vet` and `go test -race` pass, vet and test also with cgo off; cross-builds for amd64, arm64, arm, 386 and riscv64; `node --check` on all scripts.
+- Chromium, dark and light, the web app on made-up data: tabs, drag, reset, export, filter, clicks, a 71-node network with two core switches.
+- A live daemon: the map is refused without sign-in; a member of the group gets in; a wrong password, a user outside the group and root are refused with the same message; both maps build from test snapshots; a removed device is in neither the maps nor the fleet results.
+
+### Not verified
+- Not run against real devices or a cluster of several nodes. The maps were tested on made-up data.
+- A node on an older version does not send its devices to the maps.
+- An internet connection that has only IPv6 is not recognised.
+
 ## [v310] - 2026-12-12 — The health card says what lowers the score
 
 ### Fixed

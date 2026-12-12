@@ -19,6 +19,7 @@ import (
 //	GET /api/nms/device?name=D                            one device's latest snapshot, in full
 //	GET /api/nms/series?device=D&kind=K[&key=X]&range=R   a chart: kind if (key: interface), health, sensors, probe (key: probe ID), service (key: service name), poll
 //	GET /api/nms/events?[device=D]&range=R[&max=N]        the changes polls found, newest first
+//	GET /api/nms/map?gateway=N&layer=2|3                  the Layer 2 or Layer 3 drawing of a gateway's devices
 //	GET /api/nms/billing?[bill=ID][&ago=N]                the bills (or one, with its chart) for the period N periods back (0: the current one)
 
 func (w *WebServer) nmsGate(rw http.ResponseWriter) bool {
@@ -88,6 +89,23 @@ func (w *WebServer) handleNMSFleet(rw http.ResponseWriter, r *http.Request, s *S
 		return
 	}
 	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": rep, "nodes": w.nmsNodeNames()})
+}
+
+// GET /api/nms/map?gateway=N&layer=2|3: the Layer 2 and Layer 3 drawings of the Topology page (nms/netmap.go).
+func (w *WebServer) handleNMSMap(rw http.ResponseWriter, r *http.Request, s *Session) {
+	if !w.nmsGate(rw) {
+		return
+	}
+	gateway, err := strconv.Atoi(r.URL.Query().Get("gateway"))
+	layer := r.URL.Query().Get("layer")
+	if err != nil || layer != "2" && layer != "3" {
+		core.JsonError(rw, http.StatusBadRequest, "gateway= is a gateway's number, layer= is 2 or 3")
+		return
+	}
+	n, _ := strconv.Atoi(layer)
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": nms.Svc.Map(ctx, gateway, n)})
 }
 
 // GET /api/nms/billing: every bill for a period, or one bill (bill=ID) with the chart of its five-minute slots.

@@ -1481,3 +1481,26 @@ button.bk-tog:hover { color: var(--text); }
 .bk-tree .pill.tiny { margin-right: .45rem; }
 .bk-datastore .bk-label, .bk-namespace .bk-label { font-weight: 600; }
 .bk-note { margin-left: .6rem; }
+
+/* ── Topology: the Insight, Layer 2 and Layer 3 tabs, and the two network drawings (app/netmap.js) ── */
+.cv-tabs { margin: .25rem 0 .25rem .25rem; }
+.map-bar { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; justify-content: flex-end; margin: -2.1rem .25rem .5rem auto; }
+.map-bar .map-info { margin-right: .4rem; }
+@media (max-width: 720px) { .map-bar { margin-top: 0; justify-content: flex-start; } }
+.map-wrap { overflow: auto; max-height: calc(100vh - 14rem); min-height: 320px; text-align: center; touch-action: none; }
+.map-wrap.panning, .map-wrap.panning * { cursor: grabbing !important; }
+svg.cv.map .edge { fill: none; }
+svg.cv.map .edge.warn { stroke: var(--amber); stroke-opacity: 1; }
+svg.cv.map .edge.session { stroke: var(--accent); stroke-opacity: .7; stroke-width: 2; stroke-dasharray: 8 6; }
+svg.cv.map .edge.session.down { stroke: var(--bad); stroke-opacity: 1; }
+svg.cv.map .edge.session.warn { stroke: var(--amber); stroke-opacity: 1; }
+svg.cv.map .hit { fill: none; stroke: transparent; stroke-width: 14; pointer-events: stroke; }
+svg.cv.map g.link { cursor: pointer; }
+svg.cv.map g.link:hover .edge { stroke-opacity: 1; stroke-width: 4; }
+svg.cv.map .map-block { fill: var(--surface); stroke: var(--border); stroke-width: 1.5; rx: 14px; ry: 14px; cursor: move; }
+svg.cv.map .map-label { font: 600 11px var(--mono); fill: var(--text); paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
+svg.cv.map .map-toggle { font-size: 11px; fill: var(--accent); pointer-events: auto; cursor: pointer; }
+svg.cv.map .shape.subnet rect { fill: var(--info-bg); stroke: var(--info); rx: 23px; ry: 23px; }
+svg.cv.map .shape.internet rect { fill: var(--surface-2); stroke: var(--accent); stroke-width: 3; rx: 23px; ry: 23px; }
+svg.cv.map text.map-port { font: 600 11px var(--mono); fill: var(--muted); }
+svg.cv.map .shape.dim { opacity: .2; }

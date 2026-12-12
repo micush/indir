@@ -1,0 +1,168 @@
+package nms
+
+import (
+	"strings"
+	"testing"
+
+	"indir/device"
+)
+
+func mapFixture() ([]MapDevice, map[string]MapData) {
+	gw := []int{1}
+	devs := []MapDevice{{"sw1", "iosxe", "10.0.5.1", gw}, {"fw1", "fortios", "10.0.255.2", gw}, {"pve", "linux", "pve.example.com", gw},
+		{"web", "linux", "10.0.5.11", gw}, {"db", "linux", "10.0.5.12", gw}, {"far", "iosxe", "10.9.0.1", []int{2}}, {"quiet", "ping", "8.8.8.8", gw}, {"db-app", "pbs", "db.example.com", gw}, {"web-app", "radarr", "web.example.com", gw}}
+	nb := func(local, name, remote, addr string) device.Neighbor {
+		return device.Neighbor{LocalPort: local, RemoteName: name, RemotePort: remote, RemoteAddr: addr, Protocol: "lldp"}
+	}
+	ifc := func(name, mac string, addrs ...string) MapIf { return MapIf{Name: name, MAC: mac, Addresses: addrs} }
+	as := func(addr string, remote int64, up bool) device.Peer {
+		return device.Peer{Protocol: "bgp", Address: addr, LocalAS: 65001, RemoteAS: remote, Up: up, State: map[bool]string{true: "established", false: "idle"}[up]}
+	}
+	data := map[string]MapData{
+		"sw1": {Device: "sw1", Hostname: "sw1.example.com", Ifs: []MapIf{ifc("Vlan5", "", "10.0.5.1/24", "2001:db8:5::1"), ifc("TenGigabitEthernet1/0/47", "", "10.0.0.6/31"),
+			ifc("Te1/0/1", "", "203.0.113.1/30")},
+			Neighbors: []device.Neighbor{
+				// the firewall announces a name that is nobody's
+				nb("Te1/0/47", "fcush.local", "port13", ""),
+				nb("Te1/0/44", "pve.example.com", "aaaa.bbbb.0001", ""),
+				// heard through the host, not cabled there
+				nb("TenGigabitEthernet1/0/44", "web", "eth0", ""),
+				nb("Gi1/0/1", "FortiAP-U421EV", "0000.1111.2222", ""), nb("Gi1/0/2", "FortiAP-U421EV", "0000.1111.3333", ""),
+				nb("GigabitEthernet1/0/2", "FortiAP-U421EV", "eth1", ""), // the same one, told by CDP too
+				nb("Gi1/0/9", "far(SERIAL1)", "Gi0/1", ""),
+			},
+			Peers: []device.Peer{as("10.0.0.7", 65002, true), as("10.0.5.11", 65011, true), as("10.0.5.12", 65012, false), as("203.0.113.2", 64500, true)}},
+		"fw1": {Device: "fw1", Hostname: "fw1", Ifs: []MapIf{ifc("port13", "", "10.0.0.7/31")},
+			Neighbors: []device.Neighbor{nb("port13", "sw1.example.com", "Te1/0/47", "")}},
+		"pve": {Device: "pve", Hostname: "pve", Ifs: []MapIf{ifc("eth0", "aa:aa:bb:bb:00:01"), ifc("docker0", "", "172.17.0.1/16")},
+			Neighbors: []device.Neighbor{nb("eth0", "sw1.example.com", "Te1/0/44", ""), nb("veth1", "web", "eth0", "10.0.5.11")}},
+		"web": {Device: "web", Hostname: "web", Ifs: []MapIf{ifc("eth0", "", "10.0.5.11/24", "2001:db8:5::11/64"), ifc("docker0", "", "172.17.0.1/16")},
+			Neighbors: []device.Neighbor{nb("eth0", "pve", "veth1", "")}},
+		"db":  {Device: "db", Hostname: "db", Ifs: []MapIf{ifc("eth0", "aa:aa:bb:bb:00:12", "10.0.5.12/24")}},
+		"far": {Device: "far", Hostname: "far", Neighbors: []device.Neighbor{nb("Gi0/1", "sw1", "Gi1/0/9", "")}},
+		// the backup server's own API, and an application on the web host
+		"db-app":  {Device: "db-app", Hostname: "localhost", Ifs: []MapIf{{Name: "eth0", Addresses: []string{"10.0.5.12/24"}, Down: true}}},
+		"web-app": {Device: "web-app", Hostname: "Radarr"},
+		// an old snapshot of a device that is no longer in the inventory
+		"sw1-old": {Device: "sw1-old", Hostname: "sw1", Neighbors: []device.Neighbor{nb("Gi9/9", "ghost", "1", "")}},
+	}
+	return devs, data
+}
+
+func linkOf(t *testing.T, r MapReply, a, b string) MapLink {
+	t.Helper()
+	for _, l := range r.Links {
+		if l.A == a && l.B == b || l.A == b && l.B == a {
+			return l
+		}
+	}
+	t.Fatalf("no link %s - %s in %+v", a, b, r.Links)
+	return MapLink{}
+}
+
+func TestMapLayer2(t *testing.T) {
+	devs, data := mapFixture()
+	r := BuildMap(devs, data, 1, 2)
+	kinds := map[string]string{}
+	for _, n := range r.Nodes {
+		kinds[n.ID] = n.Kind
+		if strings.Contains(n.Name, "fcush") || n.Name == "ghost" || n.Name == "sw1-old" {
+			t.Errorf("node that should not be there: %+v", n)
+		}
+	}
+	if l := linkOf(t, r, "d:sw1", "d:fw1"); len(l.APorts) != 1 || l.State != "ok" || l.BPorts[0] != "TenGigabitEthernet1/0/47" {
+		t.Errorf("sw1-fw1 once, by the ports, the port by its interface's name: %+v", l)
+	}
+	if l := linkOf(t, r, "d:sw1", "d:pve"); len(l.APorts) != 1 || l.A != "d:pve" || l.APorts[0] != "eth0" || l.BPorts[0] != "Te1/0/44" {
+		t.Errorf("sw1-pve, the MAC port ID resolved: %+v", l)
+	}
+	linkOf(t, r, "d:pve", "d:web")
+	for _, l := range r.Links {
+		if l.A == "d:sw1" && l.B == "d:web" || l.A == "d:web" && l.B == "d:sw1" {
+			t.Error("web is heard through pve, not cabled to sw1")
+		}
+	}
+	aps := 0
+	for id, k := range kinds {
+		if k == "other" && strings.HasPrefix(id, "x:fortiap-u421ev|") {
+			aps++
+		}
+	}
+	if aps != 2 || kinds["d:far"] != "foreign" || kinds["d:quiet"] != "device" {
+		t.Errorf("two access points, one device of another gateway, the quiet one drawn: %v", kinds)
+	}
+	linkOf(t, r, "d:sw1", "d:far")
+	if kinds["d:db-app"] != "" || kinds["d:web-app"] != "" {
+		t.Errorf("an entry for the same box is folded into it: %v", kinds)
+	}
+}
+
+func TestMapLayer3(t *testing.T) {
+	devs, data := mapFixture()
+	r := BuildMap(devs, data, 1, 3)
+	var sub MapNode
+	for _, n := range r.Nodes {
+		if n.Kind == "subnet" {
+			if sub.ID != "" {
+				t.Errorf("one shared subnet box, IPv4 and IPv6 together at most per member set: %+v and %+v", sub, n)
+			}
+			sub = n
+		}
+		if strings.Contains(n.Name, "172.17.") {
+			t.Errorf("a container bridge is no network: %+v", n)
+		}
+	}
+	// 10.0.5.0/24 holds sw1, web and db; 2001:db8:5::/64 sw1 (address without a length) and web
+	if sub.ID == "" || sub.Name != "10.0.5.0/24" {
+		t.Fatalf("subnet box: %+v", r.Nodes)
+	}
+	if l := linkOf(t, r, sub.ID, "d:web"); l.State != "ok" || len(l.BPorts) != 1 || l.BPorts[0] != "eth0" {
+		t.Errorf("web's session is up: %+v", l)
+	}
+	if l := linkOf(t, r, sub.ID, "d:db"); l.State != "bad" {
+		t.Errorf("db's session is down: %+v", l)
+	}
+	if l := linkOf(t, r, sub.ID, "d:sw1"); l.State != "warn" {
+		t.Errorf("the hub has one of two down: %+v", l)
+	}
+	if l := linkOf(t, r, "d:sw1", "d:fw1"); l.Label != "10.0.0.6/31 · BGP" || l.State != "ok" || l.A != "d:fw1" || l.APorts[0] != "port13" || l.BPorts[0] != "TenGigabitEthernet1/0/47" {
+		t.Errorf("point-to-point link, with the interface at each end: %+v", l)
+	}
+	if l := linkOf(t, r, "d:sw1", "e:as64500"); l.Kind != "session" || l.State != "ok" {
+		t.Errorf("outside neighbor: %+v", l)
+	}
+	for _, n := range r.Nodes {
+		if n.ID == "d:sw1" && (n.AS != 65001 || n.Stubs != 1) {
+			t.Errorf("sw1: AS and its one stub subnet: %+v", n)
+		}
+	}
+}
+
+func TestMapInternet(t *testing.T) {
+	devs, data := mapFixture()
+	fw := data["fw1"]
+	fw.Ifs = append(fw.Ifs, MapIf{Name: "wan1", Addresses: []string{"198.18.0.2/28"}})
+	fw.Defaults = []MapRoute{{NextHop: "10.0.0.6", Interface: "port13"}, {NextHop: "198.18.0.1", Interface: "wan1"}}
+	data["fw1"] = fw
+	// the switch has a public address inside the network, and its way out leads back to the firewall: it is not on the internet
+	sw := data["sw1"]
+	sw.Defaults = []MapRoute{{NextHop: "10.0.0.7"}}
+	data["sw1"] = sw
+	for _, layer := range []int{2, 3} {
+		r := BuildMap(devs, data, 1, layer)
+		var on []string
+		for _, l := range r.Links {
+			if l.Kind == "internet" {
+				on = append(on, l.B)
+			}
+		}
+		if len(on) != 1 || on[0] != "d:fw1" {
+			t.Errorf("layer %d: the firewall alone faces the internet: %v", layer, on)
+		}
+	}
+	// no default route reported: a public address says it
+	data["quiet"] = MapData{Device: "quiet", Ifs: []MapIf{{Name: "eth0", Addresses: []string{"198.18.5.9/24"}}}}
+	if r := BuildMap(devs, data, 1, 2); linkOf(t, r, "i:internet", "d:quiet").State != "ok" {
+		t.Error("public address")
+	}
+}

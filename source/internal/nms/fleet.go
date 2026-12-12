@@ -324,7 +324,11 @@ func (s *Service) fleetHere(r FleetReq) []FleetDev {
 	found := 0
 	snaps := s.Store.SnapshotsForSearch()
 	sort.Slice(snaps, func(i, j int) bool { return snaps[i].Device < snaps[j].Device })
+	current := s.inventoryNames()
 	for _, sn := range snaps {
+		if current != nil && !current[sn.Device] {
+			continue // the store keeps a deleted or renamed device's last poll: it is not a device any more
+		}
 		s.mu.Lock()
 		if st := s.devs[sn.Device]; st != nil && st.last != nil && st.last.At >= sn.At {
 			sn = st.last
@@ -441,4 +445,17 @@ func (s *Service) Fleet(ctx context.Context, r FleetReq) (FleetReply, error) {
 	}
 	rep.Devices = len(best)
 	return rep, nil
+}
+
+// inventoryNames are the devices of the inventory, nil when there is no inventory to ask (nothing is left out then).
+func (s *Service) inventoryNames() map[string]bool {
+	devs, _, _ := s.inventory()
+	if len(devs) == 0 {
+		return nil
+	}
+	out := make(map[string]bool, len(devs))
+	for _, d := range devs {
+		out[d.Name] = true
+	}
+	return out
 }

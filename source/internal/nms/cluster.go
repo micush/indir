@@ -50,6 +50,7 @@ type queryReply struct {
 	Dash    []dashPart             `json:"dash,omitempty"`  // dash: the Dashboard's figures of the devices this node keeps
 	Hits    []Hit                  `json:"hits,omitempty"`  // search: what this node found (search.go)
 	Fleet   []FleetDev             `json:"fleet,omitempty"` // fleet: what this node found (fleet.go)
+	Map     []MapData              `json:"map,omitempty"`   // map: what a drawing needs of each device (netmap.go)
 	Roll    map[string][]RollPoint `json:"roll,omitempty"`  // billing: the five-minute rollups of every billed interface, by bill|interface
 	Svcs    []device.Service       `json:"svcs,omitempty"`  // services: every service of the host, listed by the node that polls it
 	Err     string                 `json:"err,omitempty"`   // services: why it could not be listed
@@ -188,6 +189,8 @@ func (s *Service) answer(m queryMsg) queryReply {
 		if q := ParseQuery(m.Query); !q.Empty() {
 			r.Hits = s.searchHere(q)
 		}
+	case "map":
+		r.Map = s.mapHere()
 	case "fleet":
 		if m.Fleet != nil {
 			r.Fleet = s.fleetHere(*m.Fleet)

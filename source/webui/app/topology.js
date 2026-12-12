@@ -150,9 +150,37 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
   }
   const openDev = (x) => () => NMS.open(x.dev.name);
 
+  // ── the tabs ─────────────────────────────────────────────────────────
+  // Insight is the gateway's own drawing; Layer 2 and Layer 3 are the network the gateway's devices make (netmap.js).
+  const TABS = [["insight", "Insight"], ["l2", "Layer 2"], ["l3", "Layer 3"]];
+  let tabBar = null;
+  const savedTab = () => { try { const t = localStorage.getItem("indir.topo.tab"); return TABS.some(([k]) => k === t) ? t : "insight"; } catch (e) { return "insight"; } };
+  function setTab(t) {
+    cv.tab = t;
+    try { localStorage.setItem("indir.topo.tab", t); } catch (e) { /* remembered until the page is left */ }
+    cv.sel = null; cv.multi = null;
+    clear(svgHost); NetMap.leave();
+    refresh();
+  }
+  const markTabs = () => { if (tabBar) [...tabBar.querySelectorAll("button")].forEach((b) => b.setAttribute("aria-pressed", b.dataset.tab === cv.tab ? "true" : "false")); };
+  // a device as netmap.js draws it: the same colour and border as on Insight
+  function lookOf(name) {
+    const d = devByName(name);
+    if (!d) return null;
+    const st = devState(d), r = nmsRow(d.name), alerts = alertsByDev()[d.name];   // undefined with none: no dashed border
+    const x = { dev: d, devState: st, alerts: alerts || [] };
+    return { status: DEV_CLASS[st], border: alertClass(st, alerts), address: d.address, platform: platformName(d.platform),
+      // what the filter box looks in: the same as on Insight
+      find: [d.name, d.address, d.platform, platformName(d.platform), (d.tags || []).join(" "), r && r.poller ? nodeName(r.poller) : ""].join(" ").toLowerCase(),
+      tip: devTip(x).replace(/Click: the device's page.*$/m, "Click: the device's page").replace(/Last poll .*\n?/, "") };
+  }
+
   // ── drawing ──────────────────────────────────────────────────────────
   function draw() {
     cv.stale = 0;
+    markTabs();
+    if (cv.tab !== "insight" && curGroup()) { NetMap.show(svgHost, cv.gid, cv.tab === "l2" ? 2 : 3, lookOf); return; }
+    if (svgHost.querySelector(".map-root")) { clear(svgHost); NetMap.leave(); }
     // the drawing is rebuilt on every poll: keep where the person had scrolled it to (the same gateway only)
     const oldWrap = svgHost.querySelector(".cv-wrap");
     const keep = oldWrap && cv.drawn === cv.gid ? { x: oldWrap.scrollLeft, y: oldWrap.scrollTop } : { x: 0, y: 0 };
@@ -1232,14 +1260,18 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
 
   return {
     mount(main) {
-      svgHost = h("div", { class: "cv-card",
+      cv.tab = savedTab();
+      NetMap.leave();
+      tabBar = h("span", { class: "segs cv-tabs", role: "group", "aria-label": "Drawing" },
+        TABS.map(([k, label]) => h("button", { type: "button", class: "seg", "data-tab": k, onclick: () => setTab(k) }, label)));
+      svgHost = h("div", { class: "cv-body",
         onmouseout: (e) => { if (cv.stale && !cv.drag && !(e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest(".shape"))) draw(); },
         // right-click on empty canvas: no menu (the shapes and tabs have their own); it only clears the selection
         oncontextmenu: (e) => { e.preventDefault(); cv.sel = null; refresh(); } });
       const legend = legendEl = h("div", { class: "cv-legend muted small hidden" },
         h("span", { class: "dot st-ok" }), "working ", h("span", { class: "dot st-warn" }), "degraded ", h("span", { class: "dot st-bad" }), "down ", h("span", { class: "dot st-idle" }), "not yet known ", h("span", { class: "dot st-paused" }), "paused");
       state.onTopoFilter = () => { if (cv.loaded) refresh(); };
-      main.append(svgHost, legend);
+      main.append(h("div", { class: "cv-card" }, tabBar, svgHost), legend);
       cv.loaded = false;
       load().then(() => {
         cv.loaded = true; refresh(); poll().catch(() => {});

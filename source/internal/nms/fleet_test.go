@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"indir/device"
+	"indir/internal/core"
 )
 
 func fleetService(t *testing.T) *Service {
@@ -91,4 +92,21 @@ func TestFleet(t *testing.T) {
 func asString(v any) string {
 	s, _ := v.(string)
 	return s
+}
+
+// A device taken out of the inventory keeps its last poll on disk, and is no longer asked about.
+func TestFleetLeavesOutRemovedDevices(t *testing.T) {
+	s := fleetService(t)
+	s.invFn = func() ([]device.Device, map[string]device.Credential, []core.GroupConfig) {
+		return []device.Device{{Name: "edge2"}}, nil, nil
+	}
+	rep, err := s.Fleet(context.Background(), FleetReq{What: "interfaces", Max: 500})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range rep.Rows {
+		if row["device"] != "edge2" {
+			t.Fatalf("a row of a removed device: %v", row)
+		}
+	}
 }
