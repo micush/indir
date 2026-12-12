@@ -1463,3 +1463,7 @@ table.l2t th.num, table.l2t td.num { text-align: left; }
 
 /* Devices ▸ table: the gateways of a device changed in place */
 .gwedit { display: flex; flex-wrap: wrap; gap: .2rem .8rem; align-items: center; }
+
+/* the device page's tabs stay on one row (about 15 of them); a narrow window scrolls them instead of wrapping */
+.dtabs.nmsdevwide { flex-wrap: nowrap; gap: .1rem; overflow-x: auto; scrollbar-width: thin; }
+.dtabs.nmsdevwide .dtab { padding: .6rem .7rem; white-space: nowrap; flex: 0 0 auto; }

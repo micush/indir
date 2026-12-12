@@ -1,5 +1,13 @@
 # Changelog
 
+## [v305] - 2026-12-12 — Device tabs on one row
+
+### Fixed
+- With the Notes tab the device page's tabs no longer fitted on one row at a normal width. They are closer together now (less padding, no wrapping); a window too narrow for all of them scrolls the row sideways.
+
+### Verified
+- In a browser at 1400 and 1000 pixels wide (stubbed API): one row at 1400, a scrolling row at 1000.
+
 ## [v304] - 2026-12-12 — The + at the right edge
 
 ### Fixed
