@@ -23,6 +23,7 @@ const NetMap = (() => {
 
   const keep = {};                                   // per gateway and layer: the data, its time, the zoom, the scroll
   const open = new Set();                            // groups shown with their names
+  let openAll = false;                               // the DrawIO file has every device by name
   let cur = null;                                    // { host, gid, layer, look, root, wrap, sig, drag }
 
   let measure = null;
@@ -157,7 +158,7 @@ const NetMap = (() => {
 
   // a group of boxes hanging on one box: small squares for the healthy, names on demand
   function block(id, title, members) {
-    const shown = open.has(id);
+    const shown = openAll || open.has(id);
     const byName = [...members].sort((a, b) => (problem(b) - problem(a)) || a.f.name.localeCompare(b.f.name, undefined, { numeric: true }));
     const folding = members.length > FOLD_AT;
     const boxes = shown || !folding ? byName : byName.filter((m) => problem(m) || m.f.found || m.f.net || m.f.kind === "other");
@@ -230,6 +231,45 @@ const NetMap = (() => {
     return out;
   }
 
+  // the boxes where they are drawn: laid out, then moved by what was dragged
+  function arrange(d, st) {
+    const lay = layout(d), at = new Map();             // node or group id → its rectangle
+    for (const b of lay.boxes) { const o = st.pos[b.id]; if (o) { b.x += o[0]; b.y += o[1]; } at.set(b.id, b); }
+    return { lay, at };
+  }
+  // where the i-th named box of a group stands
+  const memberAt = (b, i) => ({ x: b.x + (b.w - b.t.bw) / 2 + (i % b.t.cols) * (BW + BG), y: b.y + PAD + 18 + Math.floor(i / b.t.cols) * (b.t.each + BG), w: BW, h: b.t.each });
+  // the lines: from which box to which, their ends, and what is written where on them (f is how far along)
+  function route(lay, at) {
+    const draws = [];                                  // [from rectangle, to rectangle, link or null, group, state, offset, place in its bundle]
+    for (const b of lay.boxes) if (b.t.isBlock && b.parent) draws.push([at.get(b.parent), b, null, b.t, worse(b.t.members.map((m) => m.link.state)), 0, 0]);
+    for (const pr of lay.g.pairs) {
+      const a = at.get(pr.a), b = at.get(pr.b);
+      if (a && b) pr.links.forEach((l, i) => draws.push([a, b, l, null, l.state, (i - (pr.links.length - 1) / 2) * pr.pitch, i]));
+    }
+    let lowest = 0;                                    // how far down the bowed lines reach
+    const wires = draws.map(([a, b, l, block_, state_, off, nth]) => {
+      const [p, q] = a.y <= b.y ? [a, b] : [b, a];
+      const level = q.y - p.y < p.h + 10;              // side by side: the line bows below so it does not run through boxes
+      const side = level ? 0 : off, bow = 58 + nth * 56;
+      const x1 = p.x + p.w / 2 + side, x2 = q.x + q.w / 2 + side, y1 = p.y + p.h, y2 = level ? q.y + q.h : q.y;
+      const w = { p, q, l, block: block_, state: state_, level, x1, y1, x2, y2, cx: (x1 + x2) / 2, cy: Math.max(y1, y2) + bow, labels: [] };
+      if (level) lowest = Math.max(lowest, Math.max(y1, y2) + bow / 2 + 14);
+      if (!l) return w;
+      const along = (f) => (level ? { x: x1 + (x2 - x1) * f, y: Math.max(y1, y2) + bow * 2 * f * (1 - f) } : { x: x1 + (x2 - x1) * f, y: y1 + (y2 - y1) * f });
+      const flip = p !== at.get(l.a);
+      const upper = portText(flip ? l.b_ports : l.a_ports), lower = portText(flip ? l.a_ports : l.b_ports);
+      const mid = midRows(l);
+      // the upper end's name sits far enough down that the labels of a fan of links do not run into each other
+      const put = (text, f, dy) => { if (text) { const m = along(f); w.labels.push({ text, f, dy: dy || 0, x: m.x, y: m.y + (dy || 0) }); } };
+      put(upper, level ? .14 : mid.length ? .26 : .56);
+      mid.forEach((t, i) => put(t, level ? .5 : .57, (i - (mid.length - 1) / 2) * 13));
+      put(lower, .87);
+      return w;
+    });
+    return { wires, lowest };
+  }
+
   // ── drawing ──────────────────────────────────────────────────────────
   function render(force) {
     if (!cur || !cur.host.isConnected || cur.drag) return;
@@ -243,11 +283,7 @@ const NetMap = (() => {
     if (!force && sig === cur.sig && wrap.querySelector("svg")) return;   // nothing changed: leave it, so a tooltip stays up
     cur.sig = sig;
 
-    const lay = layout(d);
-    const at = new Map();                              // node or group id → its rectangle, dragged offsets applied
-    for (const b of lay.boxes) { const o = st.pos[b.id]; if (o) { b.x += o[0]; b.y += o[1]; } at.set(b.id, b); }
-    const inBlock = new Map();                         // node id → the group that holds it
-    for (const b of lay.boxes) if (b.t.isBlock) for (const m of b.t.members) inBlock.set(m.f.id, b);
+    const { lay, at } = arrange(d, st);
 
     const lines = [], shapes = [], texts = [];
     const nameOf = (id) => lay.g.faces.get(id).name;
@@ -267,32 +303,13 @@ const NetMap = (() => {
     const edgeCls = (l, state_) => "edge" + (state_ === "bad" ? " down" : state_ === "warn" ? " warn" : "") + (l && l.kind === "session" ? " session" : "");
     const chip = (x, y, t) => texts.push(sv("text", { x, y: y + 4, class: "map-label", "text-anchor": "middle" }, t));
 
-    const draws = [];                                  // [from rectangle, to rectangle, link or null, state, tooltip, offset, place in its bundle]
-    for (const b of lay.boxes) if (b.t.isBlock && b.parent) draws.push([at.get(b.parent), b, null, worse(b.t.members.map((m) => m.link.state)), b.t.title, 0, 0]);
-    for (const pr of lay.g.pairs) {
-      const a = at.get(pr.a), b = at.get(pr.b);
-      if (a && b) pr.links.forEach((l, i) => draws.push([a, b, l, l.state, linkTip(l), (i - (pr.links.length - 1) / 2) * pr.pitch, i]));
-    }
-    let lowest = 0;                                    // how far down the bowed lines reach
-    for (const [a, b, l, ls, tip, off, nth] of draws) {
-      const [p, q] = a.y <= b.y ? [a, b] : [b, a];
-      const level = q.y - p.y < p.h + 10;              // side by side: the line bows below so it does not run through boxes
-      const side = level ? 0 : off, bow = 58 + nth * 56;
-      const x1 = p.x + p.w / 2 + side, x2 = q.x + q.w / 2 + side, y1 = p.y + p.h, y2 = level ? q.y + q.h : q.y;
-      const path = level ? `M${x1},${y1} Q${(x1 + x2) / 2},${Math.max(y1, y2) + bow} ${x2},${y2}` : `M${x1},${y1} L${x2},${y2}`;
-      if (level) lowest = Math.max(lowest, Math.max(y1, y2) + bow / 2 + 14);
+    const { wires, lowest } = route(lay, at);
+    for (const w of wires) {
+      const l = w.l, tip = l ? linkTip(l) : w.block.title;
+      const path = w.level ? `M${w.x1},${w.y1} Q${w.cx},${w.cy} ${w.x2},${w.y2}` : `M${w.x1},${w.y1} L${w.x2},${w.y2}`;
       lines.push(sv("g", { class: l ? "link" : "", onclick: l && ((l.a_ports || []).length || (l.b_ports || []).length) ? openLink(l) : null },
-        sv("title", {}, tip), sv("path", { d: path, class: edgeCls(l, ls) }), sv("path", { d: path, class: "hit" })));
-      if (!l) continue;
-      const along = (f) => (level ? { x: x1 + (x2 - x1) * f, y: Math.max(y1, y2) + bow * 2 * f * (1 - f) } : { x: x1 + (x2 - x1) * f, y: y1 + (y2 - y1) * f });
-      const flip = p !== at.get(l.a);
-      const upper = portText(flip ? l.b_ports : l.a_ports), lower = portText(flip ? l.a_ports : l.b_ports);
-      const mid = midRows(l);
-      // the upper end's name sits far enough down that the labels of a fan of links do not run into each other
-      const put = (t, f, dy) => { if (t) { const m = along(f); chip(m.x, m.y + (dy || 0), t); } };
-      put(upper, level ? .14 : mid.length ? .26 : .56);
-      mid.forEach((t, i) => put(t, level ? .5 : .57, (i - (mid.length - 1) / 2) * 13));
-      put(lower, .87);
+        sv("title", {}, tip), sv("path", { d: path, class: edgeCls(l, w.state) }), sv("path", { d: path, class: "hit" })));
+      for (const t of w.labels) chip(t.x, t.y, t.text);
     }
 
     const boxShape = (f, x, y, w, h_, dragId, link, ports = []) => {
@@ -322,7 +339,7 @@ const NetMap = (() => {
           onkeydown: (e) => { if (e.key === "Enter") { if (t.shown) open.delete(b.id); else open.add(b.id); render(); } } }, t.shown ? "fold" : "show names"));
       }
       const top = b.y + PAD + 18;
-      t.boxes.forEach((m, i) => g.append(boxShape(m.f, b.x + (b.w - t.bw) / 2 + (i % t.cols) * (BW + BG), top + Math.floor(i / t.cols) * (t.each + BG), BW, t.each, null, m.link, portRows(m))));
+      t.boxes.forEach((m, i) => { const q = memberAt(b, i); g.append(boxShape(m.f, q.x, q.y, q.w, q.h, null, m.link, portRows(m))); });
       const dy = top + (t.bh ? t.bh + BG + 2 : 0);
       t.dots.forEach((m, i) => g.append(sv("g", { class: "shape dotsq " + m.f.cls + (m.f.hit ? "" : " dim"), tabindex: "0", role: "button", "aria-label": m.f.name,
         onclick: () => { if (m.f.n.device) NMS.open(m.f.n.device); },
@@ -409,6 +426,82 @@ const NetMap = (() => {
     wrap.scrollTop += r1.top + uy * s1 - e.clientY;
   }
 
+  function save(name, type, text) {
+    const url = URL.createObjectURL(new Blob([text], { type }));
+    const a = h("a", { href: url, download: name });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  // the map as a draw.io (diagrams.net) diagram, to edit there: every device by name (groups opened), lines joined to their
+  // boxes so that they follow when one is moved, and the interface names as labels of their lines
+  const DIO = { "st-ok": "fillColor=#d5e8d4;strokeColor=#82b366;", "st-warn": "fillColor=#fff2cc;strokeColor=#d6b656;", "st-bad": "fillColor=#f8cecc;strokeColor=#b85450;",
+    "st-idle": "fillColor=#f5f5f5;strokeColor=#666666;", "st-paused": "fillColor=#ffffff;strokeColor=#666666;dashed=1;",
+    subnet: "fillColor=#dae8fc;strokeColor=#6c8ebf;arcSize=50;", internet: "shape=cloud;fillColor=#dae8fc;strokeColor=#6c8ebf;" };
+  function exportDrawIO() {
+    const st = cur && state_();
+    if (!st || !st.data) return;
+    openAll = true;
+    let lay, at;
+    try { ({ lay, at } = arrange(st.data, st)); } finally { openAll = false; }
+    if (!lay.boxes.length) return;
+    const { wires } = route(lay, at);
+    const dx = 20 - Math.min(...lay.boxes.map((b) => b.x)), dy = 20 - Math.min(...lay.boxes.map((b) => b.y));
+
+    const doc = document.implementation.createDocument(null, "mxfile");
+    const add = (parent, tag, attrs) => {
+      const el = doc.createElement(tag);
+      for (const [k, v] of Object.entries(attrs || {})) el.setAttribute(k, v);
+      parent.appendChild(el);
+      return el;
+    };
+    doc.documentElement.setAttribute("host", "InsightDirector");
+    const model = add(add(doc.documentElement, "diagram", { id: "layer" + cur.layer, name: "Layer " + cur.layer }), "mxGraphModel", { grid: "1", gridSize: "10" });
+    const root = add(model, "root");
+    add(root, "mxCell", { id: "0" });
+    add(root, "mxCell", { id: "1", parent: "0" });
+    let n = 1;
+    const cell = (attrs, geo) => {
+      const id = "c" + ++n;
+      const c = add(root, "mxCell", { id, ...attrs });
+      return { id, geo: add(c, "mxGeometry", { ...geo, as: "geometry" }) };
+    };
+    const vertex = (value, style, x, y, w, h_, parent) => cell({ value, style, vertex: "1", parent: parent || "1" },
+      { x: Math.round(x), y: Math.round(y), width: Math.round(w), height: Math.round(h_) }).id;
+    const device = (f, x, y, w, h_, ports, parent) => {
+      let look = DIO[f.cls] || (f.n.kind === "external" ? DIO["st-paused"] : "fillColor=#ffffff;strokeColor=#666666;");
+      if (f.border.includes("al-bad")) look += "strokeColor=#b85450;strokeWidth=2;";
+      else if (f.border.includes("al-warn")) look += "strokeColor=#d6b656;strokeWidth=2;";
+      return vertex([f.name, f.sub, ...ports].filter(Boolean).join("\n"), "rounded=1;whiteSpace=wrap;html=0;fontSize=11;fontColor=#000000;" + look, x, y, w, h_, parent);
+    };
+
+    const ids = new Map();                             // node or group id → its cell
+    for (const b of lay.boxes) {
+      const t = b.t;
+      if (!t.isBlock) { ids.set(b.id, device(t.f, b.x + dx, b.y + dy, b.w, b.h, [])); continue; }
+      const group = vertex(t.title, "html=0;fillColor=none;strokeColor=#999999;verticalAlign=top;align=left;spacingLeft=8;fontSize=11;container=1;collapsible=0;", b.x + dx, b.y + dy, b.w, b.h);
+      ids.set(b.id, group);
+      t.boxes.forEach((m, i) => { const q = memberAt(b, i); device(m.f, q.x - b.x, q.y - b.y, q.w, q.h, portRows(m), group); });
+    }
+    const share = (x, box) => Math.round(Math.max(0, Math.min(1, (x - box.x) / box.w)) * 1000) / 1000;
+    for (const w of wires) {
+      let style = "endArrow=none;html=0;fontSize=10;exitX=" + share(w.x1, w.p) + ";exitY=1;exitDx=0;exitDy=0;entryX=" + share(w.x2, w.q) + ";entryY=" + (w.level ? 1 : 0) + ";entryDx=0;entryDy=0;";
+      style += w.state === "bad" ? "strokeColor=#b85450;" : w.state === "warn" ? "strokeColor=#d6b656;" : "strokeColor=#666666;";
+      if (w.l && w.l.kind === "session") style += "dashed=1;";
+      if (w.level) style += "curved=1;";
+      const edge = cell({ value: "", style, edge: "1", parent: "1", source: ids.get(w.p.id), target: ids.get(w.q.id) }, { relative: "1" });
+      if (w.level) add(add(edge.geo, "Array", { as: "points" }), "mxPoint", { x: Math.round(w.cx + dx), y: Math.round(w.cy + dy) });
+      for (const t of w.labels) {
+        const label = add(root, "mxCell", { id: "c" + ++n, value: t.text, style: "edgeLabel;html=0;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=10;", vertex: "1", connectable: "0", parent: edge.id });
+        const geo = add(label, "mxGeometry", { x: Math.round((2 * t.f - 1) * 100) / 100, relative: "1", as: "geometry" });
+        add(geo, "mxPoint", { x: "0", y: Math.round(t.dy), as: "offset" });
+      }
+    }
+    // a line break inside a value has to be written as a character reference: a bare one is read back as a space
+    const xml = new XMLSerializer().serializeToString(doc).replace(/\n/g, "&#10;");
+    save("layer" + cur.layer + "-gateway" + cur.gid + ".drawio", "application/xml", xml);
+  }
+
   // the picture as a file of its own: the styles the page gives it are written into it
   function exportSVG() {
     const svg = cur && cur.wrap.querySelector("svg");
@@ -427,10 +520,7 @@ const NetMap = (() => {
     const bg = sv("rect", { x, y, width: w, height: ht });
     bg.style.fill = getComputedStyle(cur.root.closest(".cv-card")).backgroundColor;
     copy.insertBefore(bg, copy.firstChild);
-    const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(copy)], { type: "image/svg+xml" }));
-    const a = h("a", { href: url, download: "layer" + cur.layer + "-gateway" + cur.gid + ".svg" });
-    document.body.append(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    save("layer" + cur.layer + "-gateway" + cur.gid + ".svg", "image/svg+xml", new XMLSerializer().serializeToString(copy));
   }
 
   async function fetchMap(st, gid, layer) {
@@ -455,8 +545,9 @@ const NetMap = (() => {
         const root = h("div", { class: "map-root" },
           h("div", { class: "map-bar" }, h("span", { class: "map-info muted small" }),
             h("button", { type: "button", class: "btn small", title: "Fit the drawing to the window again (or use the mouse wheel to zoom)", onclick: () => { state_().zoom = null; if (cur.size) cur.size(); } }, "Fit"),
-            h("button", { type: "button", class: "btn small", title: "Forget where boxes were dragged to (kept in this browser)", onclick: () => { const s = state_(); s.pos = {}; s.zoom = null; open.clear(); store(posKey(), null); render(true); } }, "Reset layout"),
-            h("button", { type: "button", class: "btn small", onclick: exportSVG }, "Export SVG")),
+            h("button", { type: "button", class: "btn small", title: "Forget where boxes were dragged to (kept in this browser)", onclick: () => { const s = state_(); s.pos = {}; s.zoom = null; open.clear(); store(posKey(), null); render(true); } }, "Reset"),
+            h("button", { type: "button", class: "btn small", title: "Save the picture as an SVG file", onclick: exportSVG }, "SVG"),
+            h("button", { type: "button", class: "btn small", title: "Save as a diagram to edit in draw.io (diagrams.net)", onclick: exportDrawIO }, "draw.io")),
           wrap);
         clear(host); host.append(root);
         cur = { host, gid, layer, look, root, wrap, sig: "", drag: false, moved: false };

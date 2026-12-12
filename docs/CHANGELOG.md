@@ -1,5 +1,34 @@
 # Changelog
 
+## [v314] - 2026-12-12 — Maps: the draw.io button is spelled draw.io
+
+### Changed
+- The map button **DrawIO** is now **draw.io**, in the help too.
+
+### Verified
+- `gofmt`, `go vet` and `go test -race`, vet and test with cgo off, cross-builds for amd64, arm64, arm, 386 and riscv64, and `node --check` on all scripts.
+- A live daemon with real PAM: a member of the group gets in; a wrong password, a user outside the group and root are refused with the same message.
+
+### Not verified
+- The button was not looked at in a browser; only its label changed.
+- The draw.io files were not opened in draw.io or any other diagram program.
+
+## [v313] - 2026-12-12 — Maps: DrawIO export
+
+### Added
+- **DrawIO** on Layer 2 and Layer 3 saves the map as a draw.io (diagrams.net) file to edit: every device by name with groups opened, lines joined to their boxes, interface names on the lines.
+
+### Changed
+- The map buttons are **Fit**, **Reset**, **SVG** and **DrawIO**.
+
+### Verified
+- `gofmt`, `go vet` and `go test -race`, vet and test with cgo off, cross-builds for amd64, arm64, arm, 386 and riscv64, and `node --check` on all scripts.
+- Chromium, the web app on made-up data: the buttons; both DrawIO files download, parse as XML, have unique ids and every line has both of its boxes.
+
+### Not verified
+- The DrawIO files were not opened in draw.io or any other diagram program.
+- Not run against real devices.
+
 ## [v312] - 2026-12-12 — Maps: every link is its own line
 
 ### Changed
