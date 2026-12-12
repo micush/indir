@@ -35,6 +35,11 @@ const DATAVIEW = (() => {
   const statePill = (s) => h("span", { class: "pill " + stateClass(s) }, String(s));
   const onOff = (k) => /admin|enabl|status|active|shut/i.test(k);
   const fmtNum = (k, v) => (IDKEY.test(k) || !Number.isFinite(v) ? String(v) : v.toLocaleString());
+  // Cisco IOS-XE's BFD timers (Cisco-IOS-XE-bfd-oper) are microseconds and are shown in milliseconds.  Its model calls
+  // desired-min-tx-int and req-min-rx milliseconds, but a switch answers 100000 for "interval 100".
+  const USEC = /(^|\.)(desired-min-tx-int|req-min-rx|(local|remote)-min-(tx|rx)-int|common-tx-interval|hold-down-interval)$/;
+  const isUsec = (k, v) => USEC.test(k) && typeof v === "number";
+  const msText = (v) => (v / 1000).toLocaleString() + " ms";
   // a value as text, for the CSV and for a cell's tooltip
   function text(v) {
     if (v == null) return "";
@@ -46,7 +51,7 @@ const DATAVIEW = (() => {
   function cell(k, v) {
     if (v == null || v === "") return h("span", { class: "muted" }, "–");
     if (typeof v === "boolean") return onOff(k) ? h("span", { class: "pill " + (v ? "ok" : "") }, v ? "on" : "off") : h("span", { class: "pill " + (v ? "ok" : "") }, v ? "yes" : "no");
-    if (typeof v === "number") return fmtNum(k, v);
+    if (typeof v === "number") return isUsec(k, v) ? msText(v) : fmtNum(k, v);
     if (typeof v === "string") {
       if (STATEKEY.test(k) && v.length <= 24) return statePill(v);
       if (ADDR.test(v)) return h("span", { class: "mono" }, v);
@@ -119,7 +124,7 @@ const DATAVIEW = (() => {
     const score = (k) => (IMPORTANT.test(k) ? 0 : 1) + (varies(k) ? 0 : 2) + (k.includes(".") ? .5 : 0);
     return cols.map((k, i) => [k, score(k), i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map((x) => x[0]);
   }
-  const numericCol = (rows, k) => !IDKEY.test(k) && rows.some((r) => typeof r[k] === "number") && rows.every((r) => r[k] == null || r[k] === "" || typeof r[k] === "number") && new Set(rows.map((r) => r[k])).size > 1;
+  const numericCol = (rows, k) => !IDKEY.test(k) && !USEC.test(k) && rows.some((r) => typeof r[k] === "number") && rows.every((r) => r[k] == null || r[k] === "" || typeof r[k] === "number") && new Set(rows.map((r) => r[k])).size > 1;
 
   // ── charts ──
   const NS = "http://www.w3.org/2000/svg";
@@ -232,6 +237,8 @@ const DATAVIEW = (() => {
     if (!all.length) return null;
     let showAll = all.length <= MAXCOLS + 1, sortK = null, sortD = 1;
     const nums = new Set(all.filter((k) => numericCol(rows, k)));
+    const timers = new Set(all.filter((k) => rows.some((r) => isUsec(k, r[k]))));   // right-aligned like numbers, but no bar
+    const shown = (k, v) => (isUsec(k, v) ? msText(v) : text(v));
     const max = Object.fromEntries([...nums].map((k) => [k, Math.max(...rows.map((r) => Math.abs(r[k] || 0)))]));
     const box = h("div", { class: "scroll" });
     const pg = rows.length > PAGE_SIZES[0] ? pager(() => draw()) : null;   // a long table has a filter and pages in its header
@@ -239,8 +246,8 @@ const DATAVIEW = (() => {
       const cols = showAll ? all : all.slice(0, MAXCOLS);
       let rs = rows.slice();
       if (sortK) rs.sort((a, b) => { const x = a[sortK], y = b[sortK]; return (typeof x === "number" && typeof y === "number" ? x - y : text(x).localeCompare(text(y), undefined, { numeric: true })) * sortD; });
-      const head = cols.map((k) => h("th", { class: (nums.has(k) ? "num " : "") + "dv-sort", title: "Sort by " + title(k), onclick: () => { sortD = sortK === k ? -sortD : 1; sortK = k; draw(); } }, title(k), sortK === k ? (sortD > 0 ? " ▲" : " ▼") : ""));
-      if (pg) rs = pg.slice(rs, (r) => all.map((k) => text(r[k])).join(" "));
+      const head = cols.map((k) => h("th", { class: (nums.has(k) || timers.has(k) ? "num " : "") + "dv-sort", title: "Sort by " + title(k), onclick: () => { sortD = sortK === k ? -sortD : 1; sortK = k; draw(); } }, title(k), sortK === k ? (sortD > 0 ? " ▲" : " ▼") : ""));
+      if (pg) rs = pg.slice(rs, (r) => all.map((k) => shown(k, r[k])).join(" "));
       const body = (pg ? rs : rs.slice(0, MAXROWS)).map((r) => h("tr", {}, cols.map((k) => {
         const v = r[k];
         if (nums.has(k) && typeof v === "number") {
@@ -263,7 +270,7 @@ const DATAVIEW = (() => {
       rows.forEach((r) => { const s = r[sk] == null ? "none" : typeof r[sk] === "boolean" ? (r[sk] ? "on" : "off") : r[sk]; c.set(s, (c.get(s) || 0) + 1); });
       summary = stackBar([...c.entries()].sort((a, b) => b[1] - a[1]), stateSeg);
     }
-    const csv = () => [all.map(title), ...rows.map((r) => all.map((k) => text(r[k])))];
+    const csv = () => [all.map(title), ...rows.map((r) => all.map((k) => shown(k, r[k])))];
     return { el: h("div", {}, summary, box), csv, count: rows.length, ctl: pg && pg.el };
   }
 

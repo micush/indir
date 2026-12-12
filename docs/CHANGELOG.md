@@ -1,5 +1,14 @@
 # Changelog
 
+## [v307] - 2026-12-12 — BFD timers in milliseconds
+
+### Changed
+- A Cisco IOS-XE switch's BFD timers were shown as the raw microsecond counts (100,000) with a bar behind them. They now read in milliseconds (100 ms), in the table and in its CSV, with no bar. Cisco's model calls desired-min-tx-int and req-min-rx milliseconds; the values a switch answers are microseconds. Bars on other numeric columns are unchanged.
+
+### Verified
+- `dataview.js` in jsdom with sample rows: 100000 and 250000 read "100 ms" and "250 ms", no bar, the same in the CSV. Not seen on a switch or in a full browser.
+- `gofmt`, `go vet` and `go test -race` pass, vet and tests also with cgo off; cross-builds for amd64, arm64, arm, 386 and riscv64. PAM sign-in was not re-checked (no server code changed).
+
 ## [v306] - 2026-12-12 — Notes save by themselves
 
 ### Changed
