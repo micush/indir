@@ -57,14 +57,10 @@ VIEWS.dashboard = (() => {
 
   // ── the health ring ──
   function healthRing(d, alerts) {
-    const counted = d.total - (d.states.off || 0);
     const openA = (alerts || []).filter((a) => !a.closed);
-    // a device that answers but has an open alert is not fully healthy: half a point for a warning, none for a critical one
-    const aSev = {};
-    openA.filter((a) => a.subject && !a.silenced_until).forEach((a) => { const n = a.subject.split(" ")[0]; aSev[n] = a.severity === "critical" && !a.acked ? 2 : Math.max(aSev[n] || 0, 1); });
-    let pen = 0;
-    (d.devices || []).forEach((x) => { if (x.state === "ok" && aSev[x.name]) pen += aSev[x.name] === 2 ? 1 : 0.5; });
-    const score = counted ? Math.max(0, ((d.states.ok || 0) + 0.5 * (d.states.warn || 0) - pen) / counted) : 1;
+    const byDev = {};
+    openA.filter((a) => a.subject && !a.silenced_until).forEach((a) => { const n = a.subject.split(" ")[0]; (byDev[n] = byDev[n] || []).push(a); });
+    const why = NMS.health(d.devices || [], byDev), score = why.score;
     const pct = Math.round(score * 100), R = 78, C = 2 * Math.PI * R, g = uid("ring");
     const critA = openA.filter((a) => a.severity === "critical" && !a.acked && !a.silenced_until).length;
     let cls = !d.total ? "idle" : score >= 0.95 ? "ok" : score >= 0.75 ? "warn" : "bad";
@@ -77,22 +73,22 @@ VIEWS.dashboard = (() => {
       sweep(sv("circle", { cx: 100, cy: 100, r: R, class: "ring-val", stroke: "url(#" + g + ")", "stroke-dasharray": C, transform: "rotate(-90 100 100)" }), C, C * (1 - score)),
       sv("text", { x: 100, y: 104, class: "ring-pct" }, d.total ? pct + "%" : "–"),
       sv("text", { x: 100, y: 130, class: "ring-cap" }, "HEALTH"));
-    const need = (d.states.bad || 0) + (d.states.orphan || 0) + (d.states.warn || 0);
+    const need = why.lowering, notAll = (d.states.bad || 0) + (d.states.orphan || 0) + (d.states.warn || 0);
     const head = !d.total ? "No devices yet" : need ? need + " of " + d.total + " need attention" : openA.length ? openA.length + (openA.length === 1 ? " alert needs" : " alerts need") + " attention" : "All " + d.total + " devices answering";
-    const sub = !d.total ? "Right-click a gateway on Topology ▸ Add ▸ Device." : (need || !openA.length ? "" : "All " + d.total + " devices answering · ") + "Polled every " + d.poll_s + " s across the cluster · updated " + hhmm(d.at);
+    const sub = !d.total ? "Right-click a gateway on Topology ▸ Add ▸ Device." : (notAll || !openA.length ? "" : "All " + d.total + " devices answering · ") + "Polled every " + d.poll_s + " s across the cluster · updated " + hhmm(d.at);
     // the whole card opens Devices ▸ All devices (with no devices yet, its button opens Topology instead)
     const c = card("dash-hero span-4", null, null, h("div", { class: "dash-hero-in" }, h("div", { class: "dash-glow st-" + cls }), svg,
-      h("div", { class: "dash-hero-text" }, h("div", { class: "dash-hero-h" }, head), h("div", { class: "dash-hero-s" }, sub),
+      h("div", { class: "dash-hero-text" }, h("div", { class: "dash-hero-h" }, head), NMS.healthWhy(why.parts, (q) => VIEWS.devices.all(q)), h("div", { class: "dash-hero-s" }, sub),
         !d.total ? h("button", { type: "button", class: "btn primary", onclick: () => selectTab("topology") }, "Open Topology") : null)));
     if (d.total) {
       const go = () => VIEWS.devices.all();
       c.classList.add("dash-click");
-      c.setAttribute("role", "link");
+      c.setAttribute("role", why.parts.length ? "group" : "link");   // with its own buttons inside, the card is not one link
       c.setAttribute("tabindex", "0");
       c.setAttribute("title", "Open Devices");
       c.setAttribute("aria-label", head + ": open all devices");
       c.addEventListener("click", go);
-      c.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
+      c.addEventListener("keydown", (e) => { if (e.target !== c) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
     }
     return c;
   }

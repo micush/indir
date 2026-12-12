@@ -1,5 +1,22 @@
 # Changelog
 
+## [v310] - 2026-12-12 — The health card says what lowers the score
+
+### Fixed
+- The health card of the Dashboard and of Devices could read "1 of 283 need attention" beside 89 %: the headline left out devices with open alerts and devices not polled yet, which the score counts. The headline now counts every device that lowers the score.
+- The **Not answering** tile on Devices listed the wrong devices: the filter read its words as NOT "answering". The tiles now filter by `is:down`, `is:answering`, `is:partly` and `is:nopoller`.
+
+### Added
+- Under the headline, what lowers the score (not answering, no poller, critical alerts, partly answering, other alerts, not polled yet), each a button that lists those devices.
+- The help says how the score counts alerts.
+
+### Verified
+- `gofmt`, `go vet` and `go test -race` pass, vet and test also with cgo off; cross-builds for amd64, arm64, arm, 386 and riscv64; `node --check` on the changed scripts.
+- Chromium, dark and light, the web app on made-up data (283 devices, 1 down, 33 with alerts): both cards, each button, the four tiles, the click on the card.
+
+### Not verified
+- Not run against a live daemon; sign-in (PAM) was not checked again, nothing there changed.
+
 ## [v309] - 2026-12-12 — Addresses in the Datacenter Manager inventory
 
 ### Fixed

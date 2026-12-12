@@ -24,7 +24,7 @@ const INDIR_HELP = {
       ["ul", ["See whether the network is well, and which devices are not, without opening a page.", "Click a device, an interface or an event to open its device; click a gateway to open it on Topology."]],
       ["h", "What is on it"],
       ["ul", [
-        "**Health**: how many devices need attention, and the share answering (a device answering in part counts half; paused ones do not count). Green from 95 %, amber from 75 %, red under that.",
+        "**Health**: the share of the devices that are well. A device that is not answering, has no poller or is not polled yet counts nothing; one answering in part counts half; one that answers but has an open alert counts half, or nothing when the alert is critical and not acknowledged. Silenced alerts and paused devices do not count. Under the headline is what lowers the figure: click a part to list those devices. Green from 95 % (amber or red while an alert is open), amber from 75 %, red under that.",
         "**Tiles**: vendors (how many devices each has, and a bar split by them), interfaces up, throughput now, routing sessions (BGP, OSPF, BFD), SLA probes and open alerts. Click **Vendors** or **Open alerts** to go to that page.",
         "**Throughput**: what every device's physical interfaces carried over the last 6 hours, in above the line and out below it, in 5-minute steps. Point at it for the figures at that time.",
         "**Device map**: every device as a tile, the ones with a problem first (a red one pulses), with its platform. Hover for the details, traffic, CPU and memory included; click to open its page.",

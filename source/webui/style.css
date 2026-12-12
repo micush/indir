@@ -1110,6 +1110,11 @@ td.dv-memtrack .dv-track { display: block; }
 .dash-hero-text { position: relative; min-width: 0; }
 .dash-hero-h { font-size: 1.25rem; font-weight: 750; line-height: 1.25; margin-bottom: .35rem; }
 .dash-hero-s { color: var(--muted); font-size: .85rem; margin-bottom: .6rem; }
+.dash-why { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .45rem; }
+button.dash-why-b { font: inherit; font-size: .8rem; font-weight: 600; cursor: pointer; border-radius: 999px; padding: .1rem .6rem; background: none; color: inherit; border: 1px solid var(--muted); }
+button.dash-why-b.bad { border-color: var(--bad); color: var(--bad); }
+button.dash-why-b.warn { border-color: var(--warn); color: var(--warn); }
+button.dash-why-b:hover { text-decoration: underline; }
 
 /* the tiles */
 .dash-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
