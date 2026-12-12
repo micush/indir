@@ -1,5 +1,13 @@
 # Changelog
 
+## [v304] - 2026-12-12 — The + at the right edge
+
+### Fixed
+- The + of the devices list sat next to the download button; it is at the right edge of the card now (as the + is not given the space by the header's spacer, it takes it with its own margin).
+
+### Not verified
+- In a browser on your screen; style change only.
+
 ## [v303] - 2026-12-12 — A + on the devices list
 
 ### Added

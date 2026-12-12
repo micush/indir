@@ -1276,7 +1276,7 @@ table.nmsports td.addrs { font-family: var(--mono); font-size: .8rem; line-heigh
 .devdash .dash-tile { cursor: pointer; }
 .devdash .dash-tile.on { border-color: var(--c); box-shadow: 0 0 0 2px color-mix(in srgb, var(--c) 35%, transparent); }
 .devdash .devlist .dash-head { align-items: center; }
-button.iconbtn { min-width: 2.1rem; padding: .25rem .5rem; font-size: 1.25rem; line-height: 1; font-weight: 600; }
+button.iconbtn { margin-left: auto; min-width: 2.1rem; padding: .25rem .5rem; font-size: 1.25rem; line-height: 1; font-weight: 600; }
 .devdash .devlist .policy-bar { margin-bottom: .9rem; }
 .devcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(15.5rem, 1fr)); gap: .8rem; }
 .devcard { --c: var(--muted); position: relative; display: flex; flex-direction: column; gap: .35rem; text-align: left; font: inherit; color: inherit; cursor: pointer;
