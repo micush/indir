@@ -575,6 +575,17 @@ func (s *Service) IfTagsOf(name string) map[string][]string {
 	return nil
 }
 
+// NotesOf is the free text kept on a device (Notes tab).
+func (s *Service) NotesOf(name string) string {
+	devs, _, _ := s.inventory()
+	for _, d := range devs {
+		if d.Name == name {
+			return d.Notes
+		}
+	}
+	return ""
+}
+
 // PortChecksOf are the ports a device is tested on (TCP tab).
 func (s *Service) PortChecksOf(name string) []device.PortCheck {
 	devs, _, _ := s.inventory()

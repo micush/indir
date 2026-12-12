@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"indir/device"
+	"indir/internal/core"
 )
 
 func searchSnap() *Snapshot {
@@ -145,5 +146,27 @@ func TestContainsFold(t *testing.T) {
 		if got, want := containsFold(c[0], c[1]), strings.Contains(strings.ToLower(c[0]), c[1]); got != want {
 			t.Errorf("containsFold(%q, %q) = %v, want %v", c[0], c[1], got, want)
 		}
+	}
+}
+
+func TestSearchNotes(t *testing.T) {
+	s, err := NewService(nil, nil, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.invFn = func() ([]device.Device, map[string]device.Credential, []core.GroupConfig) {
+		return []device.Device{{Name: "sw1", Platform: "iosxe", Address: "10.0.0.1", Notes: "Rack 4, U12\nCircuit ID ABC-123 with the carrier\n\nspare optics in the cabinet"},
+			{Name: "sw2", Platform: "iosxe", Address: "10.0.0.2"}}, nil, nil
+	}
+	snaps := []*Snapshot{{Device: "sw1"}, {Device: "sw2"}}
+	h := s.searchNotes(snaps, ParseQuery("circuit abc-123"))
+	if len(h) != 1 || h[0].Kind != "note" || h[0].Device != "sw1" || h[0].Tab != "Notes" || !strings.Contains(h[0].Text, "ABC-123") || h[0].Find != h[0].Text {
+		t.Fatalf("notes search: %+v", h)
+	}
+	if h := s.searchNotes(snaps, ParseQuery("circuit cabinet")); len(h) != 0 {
+		t.Errorf("words from two lines found as one thing: %+v", h)
+	}
+	if h := s.searchNotes([]*Snapshot{{Device: "sw2"}}, ParseQuery("rack")); len(h) != 0 {
+		t.Errorf("a device without notes: %+v", h)
 	}
 }

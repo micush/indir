@@ -64,6 +64,8 @@ type invSet struct {
 	LinkRates map[string]*device.LinkRate `json:"link_rates"`
 	// IfTags sets (a list) or clears (null or empty) the tags of interfaces: {"Te0/0/1": ["transit", "acme"]}
 	IfTags map[string][]string `json:"if_tags"`
+	// Notes replaces the device's free-text notes (an empty string clears them)
+	Notes *string `json:"notes"`
 	// PortChecks replaces the list of ports tested (an empty list clears it)
 	PortChecks *[]device.PortCheck `json:"port_checks"`
 	// ReplaceServices says that options.services is meant to replace the list (the Edit dialog, a script).  Without it a list that
@@ -268,7 +270,7 @@ func applyInvChange(dc *core.DaemonConfig, ch InvChange) (string, string, error)
 		if err := json.Unmarshal(ch.Set, &probe); err != nil || len(probe) == 0 {
 			return "", "", errors.New("change: set holds the fields to change")
 		}
-		return "", "", errors.New("change: set takes new_name, platform, address, port, credential, tags, add_tags, remove_tags, options, add_services, remove_services, insecure, ca_pem, disabled, poll_node, poll_s")
+		return "", "", errors.New("change: set takes new_name, platform, address, port, credential, tags, add_tags, remove_tags, options, add_services, remove_services, insecure, ca_pem, disabled, poll_node, poll_s, notes")
 	}
 	var did []string
 	str := func(field string, dst *string, v *string) {
@@ -354,6 +356,13 @@ func applyInvChange(dc *core.DaemonConfig, ch InvChange) (string, string, error)
 			v := strings.Join(keep, ",")
 			s.Options["services"] = &v
 		}
+	}
+	if s.Notes != nil {
+		if len(*s.Notes) > device.MaxNotes {
+			return "", "", fmt.Errorf("notes: up to %d bytes", device.MaxNotes)
+		}
+		d.Notes = *s.Notes
+		did = append(did, "notes")
 	}
 	if s.PortChecks != nil {
 		d.PortChecks = append([]device.PortCheck(nil), (*s.PortChecks)...)

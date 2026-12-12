@@ -64,10 +64,15 @@ type Device struct {
 	IfTags map[string][]string `json:"if_tags,omitempty"`
 	// PortChecks are the TCP ports the polling node tries to connect to on the device's address every poll (TCP tab).
 	PortChecks []PortCheck `json:"port_checks,omitempty"`
+	// Notes is free text the operator keeps on the device (Notes tab, found by the global search).
+	Notes string `json:"notes,omitempty"`
 	// Unattached is set only on the copies the daemon works with (DaemonConfig.effectiveDevices), never saved: the device is on no
 	// gateway, so it reads as Disabled too (never contacted).
 	Unattached bool `json:"unattached,omitempty"`
 }
+
+// MaxNotes is the most bytes of notes one device keeps.
+const MaxNotes = 64 << 10
 
 // PortCheck is a port to test: a connection to Proto/Port on the device's address.  Only tcp can be tested (a closed udp port is
 // silent, as an open one often is).
@@ -304,6 +309,9 @@ func Validate(devs []Device, creds []Credential) error {
 		}
 		if len(d.PollNode) > 128 || strings.ContainsAny(d.PollNode, " \t,") {
 			return fmt.Errorf("device %s: poll_node: one node's ID or host name", d.Name)
+		}
+		if len(d.Notes) > MaxNotes {
+			return fmt.Errorf("device %s: notes: up to %d bytes", d.Name, MaxNotes)
 		}
 		if len(d.PortChecks) > 64 {
 			return fmt.Errorf("device %s: up to 64 port checks", d.Name)

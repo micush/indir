@@ -29,6 +29,7 @@ import (
 //	inventory  component name, description, model, serial, vendor, revisions            (Inventory)
 //	probe      SLA probe ID, tag, type, target                                           (SLA)
 //	mac, arp   the MAC table (MAC address, VLAN, port), the ARP and neighbor table (IP, MAC, interface), and VLANs (Layer 2)
+//	note       the lines of the free-text notes of a device                                (Notes)
 //	event      what changed, the last 7 days                                              (Events)
 //
 // A query is words that must all be found in the same thing, case ignored.  An address (10.1.2.3) also finds the interfaces
@@ -496,8 +497,43 @@ func (s *Service) searchHere(q Query) []Hit {
 	for _, p := range parts {
 		out = append(out, p...)
 	}
+	out = append(out, s.searchNotes(snaps, q)...)
 	now := time.Now().Unix()
 	out = append(out, SearchEvents(s.Store.recentEvents(now), q)...)
+	return out
+}
+
+// searchNotes finds the lines of the free-text notes (Notes tab) of the devices whose snapshots this node searches, as the snapshots
+// are, so the node asked does not find a device's notes twice.
+func (s *Service) searchNotes(snaps []*Snapshot, q Query) []Hit {
+	devs, _, _ := s.inventory()
+	notes := map[string]string{}
+	for _, d := range devs {
+		if d.Notes != "" {
+			notes[d.Name] = d.Notes
+		}
+	}
+	var out []Hit
+	for _, sn := range snaps {
+		n, ok := notes[sn.Device]
+		if !ok {
+			continue
+		}
+		hits := 0
+		for _, line := range strings.Split(n, "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" || hits >= 5 {
+				continue
+			}
+			if sc := q.score(line); sc > 0 {
+				if r := []rune(line); len(r) > 200 {
+					line = string(r[:200])
+				}
+				out = append(out, Hit{Kind: "note", Device: sn.Device, Tab: "Notes", Title: "Notes", Text: line, Find: line, Score: sc})
+				hits++
+			}
+		}
+	}
 	return out
 }
 

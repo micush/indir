@@ -1,5 +1,31 @@
 # Changelog
 
+## [v303] - 2026-12-12 — A + on the devices list
+
+### Added
+- A **+** at the top right of the All devices card opens the Add device dialog (the one of right-click ▸ Add). A read-only account does not see it. The empty list says to use it.
+
+### Verified
+- In a browser (stubbed API): one + for a read/write session, it opens Add device; none for a read-only session. `node --check`; no Go changed since v302.
+
+### Not verified
+- On a cluster.
+
+## [v302] - 2026-12-12 — Notes tab on every device; cards stay still
+
+### Added
+- A **Notes** tab, the last one, on every device: a free-text box (up to 64 KB). It saves when you leave the box, on Save, or with Ctrl+S; what is typed and not yet saved stays through a redraw. The text is the device's `notes` in the inventory, so every node has it and the cluster's configuration history records that it changed (not the text). A read-only account can read it.
+- The global search finds the lines of the notes (kind Note); picking one opens the Notes tab and lights the line.
+
+### Changed
+- Cards no longer move up when the pointer is over them (statistics, dashboard cards and tiles, device cards, gateways, query tiles); the shadow and border colour stay.
+
+### Verified
+- Tests: a change sets, keeps, refuses (too long) and clears the notes; the search finds a line of the notes, not words from two lines, not a device without notes. In a browser (stubbed API): Notes is the last tab, it shows the saved text, typing marks "Not saved", leaving the tab saves it (`notes` posted) and the text is there on return. `gofmt`, `go vet`, builds, full `go test`, race test.
+
+### Not verified
+- On a cluster.
+
 ## [v301] - 2026-12-11 — Search: less work per row, all cores
 
 ### Changed

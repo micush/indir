@@ -306,11 +306,12 @@ VIEWS.devices = (() => {
     const viewBtn = (v, label) => h("button", { type: "button", class: "seg", "aria-pressed": kept.view === v ? "true" : "false",
       onclick: () => { if (kept.view === v) return; kept.view = v; try { localStorage.setItem("indir.devices.view", v); } catch (_) { /* a browser that keeps nothing */ } drawList(); } }, label);
     fill();
-    const empty = rows.length ? null : h("div", { class: "dash-empty" }, "No devices yet. Add them under Configure ▸ Devices, each on the gateway whose nodes should poll it.");
+    const empty = rows.length ? null : h("div", { class: "dash-empty" }, "No devices yet. Add one with the + above (or under Configure ▸ Devices), on the gateway whose nodes should poll it.");
     const listCard = h("section", { class: "dash-card span-12 devlist" },
       h("header", { class: "dash-head" }, h("h2", {}, "All devices"), h("span", { class: "dash-sub" }, "click one to open it"), h("span", { class: "grow" }),
         h("span", { class: "segs", role: "group", "aria-label": "View" }, viewBtn("cards", "Cards"), viewBtn("table", "Table")),
-        csvButton("Devices", () => [["Status", "Name", "Platform", "Address", "Make", "Model", "Serial", "Gateways", "Polling Node", "Last poll (UTC)", "Detail"], ...rows.map((r) => { const f = (r.snap && r.snap.facts) || {}; return [NMS.statusOf(r), r.name, r.platform, r.address, f.vendor || "", f.model || "", f.serial || "", (r.gateways || []).join(" "), nodeName(r.poller), r.snap && r.snap.at ? csvIso(r.snap.at) : "", (r.snap && r.snap.detail) || ""]; })])),
+        csvButton("Devices", () => [["Status", "Name", "Platform", "Address", "Make", "Model", "Serial", "Gateways", "Polling Node", "Last poll (UTC)", "Detail"], ...rows.map((r) => { const f = (r.snap && r.snap.facts) || {}; return [NMS.statusOf(r), r.name, r.platform, r.address, f.vendor || "", f.model || "", f.serial || "", (r.gateways || []).join(" "), nodeName(r.poller), r.snap && r.snap.at ? csvIso(r.snap.at) : "", (r.snap && r.snap.detail) || ""]; })]),
+        canEdit() ? h("button", { type: "button", class: "btn iconbtn", title: "Add a device", "aria-label": "Add a device", onclick: () => deviceDialog(null) }, "+") : null),
       h("div", { class: "policy-bar" }, filter, countEl, h("span", { class: "grow" }), pageBar),
       empty || (kept.view === "cards" ? cards : tableWrap));
     clear(body).append(h("div", { class: "dash devdash" + (listDrawn ? "" : " dash-in") }, hero, tiles, listCard));
@@ -614,7 +615,7 @@ VIEWS.devices = (() => {
     dev = name; devData = null; shownDev = null; kept.ifSel = ifName || null; kept.ifScroll = !!ifName; kept.probeSel = null; kept.portSel = null; draw(); load(); }
   function back() { dev = null; devData = null; shownDev = null; draw(); load(); }
   // Configs hold what the network keeps secret: only a read/write account is offered the tab (the server refuses a read-only one too)
-  const TABS = ["Health", "Interfaces", "Neighbors", "Layer 2", "SLA", "Services", "TCP", "Inventory", "Routing", "Wireless", "Flows", "Logs", "Polling", "Events", "Alerts"].concat(state.session && state.session.read_only ? [] : ["Configs"]);
+  const TABS = ["Health", "Interfaces", "Neighbors", "Layer 2", "SLA", "Services", "TCP", "Inventory", "Routing", "Wireless", "Flows", "Logs", "Polling", "Events", "Alerts"].concat(state.session && state.session.read_only ? [] : ["Configs"], ["Notes"]);
   // The page of a device is refreshed every 30 s.  That must not cost the reader the place: the scroll position, what was typed
   // in a filter box and where the cursor was are taken before the refresh and put back after it.
   function saveView() {
@@ -1433,6 +1434,36 @@ VIEWS.devices = (() => {
         const v = await alertsAll();
         if (fresh()) show(v);
       } catch (e) { if (fresh() && !have) fail(clear(el))(e); }
+      return;
+    }
+    case "Notes": {
+      // free text kept on the device (device.notes in the inventory, so every node has it); what is typed and not yet saved survives a redraw
+      const drafts = kept.notes || (kept.notes = {}), saved = (devData && devData.notes) || "";
+      const ta = h("textarea", { class: "nmsnotes", rows: 18, spellcheck: "true", "aria-label": "Notes on " + dev, placeholder: canEdit() ? "Anything you want to keep about this device." : "", readonly: !canEdit() });
+      ta.value = drafts[dev] !== undefined ? drafts[dev] : saved;
+      const stat = h("span", { class: "muted" }, "");
+      const dirty = () => ta.value !== ((devData && devData.notes) || "");
+      const mark = () => { stat.textContent = dirty() ? "Not saved" : ""; };
+      const btn = h("button", { type: "button", class: "btn", disabled: true }, "Save");
+      const save = async () => {
+        if (!dirty()) return;
+        const v = ta.value;
+        btn.disabled = true; stat.textContent = "Saving…";
+        try {
+          await invChange(dev, { notes: v });
+          if (devData) devData.notes = v;
+          if (drafts[dev] === v) delete drafts[dev];
+          stat.textContent = ta.value === v ? "Saved" : "Not saved";
+        } catch (e) { stat.textContent = e.message; btn.disabled = false; return; }
+        btn.disabled = !dirty();
+      };
+      ta.addEventListener("input", () => { drafts[dev] = ta.value; btn.disabled = !dirty(); mark(); });
+      ta.addEventListener("blur", save);
+      ta.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); save(); } });
+      btn.addEventListener("click", save);
+      btn.disabled = !dirty();
+      mark();
+      clear(el).append(h("div", { class: "card" }, h("header", { class: "bar" }, h("h2", {}, tc("Notes")), canEdit() ? h("span", { class: "nmsnotesbar" }, stat, btn) : null), h("div", { class: "body" }, ta)));
       return;
     }
     case "Configs": {
