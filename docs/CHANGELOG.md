@@ -1,5 +1,13 @@
 # Changelog
 
+## [v306] - 2026-12-12 — Notes save by themselves
+
+### Changed
+- The Notes tab has no Save button: the text is saved 0.8 s after the last key and when you leave the box or the tab, with "Saving…" and "Saved" beside the title, as the rest of the app saves.
+
+### Verified
+- In a browser (stubbed API): no button; nothing is posted while typing, one post after the pause, and the text is there on return.
+
 ## [v305] - 2026-12-12 — Device tabs on one row
 
 ### Fixed

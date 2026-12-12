@@ -1443,27 +1443,26 @@ VIEWS.devices = (() => {
       ta.value = drafts[dev] !== undefined ? drafts[dev] : saved;
       const stat = h("span", { class: "muted" }, "");
       const dirty = () => ta.value !== ((devData && devData.notes) || "");
-      const mark = () => { stat.textContent = dirty() ? "Not saved" : ""; };
-      const btn = h("button", { type: "button", class: "btn", disabled: true }, "Save");
+      let timer = null, busy = false;
       const save = async () => {
-        if (!dirty()) return;
+        clearTimeout(timer);
+        if (busy || !dirty()) return;
         const v = ta.value;
-        btn.disabled = true; stat.textContent = "Saving…";
+        busy = true; stat.textContent = "Saving…";
         try {
           await invChange(dev, { notes: v });
           if (devData) devData.notes = v;
           if (drafts[dev] === v) delete drafts[dev];
-          stat.textContent = ta.value === v ? "Saved" : "Not saved";
-        } catch (e) { stat.textContent = e.message; btn.disabled = false; return; }
-        btn.disabled = !dirty();
+          stat.textContent = ta.value === v ? "Saved" : "";
+        } catch (e) { stat.textContent = e.message; busy = false; return; }
+        busy = false;
+        if (dirty()) timer = setTimeout(save, 300);   // typed while it was saving
       };
-      ta.addEventListener("input", () => { drafts[dev] = ta.value; btn.disabled = !dirty(); mark(); });
+      // saved a moment after the last key, and on leaving the box or the tab: no Save button
+      ta.addEventListener("input", () => { drafts[dev] = ta.value; stat.textContent = ""; clearTimeout(timer); timer = setTimeout(save, 800); });
       ta.addEventListener("blur", save);
-      ta.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); save(); } });
-      btn.addEventListener("click", save);
-      btn.disabled = !dirty();
-      mark();
-      clear(el).append(h("div", { class: "card" }, h("header", { class: "bar" }, h("h2", {}, tc("Notes")), canEdit() ? h("span", { class: "nmsnotesbar" }, stat, btn) : null), h("div", { class: "body" }, ta)));
+      if (dirty() && canEdit()) timer = setTimeout(save, 800);   // a draft kept through a redraw
+      clear(el).append(h("div", { class: "card" }, h("header", { class: "bar" }, h("h2", {}, tc("Notes")), canEdit() ? h("span", { class: "nmsnotesbar" }, stat) : null), h("div", { class: "body" }, ta)));
       return;
     }
     case "Configs": {
