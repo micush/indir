@@ -166,3 +166,49 @@ func TestMapInternet(t *testing.T) {
 		t.Error("public address")
 	}
 }
+
+// Two devices joined by several links: every link is its own line, with its own two interfaces.
+func TestMapEveryLink(t *testing.T) {
+	devs := []MapDevice{{"fw", "fortios", "10.0.0.1", []int{1}}, {"sw", "iosxe", "10.0.0.2", []int{1}}}
+	nb := func(local, name, remote string) device.Neighbor {
+		return device.Neighbor{LocalPort: local, RemoteName: name, RemotePort: remote, Protocol: "lldp"}
+	}
+	ifc := func(name string, addrs ...string) MapIf { return MapIf{Name: name, Addresses: addrs} }
+	as := func(addr string, up bool) device.Peer {
+		return device.Peer{Protocol: "bgp", Address: addr, LocalAS: 65001, RemoteAS: 65001, Up: up}
+	}
+	data := map[string]MapData{
+		"fw": {Device: "fw", Hostname: "fw", Ifs: []MapIf{ifc("port3", "10.0.1.0/31", "2001:db8::/127"), ifc("port4", "10.0.1.2/31"), ifc("lo", "10.9.9.1/32")},
+			Neighbors: []device.Neighbor{nb("port3", "sw", "Gi1/0/26"), nb("port4", "sw", "Gi1/0/28")},
+			Peers:     []device.Peer{as("10.0.1.1", true), as("10.0.1.3", false), as("10.9.9.2", true)},
+			Defaults:  []MapRoute{{NextHop: "198.18.0.1", Interface: "wan1"}, {NextHop: "198.18.1.1", Interface: "wan2"}}},
+		"sw": {Device: "sw", Hostname: "sw", Ifs: []MapIf{ifc("Gi1/0/26", "10.0.1.1/31", "2001:db8::1/127"), ifc("Gi1/0/28", "10.0.1.3/31"), ifc("lo", "10.9.9.2/32")},
+			Peers: []device.Peer{as("10.9.9.1", true)}},
+	}
+	data["fw"] = func(d MapData) MapData {
+		d.Ifs = append(d.Ifs, ifc("wan1", "198.18.0.2/28"), ifc("wan2", "198.18.1.2/28"))
+		return d
+	}(data["fw"])
+	of := func(layer int, kind string) (got []MapLink) {
+		for _, l := range BuildMap(devs, data, 1, layer).Links {
+			if l.Kind == kind {
+				got = append(got, l)
+			}
+		}
+		return got
+	}
+	if c := of(2, "cable"); len(c) != 2 || len(c[0].APorts) != 1 || len(c[1].APorts) != 1 || c[0].Label != "" {
+		t.Errorf("two cables, two lines: %+v", c)
+	}
+	sub := of(3, "subnet")
+	if len(sub) != 2 || sub[0].Label != "10.0.1.0/31 · BGP" || sub[0].APorts[0] != "port3" || sub[0].BPorts[0] != "Gi1/0/26" || sub[0].State != "ok" ||
+		sub[1].Label != "10.0.1.2/31 · BGP" || sub[1].APorts[0] != "port4" || sub[1].BPorts[0] != "Gi1/0/28" || sub[1].State != "bad" {
+		t.Errorf("a line each, IPv4 and IPv6 of one link together, each with its own session: %+v", sub)
+	}
+	if s := of(3, "session"); len(s) != 1 || s[0].State != "ok" || len(s[0].Info) != 2 {
+		t.Errorf("the loopback session, as told by both ends, is one line of its own: %+v", s)
+	}
+	if i := of(2, "internet"); len(i) != 2 || i[0].BPorts[0] != "wan1" || i[1].BPorts[0] != "wan2" {
+		t.Errorf("both ways out: %+v", i)
+	}
+}

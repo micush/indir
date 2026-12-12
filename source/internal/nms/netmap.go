@@ -245,6 +245,8 @@ func put[K comparable](m map[K]map[string]bool, k K, v string) {
 }
 
 // virtualIf are interfaces whose addresses are a host's own business: the same ones exist on many hosts.
+var loopbackIf = regexp.MustCompile(`(?i)^(lo$|lo[0-9.]|loopback)`)
+
 var virtualIf = regexp.MustCompile(`(?i)^(lo|loopback|docker|br-|virbr|veth|cni|flannel|cali|kube|null)`)
 
 func parseAddr(s string) (netip.Addr, int, bool) {
@@ -397,6 +399,28 @@ func newMapIndex(devs []MapDevice, data map[string]MapData) *mapIndex {
 			}
 		}
 	}
+	// A loopback address names its device too (routing sessions run between them), unless several hold it (anycast).
+	loop := map[netip.Addr]map[string]bool{}
+	for _, d := range devs {
+		if x.alias[d.Name] != "" {
+			continue
+		}
+		for _, i := range data[d.Name].Ifs {
+			if !loopbackIf.MatchString(i.Name) {
+				continue
+			}
+			for _, s := range i.Addresses {
+				if a, _, ok := parseAddr(s); ok && usable(a) {
+					put(loop, a, d.Name)
+				}
+			}
+		}
+	}
+	for a, holders := range loop {
+		if len(holders) == 1 && x.byIP[a] == nil {
+			x.byIP[a] = holders
+		}
+	}
 	return x
 }
 
@@ -465,11 +489,24 @@ func public4(a netip.Addr) bool {
 	return a.Is4() && a.IsGlobalUnicast() && !a.IsPrivate() && !cgnat.Contains(a)
 }
 
-// internet says how a device is directly connected to the internet, "" when it is not.  Where the device's default routes are
+// wayOut is one direct connection of a device to the internet.
+type wayOut struct {
+	how, port string
+	down      bool
+}
+
+// internet says how a device is directly connected to the internet, nothing when it is not.  Where the device's default routes are
 // known, one of them must leave through an interface with a public address, or lead to a next hop that is public (or a
 // provider's shared range) and no device of ours.  A device that reports no default route counts by a public address of its own.
-func (x *mapIndex) internet(name string) (how, port string, down bool) {
+func (x *mapIndex) internet(name string) (ways []wayOut) {
 	d := x.data[name]
+	seen := map[string]bool{}
+	add := func(how, port string, down bool) {
+		if k := portKey(port); !seen[k] {
+			seen[k] = true
+			ways = append(ways, wayOut{how, port, down})
+		}
+	}
 	if len(d.Defaults) == 0 {
 		for _, i := range d.Ifs {
 			if virtualIf.MatchString(i.Name) {
@@ -477,12 +514,13 @@ func (x *mapIndex) internet(name string) (how, port string, down bool) {
 			}
 			for _, s := range i.Addresses {
 				if a, bits, ok := parseAddr(s); ok && public4(a) && bits != 32 {
-					return i.Name + " has the public address " + s, i.Name, i.Down
+					add(i.Name+" has the public address "+s, i.Name, i.Down)
 				}
 			}
 		}
-		return "", "", false
+		return ways
 	}
+routes:
 	for _, r := range d.Defaults {
 		k := portKey(r.Interface)
 		for _, i := range d.Ifs {
@@ -491,15 +529,16 @@ func (x *mapIndex) internet(name string) (how, port string, down bool) {
 			}
 			for _, s := range i.Addresses {
 				if a, _, ok := parseAddr(s); ok && public4(a) {
-					return "Default route out " + i.Name + " (" + s + ")", i.Name, i.Down
+					add("Default route out "+i.Name+" ("+s+")", i.Name, i.Down)
+					continue routes
 				}
 			}
 		}
 		if a, _, ok := parseAddr(r.NextHop); ok && (public4(a) || cgnat.Contains(a)) && len(x.byIP[a]) == 0 {
-			return "Default route to " + r.NextHop, x.ifName("d:"+name, r.Interface), false
+			add("Default route to "+r.NextHop, x.ifName("d:"+name, r.Interface), false)
 		}
 	}
-	return "", "", false
+	return ways
 }
 
 // addInternet hangs every device drawn that is directly connected to the internet under one "Internet" node.
@@ -513,21 +552,19 @@ func (b *mapBuild) addInternet(links []MapLink) []MapLink {
 	sort.Strings(names)
 	const id = "i:internet"
 	for _, n := range names {
-		how, port, down := b.x.internet(n)
-		if how == "" {
-			continue
+		for _, w := range b.x.internet(n) {
+			if b.nodes[id] == nil {
+				b.nodes[id] = &MapNode{ID: id, Kind: "internet", Name: "Internet"}
+			}
+			l := MapLink{A: id, B: "d:" + n, Kind: "internet", State: "ok", Info: []string{w.how}}
+			if w.port != "" {
+				l.BPorts = []string{w.port}
+			}
+			if w.down {
+				l.State = "bad"
+			}
+			links = append(links, l)
 		}
-		if b.nodes[id] == nil {
-			b.nodes[id] = &MapNode{ID: id, Kind: "internet", Name: "Internet"}
-		}
-		l := MapLink{A: id, B: "d:" + n, Kind: "internet", State: "ok", Info: []string{how}}
-		if port != "" {
-			l.BPorts = []string{port}
-		}
-		if down {
-			l.State = "bad"
-		}
-		links = append(links, l)
 	}
 	return links
 }
@@ -755,33 +792,16 @@ func (b *mapBuild) layer2(mine []string) []MapLink {
 			cables = append(cables, c)
 		}
 	}
-	links := map[string]*MapLink{}
-	var order []string
-	for _, c := range cables {
-		k := c.a + "\x00" + c.b
-		l := links[k]
-		if l == nil {
-			l = &MapLink{A: c.a, B: c.b, Kind: "cable", State: "ok"}
-			links[k] = l
-			order = append(order, k)
-		}
-		l.APorts, l.BPorts = append(l.APorts, x.ifName(c.a, c.pa)), append(l.BPorts, x.ifName(c.b, c.pb))
+	out := make([]MapLink, 0, len(cables))
+	for _, c := range cables { // every cable is a line of its own
+		l := MapLink{A: c.a, B: c.b, Kind: "cable", State: "ok", APorts: []string{x.ifName(c.a, c.pa)}, BPorts: []string{x.ifName(c.b, c.pb)}}
 		if x.portDown(strings.TrimPrefix(c.a, "d:"), c.pa) || x.portDown(strings.TrimPrefix(c.b, "d:"), c.pb) {
 			l.State = "bad"
 		}
-	}
-	out := make([]MapLink, 0, len(order))
-	for _, k := range order {
-		l := links[k]
-		if len(l.APorts) > 1 {
-			l.Label = strconv.Itoa(len(l.APorts)) + " links"
-		}
-		out = append(out, *l)
+		out = append(out, l)
 	}
 	return out
 }
-
-// ── layer 3 ──
 
 type member struct {
 	dev   string
@@ -1064,8 +1084,8 @@ func (b *mapBuild) layer3(mine []string) []MapLink {
 		}
 		return best
 	}
-	pair := map[[2]string]*tally{}  // two-member subnets and sessions without a shared subnet, by node IDs
-	spoke := map[[2]string]*tally{} // (device, subnet key): the sessions its membership of a shared subnet carries
+	pair := map[[2]string][]session{} // the sessions between two nodes
+	spoke := map[[2]string]*tally{}   // (device, subnet key): the sessions its membership of a shared subnet carries
 	at := func(m map[[2]string]*tally, k [2]string) *tally {
 		if m[k] == nil {
 			m[k] = newTally()
@@ -1091,7 +1111,8 @@ func (b *mapBuild) layer3(mine []string) []MapLink {
 			if n := b.nodes[id]; !containsStr(n.Info, s.peer.Address) && len(n.Info) < 12 {
 				n.Info = append(n.Info, s.peer.Address)
 			}
-			count(at(pair, ordered(b.dev(s.from), id)), s)
+			k := ordered(b.dev(s.from), id)
+			pair[k] = append(pair[k], s)
 			continue
 		}
 		g := shared(s.from, s.to, s.peer.Address)
@@ -1101,7 +1122,8 @@ func (b *mapBuild) layer3(mine []string) []MapLink {
 			count(at(spoke, [2]string{s.to, k}), s)
 			continue
 		}
-		count(at(pair, ordered(b.dev(s.from), b.dev(s.to))), s)
+		k := ordered(b.dev(s.from), b.dev(s.to))
+		pair[k] = append(pair[k], s)
 	}
 	out := []MapLink{} // the page reads a list, never null
 	keys := make([]string, 0, len(groups))
@@ -1109,7 +1131,6 @@ func (b *mapBuild) layer3(mine []string) []MapLink {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	used := map[[2]string]bool{}
 	for _, k := range keys {
 		g := groups[k]
 		var subs []string
@@ -1121,36 +1142,69 @@ func (b *mapBuild) layer3(mine []string) []MapLink {
 			return n + " " + strings.Join(dedupe(m.ifs), ", ") + ": " + strings.Join(dedupe(m.addrs), ", ")
 		}
 		if len(g.ids) == 2 {
-			a, c := b.dev(g.ids[0]), b.dev(g.ids[1])
-			key := ordered(a, c)
-			t := pair[key]
-			if t == nil {
-				t = newTally()
-			}
-			used[key] = true
-			label, v4 := subs[0], 0
-			for _, p := range g.prefixes {
-				if p.Addr().Is4() {
-					v4++
-				}
-			}
-			if v4 > 1 { // several links between the two, one line
-				label += " +" + strconv.Itoa(v4-1)
-			}
+			key := ordered(b.dev(g.ids[0]), b.dev(g.ids[1]))
 			first, second := g.ids[0], g.ids[1] // the members by the ends of the line
 			if "d:"+first != key[0] {
 				first, second = second, first
 			}
-			l := MapLink{A: key[0], B: key[1], APorts: ends(g.members[first].ifs), BPorts: ends(g.members[second].ifs), Kind: "subnet", State: stateOf(t.up, t.down), Label: label, Info: append([]string{strings.Join(subs, "  "), line(g.ids[0]), line(g.ids[1])}, t.lines...)}
-			if len(t.protos) > 0 {
-				l.Label += " · " + protoList(t)
-			} else if !g.members[g.ids[0]].down && !g.members[g.ids[1]].down {
-				l.State = "ok"
+			// every link is a line of its own: the subnets on one pair of interfaces (IPv4 and IPv6) are one link
+			type wire struct {
+				a, b         string
+				prefixes     []netip.Prefix
+				aDown, bDown bool
 			}
-			if g.members[g.ids[0]].down || g.members[g.ids[1]].down {
-				l.State = "bad"
+			var wires []*wire
+			byIfs := map[[2]string]*wire{}
+			for _, p := range g.prefixes {
+				ma, mb := nets[p][first], nets[p][second]
+				ia, ib := dedupe(ma.ifs), dedupe(mb.ifs)
+				for i := 0; i < max(len(ia), len(ib)); i++ {
+					ends := [2]string{ia[min(i, len(ia)-1)], ib[min(i, len(ib)-1)]}
+					w := byIfs[ends]
+					if w == nil {
+						w = &wire{a: ends[0], b: ends[1], aDown: true, bDown: true}
+						byIfs[ends] = w
+						wires = append(wires, w)
+					}
+					w.prefixes = append(w.prefixes, p)
+					w.aDown, w.bDown = w.aDown && ma.down, w.bDown && mb.down
+				}
 			}
-			out = append(out, l)
+			for _, w := range wires {
+				t := newTally()
+				var rest []session
+				for _, s := range pair[key] {
+					ip, _, ok := parseAddr(s.peer.Address)
+					if ok && (&subnetGroup{prefixes: w.prefixes}).holds(ip) {
+						count(t, s)
+					} else {
+						rest = append(rest, s)
+					}
+				}
+				pair[key] = rest
+				label := w.prefixes[0].String()
+				var subnets []string
+				for _, p := range w.prefixes {
+					subnets = append(subnets, p.String())
+				}
+				end := func(n, ifn string) string {
+					var addrs []string
+					for _, p := range w.prefixes {
+						addrs = append(addrs, nets[p][n].addrs...)
+					}
+					return n + " " + ifn + ": " + strings.Join(dedupe(addrs), ", ")
+				}
+				l := MapLink{A: key[0], B: key[1], APorts: []string{w.a}, BPorts: []string{w.b}, Kind: "subnet", State: "ok", Label: label,
+					Info: append([]string{strings.Join(subnets, "  "), end(first, w.a), end(second, w.b)}, dedupe(t.lines)...)}
+				if len(t.protos) > 0 {
+					l.Label += " · " + protoList(t)
+					l.State = stateOf(t.up, t.down)
+				}
+				if w.aDown || w.bDown {
+					l.State = "bad"
+				}
+				out = append(out, l)
+			}
 			continue
 		}
 		id := "n:" + subs[0]
@@ -1168,20 +1222,42 @@ func (b *mapBuild) layer3(mine []string) []MapLink {
 			if g.members[n].down {
 				state = "bad"
 			}
-			out = append(out, MapLink{A: id, B: b.dev(n), BPorts: ends(g.members[n].ifs), Kind: "subnet", State: state, Info: info})
+			for _, ifn := range dedupe(g.members[n].ifs) {
+				out = append(out, MapLink{A: id, B: b.dev(n), BPorts: []string{ifn}, Kind: "subnet", State: state, Info: info})
+			}
 		}
 	}
+	// sessions no subnet line carries (between loopbacks, or to the outside): each a line of its own.  The two ends' reports
+	// of one session are one line.
 	var rest [][2]string
-	for k := range pair {
-		if !used[k] {
+	for k, l := range pair {
+		if len(l) > 0 {
 			rest = append(rest, k)
 		}
 	}
 	sort.Slice(rest, func(i, j int) bool { return rest[i][0]+rest[i][1] < rest[j][0]+rest[j][1] })
 	for _, k := range rest {
-		t := pair[k]
-		sort.Strings(t.lines)
-		out = append(out, MapLink{A: k[0], B: k[1], APorts: ends(t.ifs[k[0]]), BPorts: ends(t.ifs[k[1]]), Kind: "session", State: stateOf(t.up, t.down), Label: protoList(t), Info: dedupe(t.lines)})
+		l := pair[k]
+		sort.SliceStable(l, func(i, j int) bool { return l[i].peer.Address < l[j].peer.Address })
+		var lines []*tally
+		nth := map[string]int{} // how many this end has had of this protocol and address family
+		of := map[string]*tally{}
+		for _, s := range l {
+			fam := strings.ToUpper(s.peer.Protocol)
+			if a, _, ok := parseAddr(s.peer.Address); ok && !a.Is4() {
+				fam += "6"
+			}
+			at := fam + " " + strconv.Itoa(nth[s.from+" "+fam])
+			nth[s.from+" "+fam]++
+			if of[at] == nil {
+				of[at] = newTally()
+				lines = append(lines, of[at])
+			}
+			count(of[at], s)
+		}
+		for _, t := range lines {
+			out = append(out, MapLink{A: k[0], B: k[1], APorts: ends(t.ifs[k[0]]), BPorts: ends(t.ifs[k[1]]), Kind: "session", State: stateOf(t.up, t.down), Label: protoList(t), Info: dedupe(t.lines)})
+		}
 	}
 	return out
 }

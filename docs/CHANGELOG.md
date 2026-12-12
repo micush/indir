@@ -1,5 +1,23 @@
 # Changelog
 
+## [v312] - 2026-12-12 — Maps: every link is its own line
+
+### Changed
+- On **Layer 2** and **Layer 3** every link is drawn as its own line with its interface at each end; there are no more "+N" labels. Layer 3 draws each subnet between two devices separately (IPv4 and IPv6 on the same interfaces are one line), each with its own routing state. Every internet connection of a device is a line. Boxes widen to hold their lines.
+- On **Layer 2**, everything cabled to a switch, router or firewall, including access points and phones that are not in the inventory, has its own box and line. Above 16 on one box they are grouped. Guests under a host are still grouped.
+- Devices linked to nothing are no longer shown on the maps.
+
+### Fixed
+- A routing session between two devices' loopback addresses was drawn as an outside neighbor.
+
+### Verified
+- `gofmt`, `go vet` and `go test -race` pass, vet and test also with cgo off; cross-builds for amd64, arm64, arm, 386 and riscv64; `node --check` on all scripts.
+- Chromium, the web app on made-up data: seven cables and six routed links between a firewall and a switch, access points with their ports, drag and reload, filter, clicks, export, a 71-node network.
+- A live daemon with real PAM: a member of the group gets in; a wrong password, a user outside the group and root are refused with the same message.
+
+### Not verified
+- Not run against real devices.
+
 ## [v311] - 2026-12-12 — Layer 2 and Layer 3 maps on the Topology page
 
 ### Added

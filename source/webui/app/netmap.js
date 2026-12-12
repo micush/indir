@@ -16,7 +16,8 @@ const NetMap = (() => {
   const W = 176, H = 46, HG = 26, VG = 100;          // a box, the room between neighbors and between levels
   const BW = 156, BH = 40, BHP = 54, BG = 10, PAD = 12;        // a box inside a group, and the group's padding
   const DS = 12, DP = 19;                            // a small square and the distance to the next
-  const FOLD_AT = 4;                                 // more leaves than this under one box are drawn as a group of small squares
+  const FOLD_AT = 4;                                 // more leaves than this in a group are drawn as small squares
+  const CABLED_MAX = 16;                             // Layer 2: up to this many on one switch each keep their own box and line
   const ROW_MAX = 1700;                              // unconnected parts wrap to a new row past this width
   const NETWORK = new Set(["ios", "iosxe", "nxos", "eos", "junos", "aoscx", "fortios", "panos", "snmp", "aci", "meraki", "bigip"]);
 
@@ -68,7 +69,40 @@ const NetMap = (() => {
     }
     return f;
   }
+  // the port as a line shows it; a bare MAC address (a port that names itself so) stays in the tooltip
+  const MACISH = /^([0-9a-f]{2}[:.-]?){5}[0-9a-f]{2}$|^([0-9a-f]{4}\.){2}[0-9a-f]{4}$/i;
+  const portText = (ports) => { const t = shortPort((ports || [])[0]); return t && !MACISH.test(t) ? t : ""; };
+  // inside a group there is one line for all, so a named box says its own two ends, one row a link: the parent's side first
+  const portRows = (m) => (m.link ? m.link.links.map((l) => {
+    const childIsA = l.a === m.f.id;
+    return [portText(childIsA ? l.b_ports : l.a_ports), portText(childIsA ? l.a_ports : l.b_ports)].filter(Boolean).join(" — ");
+  }).filter(Boolean) : []);
+
   const worse = (states) => (states.every((s) => s === "bad") ? "bad" : states.some((s) => s === "bad" || s === "warn") ? "warn" : "ok");
+
+  // what a line writes: the interface at each end, and in the middle a subnet above its routing protocols
+  const midRows = (l) => (l.kind === "cable" || !l.label ? [] : l.label.split(" · "));
+  const PORT_FONT = "600 11px monospace";
+  const textWidth = (t) => { measure = measure || document.createElement("canvas").getContext("2d"); measure.font = PORT_FONT; return measure.measureText(t).width; };
+  // every link is a line; those between the same two boxes run side by side, a label's width apart
+  function pairUp(links, has) {
+    const pairs = new Map();
+    for (const l of links) {
+      if (!has(l.a) || !has(l.b)) continue;
+      const k = JSON.stringify([l.a, l.b].sort());
+      if (!pairs.has(k)) pairs.set(k, { a: l.a, b: l.b, links: [] });
+      pairs.get(k).links.push(l);
+    }
+    const order = (l) => portText(l.a_ports) + " " + portText(l.b_ports) + " " + (l.label || "");
+    for (const p of pairs.values()) {
+      p.links.sort((x, y) => order(x).localeCompare(order(y), undefined, { numeric: true }));
+      p.state = p.links.length === 1 ? p.links[0].state : worse(p.links.map((l) => l.state));
+      const texts = p.links.flatMap((l) => [portText(l.a_ports), portText(l.b_ports), ...midRows(l)]);
+      p.pitch = Math.max(40, ...texts.map((t) => textWidth(t) + 12));
+    }
+    return [...pairs.values()];
+  }
+  const room_ = (p) => (p && p.links.length > 1 ? p.links.length * p.pitch + 16 : 0);
   const problem = (leaf) => leaf.f.cls !== "st-ok" || !!leaf.f.border || (leaf.link && leaf.link.state !== "ok" && leaf.link.state !== "idle");
 
   // ── the layout: trees hanging from the core of each connected part ──
@@ -84,7 +118,8 @@ const NetMap = (() => {
       f.found = !flt.empty && f.hit;                   // a match is drawn with its name, also inside a group
     }
     const adj = new Map([...faces.keys()].map((id) => [id, []]));
-    for (const l of data.links) { if (adj.has(l.a) && adj.has(l.b)) { adj.get(l.a).push({ to: l.b, l }); adj.get(l.b).push({ to: l.a, l }); } }
+    const pairs = pairUp(data.links, (id) => faces.has(id));
+    for (const l of pairs) { adj.get(l.a).push({ to: l.b, l }); adj.get(l.b).push({ to: l.a, l }); }
     const deg = (id) => adj.get(id).length;
     const coreness = new Map([...faces.keys()].map((id) => [id, faces.get(id).net ? adj.get(id).filter((e) => faces.get(e.to).net).length : 0]));
     const isNet = (id) => faces.get(id).kind === "internet";
@@ -94,7 +129,7 @@ const NetMap = (() => {
     const seen = new Set(), roots = [], lone = [], treeLinks = new Set();
     for (const id of [...faces.keys()].sort(rank)) {
       if (seen.has(id)) continue;
-      if (!deg(id)) { seen.add(id); lone.push({ f: faces.get(id) }); continue; }
+      if (!deg(id)) { seen.add(id); lone.push(id); continue; }   // linked to nothing: not drawn
       const part = new Set([id]);
       for (const n of part) for (const e of adj.get(n)) part.add(e.to);   // a Set visits what is added while it is walked
       const most = coreness.get(id);
@@ -117,21 +152,10 @@ const NetMap = (() => {
       }
       roots.push(tops);
     }
-    return { faces, roots, lone, extra: data.links.filter((l) => !treeLinks.has(l) && faces.has(l.a) && faces.has(l.b)) };
+    return { faces, roots, lone, pairs, extra: pairs.filter((l) => !treeLinks.has(l)) };
   }
 
-  // the ports of an interface list as a line shows them: the first, and how many more; a bare MAC address (a port that names
-  // itself so) stays in the tooltip
-  const MACISH = /^([0-9a-f]{2}[:.-]?){5}[0-9a-f]{2}$|^([0-9a-f]{4}\.){2}[0-9a-f]{4}$/i;
-  const portText = (ports) => { const t = shortPort((ports || [])[0]); return t && !MACISH.test(t) ? t + ((ports || []).length > 1 ? " +" + (ports.length - 1) : "") : ""; };
-  // inside a group there is one line for all, so a named box says its own two ends: the parent's side first
-  const portPair = (m) => {
-    if (!m.link) return "";
-    const childIsA = m.link.a === m.f.id;
-    return [portText(childIsA ? m.link.b_ports : m.link.a_ports), portText(childIsA ? m.link.a_ports : m.link.b_ports)].filter(Boolean).join(" — ");
-  };
-
-  // a group of boxes hanging on one box (or the unconnected ones): small squares for the healthy, names on demand
+  // a group of boxes hanging on one box: small squares for the healthy, names on demand
   function block(id, title, members) {
     const shown = open.has(id);
     const byName = [...members].sort((a, b) => (problem(b) - problem(a)) || a.f.name.localeCompare(b.f.name, undefined, { numeric: true }));
@@ -143,29 +167,39 @@ const NetMap = (() => {
     const bw = cols ? cols * BW + (cols - 1) * BG : 0, dw = dcols ? dcols * DP - (DP - DS) : 0;
     const width = Math.max(bw, dw, 150) + 2 * PAD;
     const rows = cols ? Math.ceil(boxes.length / cols) : 0, drows = dcols ? Math.ceil(dots.length / dcols) : 0;
-    const each = boxes.some((m) => portPair(m)) ? BHP : BH;   // a third line for the interfaces
+    const most = Math.max(0, ...boxes.map((m) => portRows(m).length));
+    const each = most ? BHP + (most - 1) * 13 : BH;          // a line more for each link's interfaces
     const bh = rows ? rows * each + (rows - 1) * BG : 0, dh = drows ? drows * DP - (DP - DS) : 0;
     const height = PAD + 18 + bh + (bh && dh ? BG + 2 : 0) + dh + PAD;
     return { isBlock: true, id, title, members, boxes, dots, cols, dcols, bw, dw, bh, each, width, height, folding, shown };
   }
 
   const total = (parts) => parts.reduce((s, p) => s + p.width, 0) + HG * Math.max(0, parts.length - 1);
+  // the port of the box above that a child is cabled to
+  const portOn = (k) => portText(k.link.links[0].a === k.f.id ? k.link.links[0].b_ports : k.link.links[0].a_ports);
   function partsOf(t) {
-    // a switch or firewall keeps its own box; hosts and endpoints hanging on one box are grouped
+    // a switch or firewall keeps its own box; hosts and endpoints hanging on one box are grouped.  On Layer 2 what is cabled to
+    // a switch, router or firewall (an access point, a phone, a server) is each on its own port: it gets its own box and line.
     const groupable = (k) => k.leaf && !(k.f.net && k.f.kind !== "other");
     const leaves = t.kids.filter(groupable), inner = t.kids.filter((k) => !groupable(k));
     const parts = inner.map((k) => (size(k), k));
-    if (leaves.length > 3) parts.push(block("blk:" + t.f.id, leaves.length + (t.f.kind === "subnet" ? " devices on it" : " on " + t.f.name), leaves));
+    const cabled = cur.layer === 2 && t.f.net && leaves.length <= CABLED_MAX;
+    if (cabled) leaves.sort((a, b) => portOn(a).localeCompare(portOn(b), undefined, { numeric: true }));
+    if (leaves.length > 3 && !cabled) parts.push(block("blk:" + t.f.id, leaves.length + (t.f.kind === "subnet" ? " devices on it" : " on " + t.f.name), leaves));
     else parts.push(...leaves.map((k) => (size(k), k)));
     return parts;
   }
+  // a box is wide enough for the lines side by side that end on it
+  let extraOf = new Map();
+  const boxWidth = (t) => Math.max(W, room_(t.link), ...t.parts.filter((p) => !p.isBlock).map((p) => room_(p.link)), ...(extraOf.get(t.f.id) || []).map(room_));
   function size(t) {
     t.parts = partsOf(t);
-    t.width = Math.max(W, total(t.parts));
+    t.w = boxWidth(t);
+    t.width = Math.max(t.w, total(t.parts));
     return t;
   }
   function place(t, x, y, out) {
-    out.boxes.push({ t, id: t.f.id, x: x + (t.width - W) / 2, y, w: W, h: H });
+    out.boxes.push({ t, id: t.f.id, x: x + (t.width - t.w) / 2, y, w: t.w, h: H });
     below(t.parts, x + (t.width - total(t.parts)) / 2, y + H + VG, out);
   }
   function below(parts, px, y, out) {
@@ -179,20 +213,19 @@ const NetMap = (() => {
 
   function layout(data) {
     const g = plan(data), out = { boxes: [], g };
+    extraOf = new Map();
+    for (const p of g.extra) for (const id of [p.a, p.b]) extraOf.set(id, [...(extraOf.get(id) || []), p]);
     let x = 0, y = 0, rowH = 0;
     for (const tops of g.roots) {
-      for (const t of tops) t.parts = partsOf(t);
+      for (const t of tops) { t.parts = partsOf(t); t.w = boxWidth(t); }
       const parts = tops.flatMap((t) => t.parts);      // what hangs on any of the cores, in one row below them all
-      const across = tops.length * W + (tops.length - 1) * HG * 3, width = Math.max(across, total(parts));
+      const across = total(tops.map((t) => ({ width: t.w }))) + (tops.length - 1) * HG * 2, width = Math.max(across, total(parts));
       if (x && x + width > ROW_MAX) { x = 0; y += rowH + VG; rowH = 0; }
-      tops.forEach((t, i) => out.boxes.push({ t, id: t.f.id, x: x + (width - across) / 2 + i * (W + HG * 3), y, w: W, h: H }));
+      let tx = x + (width - across) / 2;
+      for (const t of tops) { out.boxes.push({ t, id: t.f.id, x: tx, y, w: t.w, h: H }); tx += t.w + HG * 3; }
       below(parts, x + (width - total(parts)) / 2, y + H + VG, out);
       rowH = Math.max(rowH, H, ...parts.map((p) => (p.isBlock ? H + VG + p.height : depth(p, 0) + H + VG)));
       x += width + HG * 2;
-    }
-    if (g.lone.length) {
-      const b = block("blk:lone", g.lone.length + (cur.layer === 2 ? " with no neighbor found" : " in no shared subnet"), g.lone);
-      out.boxes.push({ t: b, id: b.id, x: 0, y: g.roots.length ? y + rowH + VG : 0, w: b.width, h: b.height });
     }
     return out;
   }
@@ -234,35 +267,38 @@ const NetMap = (() => {
     const edgeCls = (l, state_) => "edge" + (state_ === "bad" ? " down" : state_ === "warn" ? " warn" : "") + (l && l.kind === "session" ? " session" : "");
     const chip = (x, y, t) => texts.push(sv("text", { x, y: y + 4, class: "map-label", "text-anchor": "middle" }, t));
 
-    const draws = [];                                  // [from rectangle, to rectangle, link, state, tooltip]
-    for (const b of lay.boxes) if (b.t.isBlock && b.parent) draws.push([at.get(b.parent), b, null, worse(b.t.members.map((m) => m.link.state)), b.t.title]);
-    for (const l of d.links) {
-      const a = at.get(l.a), b = at.get(l.b);
-      if (a && b) draws.push([a, b, l, l.state, linkTip(l)]);
+    const draws = [];                                  // [from rectangle, to rectangle, link or null, state, tooltip, offset, place in its bundle]
+    for (const b of lay.boxes) if (b.t.isBlock && b.parent) draws.push([at.get(b.parent), b, null, worse(b.t.members.map((m) => m.link.state)), b.t.title, 0, 0]);
+    for (const pr of lay.g.pairs) {
+      const a = at.get(pr.a), b = at.get(pr.b);
+      if (a && b) pr.links.forEach((l, i) => draws.push([a, b, l, l.state, linkTip(l), (i - (pr.links.length - 1) / 2) * pr.pitch, i]));
     }
-    for (const [a, b, l, ls, tip] of draws) {
+    let lowest = 0;                                    // how far down the bowed lines reach
+    for (const [a, b, l, ls, tip, off, nth] of draws) {
       const [p, q] = a.y <= b.y ? [a, b] : [b, a];
       const level = q.y - p.y < p.h + 10;              // side by side: the line bows below so it does not run through boxes
-      const x1 = p.x + p.w / 2, x2 = q.x + q.w / 2, y1 = level ? p.y + p.h : p.y + p.h, y2 = level ? q.y + q.h : q.y;
-      const path = level ? `M${x1},${y1} Q${(x1 + x2) / 2},${Math.max(y1, y2) + 58} ${x2},${y2}` : `M${x1},${y1} L${x2},${y2}`;
+      const side = level ? 0 : off, bow = 58 + nth * 56;
+      const x1 = p.x + p.w / 2 + side, x2 = q.x + q.w / 2 + side, y1 = p.y + p.h, y2 = level ? q.y + q.h : q.y;
+      const path = level ? `M${x1},${y1} Q${(x1 + x2) / 2},${Math.max(y1, y2) + bow} ${x2},${y2}` : `M${x1},${y1} L${x2},${y2}`;
+      if (level) lowest = Math.max(lowest, Math.max(y1, y2) + bow / 2 + 14);
       lines.push(sv("g", { class: l ? "link" : "", onclick: l && ((l.a_ports || []).length || (l.b_ports || []).length) ? openLink(l) : null },
         sv("title", {}, tip), sv("path", { d: path, class: edgeCls(l, ls) }), sv("path", { d: path, class: "hit" })));
       if (!l) continue;
-      const along = (f) => (level ? { x: x1 + (x2 - x1) * f, y: Math.max(y1, y2) + 58 * 2 * f * (1 - f) } : { x: x1 + (x2 - x1) * f, y: y1 + (y2 - y1) * f });
+      const along = (f) => (level ? { x: x1 + (x2 - x1) * f, y: Math.max(y1, y2) + bow * 2 * f * (1 - f) } : { x: x1 + (x2 - x1) * f, y: y1 + (y2 - y1) * f });
       const flip = p !== at.get(l.a);
       const upper = portText(flip ? l.b_ports : l.a_ports), lower = portText(flip ? l.a_ports : l.b_ports);
-      const mid = l.kind === "cable" ? "" : l.label;
+      const mid = midRows(l);
       // the upper end's name sits far enough down that the labels of a fan of links do not run into each other
-      const put = (t, f) => { if (t) { const m = along(f); chip(m.x, m.y, t); } };
-      put(upper, level ? .14 : mid ? .3 : .56);
-      put(mid, level ? .5 : .6);
-      put(lower, .86);
+      const put = (t, f, dy) => { if (t) { const m = along(f); chip(m.x, m.y + (dy || 0), t); } };
+      put(upper, level ? .14 : mid.length ? .26 : .56);
+      mid.forEach((t, i) => put(t, level ? .5 : .57, (i - (mid.length - 1) / 2) * 13));
+      put(lower, .87);
     }
 
-    const boxShape = (f, x, y, w, h_, dragId, link, ports) => {
+    const boxShape = (f, x, y, w, h_, dragId, link, ports = []) => {
       const cls = "shape map-node " + f.cls + f.border + (link && link.state === "bad" && !f.border ? " al-bad" : link && link.state === "warn" && !f.border ? " al-warn" : "") + (f.hit ? "" : " dim");
-      const tip = [f.tip.join("\n"), link ? "\n" + linkTip(link) : ""].join("");
-      const small = h_ < H || !!ports;
+      const tip = [f.tip.join("\n"), ...(link ? link.links.map((l) => "\n\n" + linkTip(l)) : [])].join("");
+      const small = h_ < H || ports.length > 0;
       return sv("g", { class: cls, "data-id": f.id, tabindex: "0", role: "button", "aria-label": f.name,
         onclick: () => { if (!cur.moved && f.n.device) NMS.open(f.n.device); },
         onkeydown: (e) => { if (e.key === "Enter" && f.n.device) NMS.open(f.n.device); },
@@ -271,7 +307,7 @@ const NetMap = (() => {
         sv("rect", { x, y, width: w, height: h_ }),
         sv("text", { x: x + w / 2, y: y + (f.sub ? (small ? 17 : 20) : h_ / 2 + 4), "text-anchor": "middle", class: "t1" }, fitText(f.name, w - 14, "600 13px system-ui, sans-serif")),
         f.sub ? sv("text", { x: x + w / 2, y: y + (small ? 32 : 36), "text-anchor": "middle", class: "t2" }, fitText(f.sub, w - 12, "400 11px system-ui, sans-serif")) : null,
-        ports ? sv("text", { x: x + w / 2, y: y + 47, "text-anchor": "middle", class: "map-port" }, fitText(ports, w - 12, "600 11px monospace")) : null);
+        ports.map((t, i) => sv("text", { x: x + w / 2, y: y + 47 + i * 13, "text-anchor": "middle", class: "map-port" }, fitText(t, w - 12, PORT_FONT))));
     };
 
     for (const b of lay.boxes) {
@@ -286,30 +322,31 @@ const NetMap = (() => {
           onkeydown: (e) => { if (e.key === "Enter") { if (t.shown) open.delete(b.id); else open.add(b.id); render(); } } }, t.shown ? "fold" : "show names"));
       }
       const top = b.y + PAD + 18;
-      t.boxes.forEach((m, i) => g.append(boxShape(m.f, b.x + (b.w - t.bw) / 2 + (i % t.cols) * (BW + BG), top + Math.floor(i / t.cols) * (t.each + BG), BW, t.each, null, m.link, portPair(m))));
+      t.boxes.forEach((m, i) => g.append(boxShape(m.f, b.x + (b.w - t.bw) / 2 + (i % t.cols) * (BW + BG), top + Math.floor(i / t.cols) * (t.each + BG), BW, t.each, null, m.link, portRows(m))));
       const dy = top + (t.bh ? t.bh + BG + 2 : 0);
       t.dots.forEach((m, i) => g.append(sv("g", { class: "shape dotsq " + m.f.cls + (m.f.hit ? "" : " dim"), tabindex: "0", role: "button", "aria-label": m.f.name,
         onclick: () => { if (m.f.n.device) NMS.open(m.f.n.device); },
         onkeydown: (e) => { if (e.key === "Enter" && m.f.n.device) NMS.open(m.f.n.device); } },
-        sv("title", {}, m.f.tip.join("\n") + (m.link ? "\n\n" + linkTip(m.link) : "")),
+        sv("title", {}, m.f.tip.join("\n") + (m.link ? m.link.links.map((l) => "\n\n" + linkTip(l)).join("") : "")),
         sv("rect", { x: b.x + (b.w - t.dw) / 2 + (i % t.dcols) * DP, y: dy + Math.floor(i / t.dcols) * DP, width: DS, height: DS }))));
       shapes.push(g);
     }
 
-    const info = [d.nodes.length + (d.nodes.length === 1 ? " box" : " boxes"), d.links.length + (d.links.length === 1 ? " link" : " links")];
+    const drawn = d.nodes.length - lay.g.lone.length;
+    const info = [drawn + (drawn === 1 ? " box" : " boxes"), d.links.length + (d.links.length === 1 ? " link" : " links")];
     if ((d.no_data || []).length) info.push(d.no_data.length + " not polled yet");
     if ((d.node_errors || []).length) info.push(d.node_errors.length + " node" + (d.node_errors.length === 1 ? "" : "s") + " did not answer");
     if (st.error) info.push("not refreshed: " + st.error);
     bar.textContent = info.join(" · ");
     bar.title = [(d.no_data || []).length ? "Not polled yet: " + d.no_data.join(", ") : "", ...(d.node_errors || []).map((e) => (e.node || "") + " " + (e.error || ""))].filter(Boolean).join("\n");
 
-    if (!lay.boxes.length) { wrap.replaceChildren(h("div", { class: "empty" }, "This gateway has no devices yet. Add them under Devices.")); return; }
+    if (!lay.boxes.length) { wrap.replaceChildren(h("div", { class: "empty" }, d.nodes.length ? "Nothing is linked yet." : "This gateway has no devices yet. Add them under Devices.")); return; }
     // as wide to the left of the laid-out drawing's middle as to the right: dragging a box out does not shift the rest
     const moved = (b) => (st.pos[b.id] || [0, 0]);
     const mid = (Math.min(...lay.boxes.map((b) => b.x - moved(b)[0])) + Math.max(...lay.boxes.map((b) => b.x - moved(b)[0] + b.w))) / 2;
     const half = Math.max(...lay.boxes.map((b) => Math.max(mid - b.x, b.x + b.w - mid))) + 24;
     const minX = mid - half, minY = Math.min(...lay.boxes.map((b) => Math.min(b.y, b.y - moved(b)[1]))) - 16;
-    const vw = 2 * half, vh = Math.max(...lay.boxes.map((b) => b.y + b.h)) + 66 - minY;
+    const vw = 2 * half, vh = Math.max(lowest, ...lay.boxes.map((b) => b.y + b.h)) + 30 - minY;
     const svg = sv("svg", { class: "cv map", viewBox: `${minX} ${minY} ${vw} ${vh}`, width: vw, height: vh, role: "group", "aria-label": "Layer " + cur.layer + " diagram" }, lines, shapes, texts);
     // to the width, and to the height the window leaves it, but never so small that names cannot be read (then it scrolls)
     const room = () => window.innerHeight - 14 * parseFloat(getComputedStyle(document.documentElement).fontSize);
