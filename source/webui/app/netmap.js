@@ -430,8 +430,7 @@ const NetMap = (() => {
     }
 
     // the key to the colours, while some line has one
-    const key = cur.root.querySelector(".map-key");
-    key.replaceChildren(...(d.links.some((l) => useLevel(l)) ? USE.map((u) => h("span", { class: "map-swatch " + u[1] }, u[2])) : []));
+    cur.key.replaceChildren(...(d.links.some((l) => useLevel(l)) ? USE.map((u) => h("span", { class: "map-swatch " + u[1] }, u[2])) : []));
 
     const drawn = d.nodes.length - lay.g.lone.length;
     const info = [drawn + (drawn === 1 ? " box" : " boxes"), d.links.length + (d.links.length === 1 ? " link" : " links")];
@@ -622,20 +621,21 @@ const NetMap = (() => {
 
   return {
     // show draws layer 2 or 3 of a gateway into host; called again on every poll and change of the page.
-    show(host, gid, layer, look) {
+    show(host, gid, layer, look, key) {
       if (!cur || cur.host !== host || cur.gid !== gid || cur.layer !== layer || !host.contains(cur.root)) {
         const wrap = h("div", { class: "map-wrap", onpointerdown: (e) => pan(e) });
         wrap.addEventListener("wheel", zoom, { passive: false });
         wrap.addEventListener("scroll", () => { if (cur && cur.wrap === wrap) { const s = state_(); s.x = wrap.scrollLeft; s.y = wrap.scrollTop; } });
         const root = h("div", { class: "map-root" },
-          h("div", { class: "map-bar" }, h("span", { class: "map-key muted small" }), h("span", { class: "map-info muted small" }),
+          h("div", { class: "map-bar" }, h("span", { class: "map-info muted small" }),
             h("button", { type: "button", class: "btn small", title: "Fit the drawing to the window again (or use the mouse wheel to zoom)", onclick: () => { state_().zoom = null; if (cur.size) cur.size(); } }, "Fit"),
             h("button", { type: "button", class: "btn small", title: "Forget where boxes were dragged to (kept in this browser)", onclick: () => { const s = state_(); s.pos = {}; s.zoom = null; open.clear(); store(posKey(), null); render(true); } }, "Reset"),
             h("button", { type: "button", class: "btn small", title: "Save the picture as an SVG file", onclick: exportSVG }, "SVG"),
             h("button", { type: "button", class: "btn small", title: "Save as a diagram to edit in draw.io (diagrams.net)", onclick: exportDrawIO }, "draw.io")),
           wrap);
         clear(host); host.append(root);
-        cur = { host, gid, layer, look, root, wrap, sig: "", drag: false, moved: false };
+        clear(key);
+        cur = { host, gid, layer, look, key, root, wrap, sig: "", drag: false, moved: false };
         wrap.scrollLeft = 0;
       }
       cur.look = look;
@@ -643,6 +643,6 @@ const NetMap = (() => {
       render();
       if (Date.now() - st.at > 30000) fetchMap(st, gid, layer);
     },
-    leave() { cur = null; },
+    leave() { if (cur) clear(cur.key); cur = null; },
   };
 })();

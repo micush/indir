@@ -20,7 +20,7 @@ VIEWS.topology = (() => {
       const CV_ZOOM_MIN = 0.2, CV_ZOOM_MAX = 3;   // what the mouse wheel can zoom the drawing to
   const CV_MIN_SCALE = 0.65;   // the drawing shrinks to fit the window down to this, then scrolls
   const cv = { cfg: null, orig: null, gid: null, sel: null, multi: null, view: [], loaded: false, drawn: null, ro: null };
-  let svgHost, legendEl, pending = 0;
+  let svgHost, legendEl, useKey, pending = 0;
 
   const trunc = (t, n) => (t.length > n ? t.slice(0, n - 1) + "…" : t);
   // cut a text to a pixel width (measured in the font the drawing uses), ending in … when it had to be cut
@@ -179,7 +179,7 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
   function draw() {
     cv.stale = 0;
     markTabs();
-    if (cv.tab !== "insight" && curGroup()) { NetMap.show(svgHost, cv.gid, cv.tab === "l2" ? 2 : 3, lookOf); return; }
+    if (cv.tab !== "insight" && curGroup()) { NetMap.show(svgHost, cv.gid, cv.tab === "l2" ? 2 : 3, lookOf, useKey); return; }
     if (svgHost.querySelector(".map-root")) { clear(svgHost); NetMap.leave(); }
     // the drawing is rebuilt on every poll: keep where the person had scrolled it to (the same gateway only)
     const oldWrap = svgHost.querySelector(".cv-wrap");
@@ -1270,8 +1270,9 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
         oncontextmenu: (e) => { e.preventDefault(); cv.sel = null; refresh(); } });
       const legend = legendEl = h("div", { class: "cv-legend muted small hidden" },
         h("span", { class: "dot st-ok" }), "working ", h("span", { class: "dot st-warn" }), "degraded ", h("span", { class: "dot st-bad" }), "down ", h("span", { class: "dot st-idle" }), "not yet known ", h("span", { class: "dot st-paused" }), "paused");
+      useKey = h("div", { class: "cv-legend map-key muted small" });   // what the colours of the lines mean: netmap.js fills it
       state.onTopoFilter = () => { if (cv.loaded) refresh(); };
-      main.append(h("div", { class: "cv-card" }, tabBar, svgHost), legend);
+      main.append(h("div", { class: "cv-card" }, tabBar, svgHost), h("div", { class: "cv-foot" }, legend, useKey));
       cv.loaded = false;
       load().then(() => {
         cv.loaded = true; refresh(); poll().catch(() => {});

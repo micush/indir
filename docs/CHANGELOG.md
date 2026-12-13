@@ -1,5 +1,18 @@
 # Changelog
 
+## [v316] - 2026-12-12 — The line colour key moves below the map
+
+### Changed
+- On **Layer 2**, the key to the line colours is below the map at the right, level with the key to the boxes' states, and no longer in the row of buttons.
+
+### Verified
+- `gofmt`, `go vet` and `go test -race`, vet and test with cgo off, cross-builds for amd64, arm64, arm, 386 and riscv64, and `node --check` on all scripts.
+- Chromium, dark and light, on made-up traffic: the key on Layer 2, none on Layer 3 and Insight, and it wraps under the other key in a narrow window.
+- A live daemon with real PAM: a member of the group gets in; a wrong password, a user outside the group and root are refused with the same message.
+
+### Not verified
+- Not run against real devices or a cluster of several nodes.
+
 ## [v315] - 2026-12-12 — Layer 2: traffic and use on every line
 
 ### Added
