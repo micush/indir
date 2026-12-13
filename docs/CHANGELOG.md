@@ -1,5 +1,21 @@
 # Changelog
 
+## [v318] - 2026-12-12 — The maps show network gear only
+
+### Changed
+- **Layer 2** and **Layer 3** show only firewalls, switches, routers and access points. Servers, virtual machines, phones and neighbors that announce only a MAC address are left off, with their lines.
+- A device of the inventory counts by its platform (IOS, IOS-XE, NX-OS, EOS, Junos, AOS-CX, FortiOS, PAN-OS, ACI, Meraki). Anything else counts by what its neighbors hear of it: an access point by its name or LLDP capability, a switch or router by its system description. A routing neighbor that is not polled counts as a router. A subnet stays while two or more of these are in it.
+- A Linux host that routes is left off: nothing tells it apart from a server.
+
+### Verified
+- `gofmt`, `go vet` and `go test -race`, vet and test with cgo off, cross-builds for amd64, arm64, arm, 386 and riscv64, and `node --check` on all scripts.
+- Chromium on a test network wired like the home network's LLDP tables: the internet, the firewall, the switch and four access points, and nothing else.
+- A live daemon with real PAM: the Layer 2 map had the firewall and switch and none of the servers; a member of the group gets in; a wrong password, a user outside the group and root are refused with the same message.
+
+### Not verified
+- Not run against real devices or a cluster of several nodes. Gear that is not in the inventory and announces no description is left off.
+- In a cluster, every node needs this version for access points known only by their LLDP capability.
+
 ## [v317] - 2026-12-12 — Large maps can be read
 
 ### Changed

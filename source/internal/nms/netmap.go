@@ -63,6 +63,7 @@ type MapNode struct {
 	AS       int64    `json:"as,omitempty"`
 	Info     []string `json:"info,omitempty"`  // lines for the tooltip
 	Stubs    int      `json:"stubs,omitempty"` // Layer 3: subnets only this device is in
+	gear     bool     // what hears it says it is network gear (mapgear.go)
 }
 
 // MapLink is a line of the drawing.
@@ -101,6 +102,9 @@ func mapDataOf(sn *Snapshot) MapData {
 		d.Ifs = append(d.Ifs, MapIf{Name: p.Name, MAC: p.MAC, Down: p.OperUp != nil && !*p.OperUp, Addresses: p.Addresses})
 	}
 	for _, n := range sn.Neighbors {
+		if caps, _ := n.Detail["capabilities"].(map[string]any); caps["access-point"] != nil {
+			n.RemoteDesc = strings.TrimSpace(n.RemoteDesc + "\n" + apMark)
+		}
 		if endpoint(n.Detail) {
 			n.RemoteDesc = strings.TrimSpace(n.RemoteDesc + "\n" + endpointMark)
 		}
@@ -168,7 +172,7 @@ func (s *Service) Map(ctx context.Context, gateway, layer int) MapReply {
 			best[d.Device] = o
 		}
 	}
-	rep := BuildMap(list, best, gateway, layer)
+	rep := networkOnly(BuildMap(list, best, gateway, layer))
 	rep.At, rep.Errors = s.now().Unix(), errs
 	return rep
 }
@@ -771,12 +775,15 @@ func (b *mapBuild) layer2(mine []string) []MapLink {
 				}
 				n := &MapNode{ID: to, Kind: "other", Name: name}
 				for _, l := range []string{r.nb.RemoteAddr, strings.SplitN(r.nb.RemoteDesc, "\n", 2)[0]} {
-					if l != "" && l != endpointMark {
+					if l != "" && l != endpointMark && l != apMark {
 						n.Info = append(n.Info, l)
 					}
 				}
 				b.nodes[to] = n
 			}
+		}
+		if gearNeighbor(r.nb) {
+			b.nodes[to].gear = true
 		}
 		c := &cable{a: from, b: to, pa: r.fromPort, pb: r.toPort, fromA: true, protocol: r.nb.Protocol}
 		if to < from {

@@ -276,3 +276,39 @@ func TestMapRatesHere(t *testing.T) {
 		t.Errorf("a port with traffic only is carried too: %+v", d.Ifs)
 	}
 }
+
+// The maps carry network gear only.
+func TestMapNetworkOnly(t *testing.T) {
+	for _, c := range []struct {
+		name, desc string
+		want       bool
+	}{
+		{"FortiAP-U431F", "", true},
+		{"lobby", "AIR-AP2802I", true},
+		{"lobby", apMark + "\n" + endpointMark, true},
+		{"sw9", "Cisco IOS Software [IOSXE], Catalyst", true},
+		{"leaf", "SONiC Software Version: 4, Linux", true},
+		{"b4:96:91:f4:30:8f", "", false},
+		{"pve10", "Debian GNU/Linux 13 (trixie)", false},
+		{"esx1", "VMware ESXi 8", false},
+		{"SEP001122334455", "Cisco IP Phone 8841", false},
+		{"blade", "cisco UCSB-B200", false},
+	} {
+		if got := gearNeighbor(device.Neighbor{RemoteName: c.name, RemoteDesc: c.desc}); got != c.want {
+			t.Errorf("%s %q: %v", c.name, c.desc, got)
+		}
+	}
+	rep := networkOnly(MapReply{Nodes: []MapNode{
+		{ID: "i", Kind: "internet"}, {ID: "fw", Kind: "device", Platform: "fortios"}, {ID: "sw", Kind: "device", Platform: "iosxe"},
+		{ID: "pve", Kind: "device", Platform: "linux", gear: true}, {ID: "ap", Kind: "other", gear: true}, {ID: "nic", Kind: "other"},
+		{ID: "ap2", Kind: "device", Platform: "ping", gear: true}, {ID: "both", Kind: "subnet"}, {ID: "one", Kind: "subnet"},
+	}, Links: []MapLink{{A: "i", B: "pve"}, {A: "fw", B: "sw"}, {A: "sw", B: "pve"}, {A: "sw", B: "ap"}, {A: "sw", B: "nic"}, {A: "sw", B: "ap2"},
+		{A: "both", B: "fw"}, {A: "both", B: "sw"}, {A: "both", B: "pve"}, {A: "one", B: "sw"}, {A: "one", B: "pve"}}})
+	var ids []string
+	for _, n := range rep.Nodes {
+		ids = append(ids, n.ID)
+	}
+	if got := strings.Join(ids, " "); got != "fw sw ap ap2 both" || len(rep.Links) != 5 {
+		t.Errorf("nodes %q, %d links", got, len(rep.Links))
+	}
+}
