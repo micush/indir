@@ -212,3 +212,67 @@ func TestMapEveryLink(t *testing.T) {
 		t.Errorf("both ways out: %+v", i)
 	}
 }
+
+// The traffic on a line: from the end that counted it, each direction the right way round, the share the higher of the two ends'.
+func TestMapUse(t *testing.T) {
+	devs := []MapDevice{{"fw", "fortios", "10.0.0.1", []int{1}}, {"sw", "iosxe", "10.0.0.2", []int{1}}}
+	pc := func(v float64) *float64 { return &v }
+	nb := func(local, name, remote string) device.Neighbor {
+		return device.Neighbor{LocalPort: local, RemoteName: name, RemotePort: remote, Protocol: "lldp"}
+	}
+	data := map[string]MapData{
+		"fw": {Device: "fw", Hostname: "fw", Ifs: []MapIf{{Name: "port1", Rate: &MapRate{In: 10, Out: 900, InPct: pc(1), OutPct: pc(90)}},
+			{Name: "wan1", Addresses: []string{"198.18.0.2/28"}, Rate: &MapRate{In: 700, Out: 20, InPct: pc(70), OutPct: pc(2)}}},
+			Neighbors: []device.Neighbor{nb("port1", "sw", "Gi1/0/1")}},
+		"sw": {Device: "sw", Hostname: "sw", Ifs: []MapIf{{Name: "GigabitEthernet1/0/1", Rate: &MapRate{In: 899, Out: 11, InPct: pc(95), OutPct: pc(1)}},
+			{Name: "GigabitEthernet1/0/2", Rate: &MapRate{In: 30, Out: 400, OutPct: pc(40)}}},
+			Neighbors: []device.Neighbor{nb("Gi1/0/2", "ap", "eth0")}},
+	}
+	got := map[string]LinkUse{}
+	for _, l := range BuildMap(devs, data, 1, 2).Links {
+		if l.Use != nil {
+			got[l.A+" "+l.B] = *l.Use
+		}
+	}
+	if u := got["d:fw d:sw"]; u.Down != 900 || u.Up != 10 || *u.DownPct != 95 || *u.UpPct != 1 {
+		t.Errorf("between two polled ends: %+v", u)
+	}
+	// the access point is not polled: the switch port alone, down being what the switch sends
+	if u := got["d:sw x:ap"]; u.Down != 400 || u.Up != 30 || *u.DownPct != 40 || u.UpPct != nil {
+		t.Errorf("one polled end: %+v", u)
+	}
+	// down from the internet is what comes in on the WAN port
+	if u := got["i:internet d:fw"]; u.Down != 700 || u.Up != 20 || *u.DownPct != 70 {
+		t.Errorf("internet: %+v", u)
+	}
+	for _, l := range BuildMap(devs, data, 1, 3).Links {
+		if l.Use != nil {
+			t.Errorf("layer 3 carries none: %+v", l)
+		}
+	}
+}
+
+// A node works the rates out from its own last two samples.
+func TestMapRatesHere(t *testing.T) {
+	s, err := NewService(nil, nil, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := s.Store
+	now := s.now().Unix()
+	row := func(in, out int64) [10]int64 { return [10]int64{in, out, 0, 0, 0, 0, 0, 0, 0, 1000} }
+	for i, c := range [][2]int64{{0, 0}, {1_000_000, 250_000}} {
+		if err := st.Append("sw", Sample{T: now - 120 + int64(i)*60, If: IfCounters{"Gi1": row(c[0], c[1])}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := s.ratesHere("sw", now)["Gi1"]
+	if r == nil || int(r.In) != 133333 || int(r.Out) != 33333 || r.InPct == nil {
+		t.Fatalf("rates: %+v", r)
+	}
+	d := MapData{Ifs: []MapIf{{Name: "Gi2"}}}
+	d.addRates(map[string]*MapRate{"Gi1": r})
+	if len(d.Ifs) != 2 || d.rates()["Gi1"] != r {
+		t.Errorf("a port with traffic only is carried too: %+v", d.Ifs)
+	}
+}

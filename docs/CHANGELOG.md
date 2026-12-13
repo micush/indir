@@ -1,5 +1,24 @@
 # Changelog
 
+## [v315] - 2026-12-12 — Layer 2: traffic and use on every line
+
+### Added
+- On **Layer 2**, each line with a polled port at an end says its traffic as **down / up** (as drawn) in bits per second, and is coloured by how full the busier direction is: of the port's speed, or of the link rate set for it. Grey under 1%, then blue, cyan, purple, and pink over 70%, with a key above the map. A line that is down or warns keeps its state's colour.
+- The line to the internet shows the WAN port's traffic. The tooltip gives each direction and its share, and the draw.io export carries the figures and colours.
+
+### Changed
+- **The lines on the maps no longer cross** where one box hangs on another: a switch or firewall box is as wide as what hangs on it, so each line drops straight to its box, and several links between two boxes run side by side. In a mesh (every switch to two cores, say) some lines still have to cross.
+
+### Verified
+- `gofmt`, `go vet` and `go test -race`, vet and test with cgo off, cross-builds for amd64, arm64, arm, 386 and riscv64, and `node --check` on all scripts.
+- Chromium, dark and light, the web app on made-up traffic. On a test map wired like the home network's LLDP tables: 5 crossings on v314, none now.
+- A live daemon with real PAM: the Layer 2 map carried rates worked out from test sample files; a member of the group gets in; a wrong password, a user outside the group and root are refused with the same message.
+
+### Not verified
+- Not run against real devices or a cluster of several nodes.
+- The rates are from the last two polls, not live. A node on an older version sends none.
+- The draw.io files were not opened in draw.io or any other diagram program.
+
 ## [v314] - 2026-12-12 — Maps: the draw.io button is spelled draw.io
 
 ### Changed

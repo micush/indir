@@ -1491,6 +1491,18 @@ button.bk-tog:hover { color: var(--text); }
 .map-wrap.panning, .map-wrap.panning * { cursor: grabbing !important; }
 svg.cv.map .edge { fill: none; }
 svg.cv.map .edge.warn { stroke: var(--amber); stroke-opacity: 1; }
+/* how full a link is */
+svg.cv.map .edge.u1, svg.cv.map .edge.u2, svg.cv.map .edge.u3, svg.cv.map .edge.u4 { stroke-opacity: 1; stroke-width: 3; }
+svg.cv.map .edge.u1 { stroke: #4f7fe0; }
+svg.cv.map .edge.u2 { stroke: #1fa5bd; }
+svg.cv.map .edge.u3 { stroke: #9a62e8; }
+svg.cv.map .edge.u4 { stroke: #e246b4; }
+.map-key { display: flex; flex-wrap: wrap; gap: .6rem; margin-right: .8rem; }
+.map-swatch::before { content: ""; display: inline-block; width: 1.1rem; height: 3px; border-radius: 2px; margin-right: .3rem; vertical-align: middle; background: #8b94a5; }
+.map-swatch.u1::before { background: #4f7fe0; }
+.map-swatch.u2::before { background: #1fa5bd; }
+.map-swatch.u3::before { background: #9a62e8; }
+.map-swatch.u4::before { background: #e246b4; }
 svg.cv.map .edge.session { stroke: var(--accent); stroke-opacity: .7; stroke-width: 2; stroke-dasharray: 8 6; }
 svg.cv.map .edge.session.down { stroke: var(--bad); stroke-opacity: 1; }
 svg.cv.map .edge.session.warn { stroke: var(--amber); stroke-opacity: 1; }

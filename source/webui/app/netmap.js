@@ -13,7 +13,8 @@ const NetMap = (() => {
     for (const kid of kids.flat(Infinity)) if (kid != null) el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
     return el;
   };
-  const W = 176, H = 46, HG = 26, VG = 100;          // a box, the room between neighbors and between levels
+  const W = 176, H = 46, HG = 26;                    // a box, and the room between neighbors
+  let VG = 100;                                      // the room between levels: more where the lines also say their traffic
   const BW = 156, BH = 40, BHP = 54, BG = 10, PAD = 12;        // a box inside a group, and the group's padding
   const DS = 12, DP = 19;                            // a small square and the distance to the next
   const FOLD_AT = 4;                                 // more leaves than this in a group are drawn as small squares
@@ -76,13 +77,28 @@ const NetMap = (() => {
   // inside a group there is one line for all, so a named box says its own two ends, one row a link: the parent's side first
   const portRows = (m) => (m.link ? m.link.links.map((l) => {
     const childIsA = l.a === m.f.id;
-    return [portText(childIsA ? l.b_ports : l.a_ports), portText(childIsA ? l.a_ports : l.b_ports)].filter(Boolean).join(" — ");
-  }).filter(Boolean) : []);
+    return [[portText(childIsA ? l.b_ports : l.a_ports), portText(childIsA ? l.a_ports : l.b_ports)].filter(Boolean).join(" — "), rates(l, childIsA)];
+  }).flat().filter(Boolean) : []);
 
   const worse = (states) => (states.every((s) => s === "bad") ? "bad" : states.some((s) => s === "bad" || s === "warn") ? "warn" : "ok");
 
-  // what a line writes: the interface at each end, and in the middle a subnet above its routing protocols
-  const midRows = (l) => (l.kind === "cable" || !l.label ? [] : l.label.split(" · "));
+  // ── how full a link is (Layer 2) ──
+  // bits per second, short: 2.4G, 412M, 6.2M, 80k
+  const bits = (v) => (v >= 1e9 ? (v / 1e9).toFixed(1).replace(/\.0$/, "") + "G" : v >= 1e7 ? Math.round(v / 1e6) + "M" : v >= 1e6 ? (v / 1e6).toFixed(1).replace(/\.0$/, "") + "M" : v >= 1e3 ? Math.round(v / 1e3) + "k" : "0");
+  // the colour of a line: none of them means a state (red, yellow and green do)
+  const USE = [[1, "u0", "under 1%", "#8b94a5"], [10, "u1", "1–10%", "#4f7fe0"], [40, "u2", "10–40%", "#1fa5bd"], [70, "u3", "40–70%", "#9a62e8"], [Infinity, "u4", "over 70%", "#e246b4"]];
+  const useLevel = (l) => {
+    const u = l && l.use;
+    if (!u || l.state !== "ok" || (u.down_pct == null && u.up_pct == null)) return null;   // a line with a problem keeps its state's colour
+    const p = Math.max(u.down_pct || 0, u.up_pct || 0);
+    return USE.find((x) => p < x[0]);
+  };
+  const rates = (l, flip) => (l.use ? bits(flip ? l.use.up : l.use.down) + " / " + bits(flip ? l.use.down : l.use.up) : "");
+  const pct = (v) => (v == null ? "" : " (" + (v > 0 && v < 1 ? "<1" : Math.round(v)) + "%)");
+
+  // what a line writes: the interface at each end, and in the middle its traffic (down / up as drawn), or a subnet above its
+  // routing protocols
+  const midRows = (l, flip) => (l.kind === "cable" || l.kind === "internet" ? (l.use ? [rates(l, flip)] : []) : l.label ? l.label.split(" · ") : []);
   const PORT_FONT = "600 11px monospace";
   const textWidth = (t) => { measure = measure || document.createElement("canvas").getContext("2d"); measure.font = PORT_FONT; return measure.measureText(t).width; };
   // every link is a line; those between the same two boxes run side by side, a label's width apart
@@ -195,13 +211,28 @@ const NetMap = (() => {
   const boxWidth = (t) => Math.max(W, room_(t.link), ...t.parts.filter((p) => !p.isBlock).map((p) => room_(p.link)), ...(extraOf.get(t.f.id) || []).map(room_));
   function size(t) {
     t.parts = partsOf(t);
-    t.w = boxWidth(t);
-    t.width = Math.max(t.w, total(t.parts));
+    span(t);
     return t;
   }
+  // where a box stands in its stretch of the row (boxX), how wide it is (w), and where what hangs on it begins (shift)
+  function span(t) {
+    const need = boxWidth(t);
+    let px = 0, lo = Infinity, hi = -Infinity;
+    for (const p of t.parts) {
+      const mid = px + (p.isBlock ? p.width / 2 : p.boxX + p.w / 2);
+      const half = p.isBlock ? 40 : Math.max(40, room_(p.link) / 2 + 8);
+      lo = Math.min(lo, mid - half); hi = Math.max(hi, mid + half);
+      px += p.width + HG;
+    }
+    const all = total(t.parts);
+    t.w = t.parts.length ? Math.max(need, hi - lo) : need;
+    const x = t.parts.length ? (lo + hi - t.w) / 2 : 0, left = Math.min(0, x);
+    t.shift = -left; t.boxX = x - left;
+    t.width = Math.max(all, x + t.w) - left;
+  }
   function place(t, x, y, out) {
-    out.boxes.push({ t, id: t.f.id, x: x + (t.width - t.w) / 2, y, w: t.w, h: H });
-    below(t.parts, x + (t.width - total(t.parts)) / 2, y + H + VG, out);
+    out.boxes.push({ t, id: t.f.id, x: x + t.boxX, y, w: t.w, h: H });
+    below(t.parts, x + t.shift, y + H + VG, out);
   }
   function below(parts, px, y, out) {
     for (const p of parts) {
@@ -214,18 +245,30 @@ const NetMap = (() => {
 
   function layout(data) {
     const g = plan(data), out = { boxes: [], g };
+    VG = data.links.some((l) => l.use) ? 132 : 100;
     extraOf = new Map();
     for (const p of g.extra) for (const id of [p.a, p.b]) extraOf.set(id, [...(extraOf.get(id) || []), p]);
     let x = 0, y = 0, rowH = 0;
     for (const tops of g.roots) {
-      for (const t of tops) { t.parts = partsOf(t); t.w = boxWidth(t); }
-      const parts = tops.flatMap((t) => t.parts);      // what hangs on any of the cores, in one row below them all
-      const across = total(tops.map((t) => ({ width: t.w }))) + (tops.length - 1) * HG * 2, width = Math.max(across, total(parts));
-      if (x && x + width > ROW_MAX) { x = 0; y += rowH + VG; rowH = 0; }
-      let tx = x + (width - across) / 2;
-      for (const t of tops) { out.boxes.push({ t, id: t.f.id, x: tx, y, w: t.w, h: H }); tx += t.w + HG * 3; }
-      below(parts, x + (width - total(parts)) / 2, y + H + VG, out);
-      rowH = Math.max(rowH, H, ...parts.map((p) => (p.isBlock ? H + VG + p.height : depth(p, 0) + H + VG)));
+      let width, deepest;
+      if (tops.length === 1) {
+        const t = size(tops[0]);
+        width = t.width;
+        if (x && x + width > ROW_MAX) { x = 0; y += rowH + VG; rowH = 0; }
+        place(t, x, y, out);
+        deepest = depth(t, 0);
+      } else {                                           // cores side by side: what hangs on any of them in one row below
+        for (const t of tops) { t.parts = partsOf(t); t.w = boxWidth(t); }
+        const parts = tops.flatMap((t) => t.parts);
+        const across = total(tops.map((t) => ({ width: t.w }))) + (tops.length - 1) * HG * 2;
+        width = Math.max(across, total(parts));
+        if (x && x + width > ROW_MAX) { x = 0; y += rowH + VG; rowH = 0; }
+        let tx = x + (width - across) / 2;
+        for (const t of tops) { out.boxes.push({ t, id: t.f.id, x: tx, y, w: t.w, h: H }); tx += t.w + HG * 3; }
+        below(parts, x + (width - total(parts)) / 2, y + H + VG, out);
+        deepest = Math.max(H, ...parts.map((p) => (p.isBlock ? H + VG + p.height : depth(p, 0) + H + VG)));
+      }
+      rowH = Math.max(rowH, deepest);
       x += width + HG * 2;
     }
     return out;
@@ -239,32 +282,68 @@ const NetMap = (() => {
   }
   // where the i-th named box of a group stands
   const memberAt = (b, i) => ({ x: b.x + (b.w - b.t.bw) / 2 + (i % b.t.cols) * (BW + BG), y: b.y + PAD + 18 + Math.floor(i / b.t.cols) * (b.t.each + BG), w: BW, h: b.t.each });
+  // Where each line leaves the upper box and meets the lower one.  It drops straight down where the upper box reaches that far.
+  // Lines into one box from several stand in the order of those, and lines out of one box in the order of where they go, so
+  // that they do not cross.
+  function spread(runs) {
+    const mid = (b) => b.x + b.w / 2;
+    const by = (key) => {
+      const m = new Map();
+      for (const r of runs) if (!r.level) { if (!m.has(key(r))) m.set(key(r), []); m.get(key(r)).push(r); }
+      return [...m.values()];
+    };
+    for (const into of by((r) => r.q)) {               // the lower ends
+      const from = [...new Set(into.map((r) => r.p))].sort((a, b) => mid(a) - mid(b));
+      const wide = from.map((p) => into.filter((r) => r.p === p)).map((g) => ({ g, w: g.length * (g[0].pitch || 40) }));
+      let x = mid(into[0].q) - wide.reduce((s, v) => s + v.w, 0) / 2;
+      for (const v of wide) {
+        const centre = wide.length === 1 ? mid(into[0].q) : x + v.w / 2;
+        for (const r of v.g) r.x2 = centre + r.off;
+        x += v.w;
+      }
+    }
+    for (const out of by((r) => r.p)) {                // the upper ends: straight above the lower one, else as near as the box allows
+      const p = out[0].p, left = p.x + 12, right = p.x + p.w - 12;
+      out.sort((a, b) => a.x2 - b.x2);
+      const gap = Math.min(16, (right - left) / Math.max(1, out.length - 1));
+      for (const r of out) r.x1 = Math.max(left, Math.min(right, r.x2));
+      out.forEach((r, i) => { if (i) r.x1 = Math.max(r.x1, out[i - 1].x1 + gap); });
+      for (let i = out.length - 1; i >= 0; i--) out[i].x1 = Math.min(out[i].x1, i === out.length - 1 ? right : out[i + 1].x1 - gap);
+    }
+  }
   // the lines: from which box to which, their ends, and what is written where on them (f is how far along)
   function route(lay, at) {
     const draws = [];                                  // [from rectangle, to rectangle, link or null, group, state, offset, place in its bundle]
-    for (const b of lay.boxes) if (b.t.isBlock && b.parent) draws.push([at.get(b.parent), b, null, b.t, worse(b.t.members.map((m) => m.link.state)), 0, 0]);
+    for (const b of lay.boxes) if (b.t.isBlock && b.parent) draws.push([at.get(b.parent), b, null, b.t, worse(b.t.members.map((m) => m.link.state)), 0, 0, 0]);
     for (const pr of lay.g.pairs) {
       const a = at.get(pr.a), b = at.get(pr.b);
-      if (a && b) pr.links.forEach((l, i) => draws.push([a, b, l, null, l.state, (i - (pr.links.length - 1) / 2) * pr.pitch, i]));
+      if (a && b) pr.links.forEach((l, i) => draws.push([a, b, l, null, l.state, (i - (pr.links.length - 1) / 2) * pr.pitch, i, pr.pitch]));
     }
     let lowest = 0;                                    // how far down the bowed lines reach
-    const wires = draws.map(([a, b, l, block_, state_, off, nth]) => {
+    const runs = draws.map(([a, b, l, block_, state_, off, nth, pitch]) => {
       const [p, q] = a.y <= b.y ? [a, b] : [b, a];
       const level = q.y - p.y < p.h + 10;              // side by side: the line bows below so it does not run through boxes
-      const side = level ? 0 : off, bow = 58 + nth * 56;
-      const x1 = p.x + p.w / 2 + side, x2 = q.x + q.w / 2 + side, y1 = p.y + p.h, y2 = level ? q.y + q.h : q.y;
-      const w = { p, q, l, block: block_, state: state_, level, x1, y1, x2, y2, cx: (x1 + x2) / 2, cy: Math.max(y1, y2) + bow, labels: [] };
+      return { p, q, l, block: block_, state: state_, off, nth, pitch, level };
+    });
+    spread(runs);
+    const wires = runs.map((r) => {
+      const { p, q, l, level, nth } = r;
+      const bow = 58 + nth * 56;
+      const x1 = level ? p.x + p.w / 2 : r.x1, x2 = level ? q.x + q.w / 2 : r.x2, y1 = p.y + p.h, y2 = level ? q.y + q.h : q.y;
+      const w = { p, q, l, block: r.block, state: r.state, level, x1, y1, x2, y2, cx: (x1 + x2) / 2, cy: Math.max(y1, y2) + bow, labels: [] };
       if (level) lowest = Math.max(lowest, Math.max(y1, y2) + bow / 2 + 14);
       if (!l) return w;
       const along = (f) => (level ? { x: x1 + (x2 - x1) * f, y: Math.max(y1, y2) + bow * 2 * f * (1 - f) } : { x: x1 + (x2 - x1) * f, y: y1 + (y2 - y1) * f });
       const flip = p !== at.get(l.a);
       const upper = portText(flip ? l.b_ports : l.a_ports), lower = portText(flip ? l.a_ports : l.b_ports);
-      const mid = midRows(l);
+      const mid = midRows(l, flip);
       // the upper end's name sits far enough down that the labels of a fan of links do not run into each other
       const put = (text, f, dy) => { if (text) { const m = along(f); w.labels.push({ text, f, dy: dy || 0, x: m.x, y: m.y + (dy || 0) }); } };
-      put(upper, level ? .14 : mid.length ? .26 : .56);
-      mid.forEach((t, i) => put(t, level ? .5 : .57, (i - (mid.length - 1) / 2) * 13));
-      put(lower, .87);
+      // lines that fan out of one box are still close at the start: with traffic figures the names sit further down
+      const traffic = !!l.use;
+      put(upper, level ? .14 : traffic ? .46 : mid.length ? .26 : .56);
+      mid.forEach((t, i) => put(t, level ? .5 : traffic ? .68 : .57, (i - (mid.length - 1) / 2) * 13));
+      put(lower, traffic ? .9 : .87);
       return w;
     });
     return { wires, lowest };
@@ -290,6 +369,7 @@ const NetMap = (() => {
     const linkTip = (l) => {
       const out = [nameOf(l.a) + " — " + nameOf(l.b)];
       if (l.kind === "cable") (l.a_ports || []).forEach((p, i) => out.push((p || "?") + "  ↔  " + ((l.b_ports || [])[i] || "?")));
+      if (l.use) out.push(nameOf(l.a) + " → " + nameOf(l.b) + ": " + bits(l.use.down) + "b/s" + pct(l.use.down_pct), nameOf(l.b) + " → " + nameOf(l.a) + ": " + bits(l.use.up) + "b/s" + pct(l.use.up_pct));
       out.push(...(l.info || []));
       if (l.state === "bad") out.push("Down"); else if (l.state === "warn") out.push("Partly down");
       return out.join("\n");
@@ -300,7 +380,7 @@ const NetMap = (() => {
         if (f.n.device && port) { VIEWS.devices.openAt(f.n.device, "Interfaces", port); return; }
       }
     };
-    const edgeCls = (l, state_) => "edge" + (state_ === "bad" ? " down" : state_ === "warn" ? " warn" : "") + (l && l.kind === "session" ? " session" : "");
+    const edgeCls = (l, state_) => "edge" + (state_ === "bad" ? " down" : state_ === "warn" ? " warn" : "") + (l && l.kind === "session" ? " session" : "") + (useLevel(l) ? " " + useLevel(l)[1] : "");
     const chip = (x, y, t) => texts.push(sv("text", { x, y: y + 4, class: "map-label", "text-anchor": "middle" }, t));
 
     const { wires, lowest } = route(lay, at);
@@ -348,6 +428,10 @@ const NetMap = (() => {
         sv("rect", { x: b.x + (b.w - t.dw) / 2 + (i % t.dcols) * DP, y: dy + Math.floor(i / t.dcols) * DP, width: DS, height: DS }))));
       shapes.push(g);
     }
+
+    // the key to the colours, while some line has one
+    const key = cur.root.querySelector(".map-key");
+    key.replaceChildren(...(d.links.some((l) => useLevel(l)) ? USE.map((u) => h("span", { class: "map-swatch " + u[1] }, u[2])) : []));
 
     const drawn = d.nodes.length - lay.g.lone.length;
     const info = [drawn + (drawn === 1 ? " box" : " boxes"), d.links.length + (d.links.length === 1 ? " link" : " links")];
@@ -486,7 +570,8 @@ const NetMap = (() => {
     const share = (x, box) => Math.round(Math.max(0, Math.min(1, (x - box.x) / box.w)) * 1000) / 1000;
     for (const w of wires) {
       let style = "endArrow=none;html=0;fontSize=10;exitX=" + share(w.x1, w.p) + ";exitY=1;exitDx=0;exitDy=0;entryX=" + share(w.x2, w.q) + ";entryY=" + (w.level ? 1 : 0) + ";entryDx=0;entryDy=0;";
-      style += w.state === "bad" ? "strokeColor=#b85450;" : w.state === "warn" ? "strokeColor=#d6b656;" : "strokeColor=#666666;";
+      const use = useLevel(w.l);
+      style += w.state === "bad" ? "strokeColor=#b85450;" : w.state === "warn" ? "strokeColor=#d6b656;" : use ? "strokeColor=" + use[3] + ";strokeWidth=2;" : "strokeColor=#666666;";
       if (w.l && w.l.kind === "session") style += "dashed=1;";
       if (w.level) style += "curved=1;";
       const edge = cell({ value: "", style, edge: "1", parent: "1", source: ids.get(w.p.id), target: ids.get(w.q.id) }, { relative: "1" });
@@ -543,7 +628,7 @@ const NetMap = (() => {
         wrap.addEventListener("wheel", zoom, { passive: false });
         wrap.addEventListener("scroll", () => { if (cur && cur.wrap === wrap) { const s = state_(); s.x = wrap.scrollLeft; s.y = wrap.scrollTop; } });
         const root = h("div", { class: "map-root" },
-          h("div", { class: "map-bar" }, h("span", { class: "map-info muted small" }),
+          h("div", { class: "map-bar" }, h("span", { class: "map-key muted small" }), h("span", { class: "map-info muted small" }),
             h("button", { type: "button", class: "btn small", title: "Fit the drawing to the window again (or use the mouse wheel to zoom)", onclick: () => { state_().zoom = null; if (cur.size) cur.size(); } }, "Fit"),
             h("button", { type: "button", class: "btn small", title: "Forget where boxes were dragged to (kept in this browser)", onclick: () => { const s = state_(); s.pos = {}; s.zoom = null; open.clear(); store(posKey(), null); render(true); } }, "Reset"),
             h("button", { type: "button", class: "btn small", title: "Save the picture as an SVG file", onclick: exportSVG }, "SVG"),

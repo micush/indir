@@ -40,6 +40,7 @@ type MapIf struct {
 	MAC       string   `json:"mac,omitempty"`
 	Down      bool     `json:"down,omitempty"`
 	Addresses []string `json:"addresses,omitempty"`
+	Rate      *MapRate `json:"rate,omitempty"`
 }
 
 // MapDevice is a device of the inventory as the drawing is asked for it.
@@ -74,6 +75,7 @@ type MapLink struct {
 	BPorts []string `json:"b_ports,omitempty"`
 	Label  string   `json:"label,omitempty"`
 	Info   []string `json:"info,omitempty"`
+	Use    *LinkUse `json:"use,omitempty"` // Layer 2: the traffic on the line, where an end counted it
 }
 
 // MapReply is one drawing.
@@ -124,7 +126,9 @@ func (s *Service) mapHere() []MapData {
 			sn = st.last
 		}
 		s.mu.Unlock()
-		out = append(out, mapDataOf(sn))
+		d := mapDataOf(sn)
+		d.addRates(s.ratesHere(sn.Device, s.now().Unix()))
+		out = append(out, d)
 	}
 	return out
 }
@@ -146,13 +150,22 @@ func (s *Service) Map(ctx context.Context, gateway, layer int) MapReply {
 	}
 	reps, errs := s.fan(ctx, queryMsg{Op: "map"}, queryTimeout)
 	best := map[string]MapData{}
+	var all []MapData
 	for _, r := range reps {
+		all = append(all, r.Map...)
 		for _, d := range r.Map {
 			o, ok := best[d.Device]
 			// of each device the newest, whole copy
 			if !ok || (o.Light && !d.Light) || (o.Light == d.Light && d.At > o.At) {
 				best[d.Device] = d
 			}
+		}
+	}
+	// the newest rates, whichever copy they came with
+	for _, d := range all {
+		if o, ok := best[d.Device]; ok {
+			o.addRates(d.rates())
+			best[d.Device] = o
 		}
 	}
 	rep := BuildMap(list, best, gateway, layer)
@@ -638,6 +651,11 @@ func BuildMap(devs []MapDevice, data map[string]MapData, gateway, layer int) Map
 		rep.Links = b.layer2(mine)
 	}
 	rep.Links = b.addInternet(rep.Links)
+	if layer == 2 {
+		for i := range rep.Links {
+			rep.Links[i].Use = x.use(rep.Links[i])
+		}
+	}
 	for _, n := range b.nodes {
 		rep.Nodes = append(rep.Nodes, *n)
 	}
