@@ -1,5 +1,22 @@
 # Changelog
 
+## [v317] - 2026-12-12 — Large maps can be read
+
+### Changed
+- A large **Layer 2** or **Layer 3** map (more than 60 lines) opens as an **overview** of its switches, routers, firewalls and the subnets they share, in rows of at most eight. Every link between them is a line, coloured by use, without text; each box says how many more are on it; pointing at a box leaves its own lines bright.
+- A click on a box shows **that one with everything linked to it**, one row a link: switches and firewalls on the left, the rest on the right, with both port names and the traffic (**out / in** from the device in the middle). A click on a neighbor with more behind it moves there, **‹ All** goes back, a click on the middle box opens its page.
+- The filter box lights the boxes of the overview that have a match on them. **SVG** and **draw.io** save the view that is shown.
+- Smaller maps are drawn as before.
+
+### Verified
+- `gofmt`, `go vet` and `go test -race`, vet and test with cgo off, cross-builds for amd64, arm64, arm, 386 and riscv64, and `node --check` on all scripts.
+- Chromium, dark and light, on made-up networks of 136 (Layer 2) and 154 (Layer 3) boxes: overview, pointing, one device's view and back, dragging, filter, both exports. The two smaller test networks are drawn without crossings as before.
+- A live daemon with real PAM: a member of the group gets in; a wrong password, a user outside the group and root are refused with the same message.
+
+### Not verified
+- Not run against real devices or a cluster of several nodes, and not against a real large network.
+- The draw.io files were not opened in draw.io or any other diagram program.
+
 ## [v316] - 2026-12-12 — The line colour key moves below the map
 
 ### Changed

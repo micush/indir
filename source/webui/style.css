@@ -1510,6 +1510,8 @@ svg.cv.map .edge.session.down { stroke: var(--bad); stroke-opacity: 1; }
 svg.cv.map .edge.session.warn { stroke: var(--amber); stroke-opacity: 1; }
 svg.cv.map .hit { fill: none; stroke: transparent; stroke-width: 14; pointer-events: stroke; }
 svg.cv.map g.link { cursor: pointer; }
+svg.cv.map.pointing g.link:not(.lit) { opacity: .12; }
+svg.cv.map.pointing g.link.lit .edge { stroke-opacity: 1; stroke-width: 3; }
 svg.cv.map g.link:hover .edge { stroke-opacity: 1; stroke-width: 4; }
 svg.cv.map .map-block { fill: var(--surface); stroke: var(--border); stroke-width: 1.5; rx: 14px; ry: 14px; cursor: move; }
 svg.cv.map .map-label { font: 600 11px var(--mono); fill: var(--text); paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
