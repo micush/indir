@@ -179,7 +179,7 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
   function draw() {
     cv.stale = 0;
     markTabs();
-    if (cv.tab !== "insight" && curGroup()) { NetMap.show(svgHost, cv.gid, cv.tab === "l2" ? 2 : 3, lookOf, useKey); return; }
+    if (cv.tab !== "insight" && curGroup()) { NetMap.show(svgHost, cv.gid, cv.tab === "l2" ? 2 : 3, lookOf, useKey, state.session && state.session.read_only ? null : mapEdit); return; }
     if (svgHost.querySelector(".map-root")) { clear(svgHost); NetMap.leave(); }
     // the drawing is rebuilt on every poll: keep where the person had scrolled it to (the same gateway only)
     const oldWrap = svgHost.querySelector(".cv-wrap");
@@ -1220,6 +1220,16 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
   }
   let queue = Promise.resolve();
   function commit() { refresh(); pending++; queue = queue.then(save); }
+  // the boxes hidden from the Layer 2 and Layer 3 maps (settings.map_hidden): the maps are read again once the change is saved
+  const mapEdit = {
+    list: () => ((cv.cfg && cv.cfg.settings) || {}).map_hidden || [],
+    save: (list) => {
+      const st = (cv.cfg.settings = cv.cfg.settings || {});
+      if (list.length) st.map_hidden = list; else delete st.map_hidden;
+      commit();
+      queue = queue.then(() => NetMap.reload());
+    },
+  };
 
   function refresh() { draw(); if (legendEl) legendEl.classList.toggle("hidden", !groups().length); }
 

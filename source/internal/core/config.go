@@ -452,6 +452,12 @@ func NormalizeAnycast(s string) (string, error) {
 
 // Settings are the settings every node of a cluster shares (the "settings" block of the file): who may use the MCP
 // endpoint and /metrics, SNMP, neighbor discovery, alerts, backups and the scheduler.
+// MapHidden is one box kept off the map drawings: the drawing's ID of it, and the name it was drawn with.
+type MapHidden struct {
+	ID   string `json:"id"`
+	Name string `json:"name,omitempty"`
+}
+
 type Settings struct {
 	// SNMPCommunities and SNMPContact are the cluster-wide part of the SNMP settings (Configure ▸ SNMP): every node answers the
 	// same communities and reports the same contact.  The location is per node and lives in DaemonConfig.SNMP.  See snmp.go.
@@ -523,6 +529,9 @@ type Settings struct {
 	// TopologySquaresAbove is how many devices a gateway may have on the Topology page before each is drawn as a small square
 	// (1 to 5000; 0 is the default, 36).
 	TopologySquaresAbove int `json:"topology_squares_above,omitempty"`
+	// MapHidden are the boxes taken off the Layer 2 and Layer 3 drawings by hand (right-click, Hide from map): devices, and
+	// neighbors and subnets that have no tag to carry nomap.
+	MapHidden []MapHidden `json:"map_hidden,omitempty"`
 	// Schedule is the scheduler's task list (Operate ▸ Scheduler); see scheduler.go.
 	Schedule []SchedTask `json:"schedule,omitempty"`
 }
@@ -890,6 +899,14 @@ func (dc *DaemonConfig) Validate() error {
 		}
 		if n := dc.Settings.DeviceFactsMin; n != 0 && (n < 5 || n > 1440) {
 			return fmt.Errorf("settings.device_facts_min: 5 to 1440 minutes (empty is %d)", int(device.DefaultIdleFacts/time.Minute))
+		}
+		if len(dc.Settings.MapHidden) > 2000 {
+			return fmt.Errorf("settings.map_hidden: at most 2000 boxes")
+		}
+		for _, h := range dc.Settings.MapHidden {
+			if h.ID == "" || len(h.ID) > 300 || len(h.Name) > 300 {
+				return fmt.Errorf("settings.map_hidden: each entry has an id and a name of at most 300 characters")
+			}
 		}
 		if n := dc.Settings.TopologySquaresAbove; n != 0 && (n < 1 || n > 5000) {
 			return fmt.Errorf("settings.topology_squares_above: 1 to 5000 devices (empty is 36)")

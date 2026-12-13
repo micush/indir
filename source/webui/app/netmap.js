@@ -522,6 +522,21 @@ const NetMap = (() => {
     return { wires, lowest };
   }
 
+  // ── boxes hidden by hand ──
+  // "Show hidden ▸" with a row a box, for the right-click menus; nothing while none is hidden
+  function showItems() {
+    const list = cur.edit ? cur.edit.list() : [];
+    if (!list.length) return [];
+    const one = (x) => [x.name || x.id, () => cur.edit.save(cur.edit.list().filter((y) => y.id !== x.id))];
+    return [["Show hidden", [...list.slice().sort((a, b) => byName(a.name || a.id, b.name || b.id)).map(one), ...(list.length > 1 ? [["Show all", () => cur.edit.save([])]] : [])]]];
+  }
+  const boxMenu = (f) => (cur.edit ? (e) => rowMenu([["Hide from map", () => cur.edit.save([...cur.edit.list().filter((x) => x.id !== f.id), { id: f.id, name: f.name }])], ...showItems()])(e) : null);
+  // a right-click beside the boxes
+  function paperMenu(e) {
+    const items = showItems();
+    if (items.length && !e.defaultPrevented) rowMenu(items)(e);
+  }
+
   // ── drawing ──────────────────────────────────────────────────────────
   function render(force) {
     if (!cur || !cur.host.isConnected || cur.drag) return;
@@ -572,7 +587,8 @@ const NetMap = (() => {
       return sv("g", { class: cls, "data-id": f.id, tabindex: "0", role: "button", "aria-label": f.name,
         onclick: () => { if (!cur.moved && go) go(); },
         onkeydown: (e) => { if (e.key === "Enter" && go) go(); },
-        onpointerdown: dragId ? (e) => dragStart(e, dragId) : null },
+        onpointerdown: dragId ? (e) => dragStart(e, dragId) : null,
+        oncontextmenu: boxMenu(f) },
         sv("title", {}, tip),
         sv("rect", { x, y, width: w, height: h_ }),
         sv("text", { x: x + w / 2, y: y + (f.sub ? (small ? 17 : 20) : h_ / 2 + 4), "text-anchor": "middle", class: "t1" }, fitText(f.name, w - 14, "600 13px system-ui, sans-serif")),
@@ -606,6 +622,7 @@ const NetMap = (() => {
       t.boxes.forEach((m, i) => { const q = memberAt(b, i); g.append(boxShape(m.f, q.x, q.y, q.w, q.h, null, m.link, portRows(m))); });
       const dy = top + (t.bh ? t.bh + BG + 2 : 0);
       t.dots.forEach((m, i) => g.append(sv("g", { class: "shape dotsq " + m.f.cls + (m.f.hit ? "" : " dim"), tabindex: "0", role: "button", "aria-label": m.f.name,
+        oncontextmenu: boxMenu(m.f),
         onclick: () => { if (m.f.n.device) NMS.open(m.f.n.device); },
         onkeydown: (e) => { if (e.key === "Enter" && m.f.n.device) NMS.open(m.f.n.device); } },
         sv("title", {}, m.f.tip.join("\n") + (m.link ? m.link.links.map((l) => "\n\n" + linkTip(l)).join("") : "")),
@@ -806,14 +823,21 @@ const NetMap = (() => {
     } catch (ex) {
       st.error = ex.message; st.at = Date.now();
     } finally { st.busy = false; }
+    if (st.again) { st.again = false; fetchMap(st, gid, layer); return; }   // what is hidden changed while this was on its way
     if (cur && cur.gid === gid && cur.layer === layer) render();
   }
 
   return {
     // show draws layer 2 or 3 of a gateway into host; called again on every poll and change of the page.
-    show(host, gid, layer, look, key) {
+    // reload reads the maps again: what is hidden has changed.
+    reload() {
+      for (const st of Object.values(keep)) { st.at = 0; if (st.busy) st.again = true; }
+      if (cur) fetchMap(state_(), cur.gid, cur.layer);
+    },
+    // edit (for who may change the configuration): list() the hidden boxes, save(list) them.
+    show(host, gid, layer, look, key, edit) {
       if (!cur || cur.host !== host || cur.gid !== gid || cur.layer !== layer || !host.contains(cur.root)) {
-        const wrap = h("div", { class: "map-wrap", onpointerdown: (e) => pan(e) });
+        const wrap = h("div", { class: "map-wrap", onpointerdown: (e) => pan(e), oncontextmenu: (e) => paperMenu(e) });
         wrap.addEventListener("wheel", zoom, { passive: false });
         wrap.addEventListener("scroll", () => { if (cur && cur.wrap === wrap) { const s = state_(); s.x = wrap.scrollLeft; s.y = wrap.scrollTop; } });
         const root = h("div", { class: "map-root" },
@@ -829,7 +853,7 @@ const NetMap = (() => {
         cur = { host, gid, layer, look, key, root, wrap, sig: "", drag: false, moved: false };
         wrap.scrollLeft = 0;
       }
-      cur.look = look;
+      cur.look = look; cur.edit = edit;
       const st = state_();
       render();
       if (Date.now() - st.at > 30000) fetchMap(st, gid, layer);

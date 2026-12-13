@@ -277,48 +277,12 @@ func TestMapRatesHere(t *testing.T) {
 	}
 }
 
-// The maps carry network gear only.
-func TestMapNetworkOnly(t *testing.T) {
-	for _, c := range []struct {
-		name, desc string
-		want       bool
-	}{
-		{"FortiAP-U431F", "", true},
-		{"lobby", "AIR-AP2802I", true},
-		{"lobby", apMark + "\n" + endpointMark, true},
-		{"sw9", "Cisco IOS Software [IOSXE], Catalyst", true},
-		{"leaf", "SONiC Software Version: 4, Linux", true},
-		{"b4:96:91:f4:30:8f", "", false},
-		{"pve10", "Debian GNU/Linux 13 (trixie)", false},
-		{"esx1", "VMware ESXi 8", false},
-		{"SEP001122334455", "Cisco IP Phone 8841", false},
-		{"blade", "cisco UCSB-B200", false},
-	} {
-		if got := gearNeighbor(device.Neighbor{RemoteName: c.name, RemoteDesc: c.desc}); got != c.want {
-			t.Errorf("%s %q: %v", c.name, c.desc, got)
-		}
-	}
-	rep := networkOnly(MapReply{Nodes: []MapNode{
-		{ID: "i", Kind: "internet"}, {ID: "fw", Kind: "device", Platform: "fortios"}, {ID: "sw", Kind: "device", Platform: "iosxe"},
-		{ID: "pve", Kind: "device", Platform: "linux", gear: true}, {ID: "ap", Kind: "other", gear: true}, {ID: "nic", Kind: "other"},
-		{ID: "ap2", Kind: "device", Platform: "ping", gear: true}, {ID: "both", Kind: "subnet"}, {ID: "one", Kind: "subnet"},
-	}, Links: []MapLink{{A: "i", B: "pve"}, {A: "fw", B: "sw"}, {A: "sw", B: "pve"}, {A: "sw", B: "ap"}, {A: "sw", B: "nic"}, {A: "sw", B: "ap2"},
-		{A: "both", B: "fw"}, {A: "both", B: "sw"}, {A: "both", B: "pve"}, {A: "one", B: "sw"}, {A: "one", B: "pve"}}})
-	var ids []string
-	for _, n := range rep.Nodes {
-		ids = append(ids, n.ID)
-	}
-	if got := strings.Join(ids, " "); got != "fw sw ap ap2 both" || len(rep.Links) != 5 {
-		t.Errorf("nodes %q, %d links", got, len(rep.Links))
-	}
-}
-
 // A device left off takes its lines with it, and a subnet it leaves with one device goes too.
 func TestMapUntagged(t *testing.T) {
-	rep := networkOnly(untagged(MapReply{Nodes: []MapNode{
+	rep := untagged(MapReply{Nodes: []MapNode{
 		{ID: "d:a", Kind: "device", Device: "a", Platform: "iosxe"}, {ID: "d:b", Kind: "device", Device: "b", Platform: "iosxe"},
 		{ID: "d:c", Kind: "device", Device: "c", Platform: "iosxe"}, {ID: "n:1", Kind: "subnet"},
-	}, Links: []MapLink{{A: "d:a", B: "d:b"}, {A: "d:a", B: "d:c"}, {A: "n:1", B: "d:a"}, {A: "n:1", B: "d:c"}}}, map[string]bool{"c": true}))
+	}, Links: []MapLink{{A: "d:a", B: "d:b"}, {A: "d:a", B: "d:c"}, {A: "n:1", B: "d:a"}, {A: "n:1", B: "d:c"}}}, map[string]bool{"d:c": true})
 	if len(rep.Nodes) != 2 || len(rep.Links) != 1 || rep.Links[0].B != "d:b" {
 		t.Errorf("%+v", rep)
 	}
@@ -363,5 +327,19 @@ func TestMapFortiAP(t *testing.T) {
 		if kinds[id] != "device" {
 			t.Errorf("%s: %v", id, kinds)
 		}
+	}
+}
+
+// A box with no tag to carry nomap (a neighbor that is not a device here) is hidden by its ID, and what hung only on it goes too.
+func TestMapHiddenBox(t *testing.T) {
+	rep := untagged(MapReply{Nodes: []MapNode{
+		{ID: "d:sw", Kind: "device", Device: "sw"}, {ID: "d:fw", Kind: "device", Device: "fw"}, {ID: "x:hub", Kind: "other"}, {ID: "x:pc", Kind: "other"}, {ID: "x:phone", Kind: "other"},
+	}, Links: []MapLink{{A: "d:sw", B: "d:fw"}, {A: "d:sw", B: "x:hub"}, {A: "x:hub", B: "x:pc"}, {A: "d:sw", B: "x:phone"}}}, map[string]bool{"x:hub": true})
+	var ids []string
+	for _, n := range rep.Nodes {
+		ids = append(ids, n.ID)
+	}
+	if got := strings.Join(ids, " "); got != "d:sw d:fw x:phone" || len(rep.Links) != 2 {
+		t.Errorf("nodes %q, %d links", got, len(rep.Links))
 	}
 }

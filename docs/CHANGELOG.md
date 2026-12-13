@@ -1,5 +1,33 @@
 # Changelog
 
+## [v322] - 2026-12-13 — Hide any box from the maps
+
+### Added
+- On **Layer 2** and **Layer 3**, right-click a box ▸ **Hide from map**. It works on every box, including neighbors and subnets that have no tags. Whatever hung only on it goes too.
+- Right-click the drawing or any box ▸ **Show hidden** brings one back, or all.
+- The list is saved with the configuration (`settings.map_hidden`), so all users and nodes see the same map. Read-only users cannot change it. `nomap` works as before.
+
+### Verified
+- `gofmt`, `go vet` and `go test -race`, vet and test with cgo off, cross-builds for amd64, arm64, arm, 386 and riscv64, and `node --check` on all scripts.
+- A live daemon with real PAM, in Chromium (dark and light): hide a box, save the settings page, hide another, show them again. A member of the group gets in; a wrong password, a user outside the group and root are refused with the same message.
+
+### Not verified
+- Not run against real devices or a cluster of several nodes. In a cluster, every node must run this version before a box is hidden.
+
+## [v321] - 2026-12-13 — The maps show everything again
+
+### Changed
+- **Layer 2** and **Layer 3** draw every linked device and neighbor again, as before v318: servers, virtual machines, phones and neighbors that announce only a MAC address included.
+- The `nomap` tag still leaves a device off, with its lines. A box that this leaves with no line goes too, and so does a subnet it leaves with one box.
+- A neighbor that is not a device of the inventory has no tags, so `nomap` cannot take it off.
+
+### Verified
+- `gofmt`, `go vet` and `go test -race`, vet and test with cgo off, cross-builds for amd64, arm64, arm, 386 and riscv64, and `node --check` on all scripts.
+- A live daemon with real PAM: a member of the group gets in; a wrong password, a user outside the group and root are refused with the same message.
+
+### Not verified
+- Not run against real devices or a cluster of several nodes. In a cluster, the node that draws the map must run this version.
+
 ## [v320] - 2026-12-13 — FortiAP access points
 
 ### Added
