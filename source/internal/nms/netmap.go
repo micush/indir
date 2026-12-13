@@ -172,7 +172,19 @@ func (s *Service) Map(ctx context.Context, gateway, layer int) MapReply {
 			best[d.Device] = o
 		}
 	}
-	rep := networkOnly(BuildMap(list, best, gateway, layer))
+	// a device tagged nomap is left off, under whichever of its inventory names it is drawn
+	hidden, alias := map[string]bool{}, newMapIndex(list, best).alias
+	for _, d := range devs {
+		for _, t := range d.Tags {
+			if strings.EqualFold(t, noMapTag) {
+				hidden[d.Name] = true
+				if to := alias[d.Name]; to != "" {
+					hidden[to] = true
+				}
+			}
+		}
+	}
+	rep := networkOnly(untagged(BuildMap(list, best, gateway, layer), hidden))
 	rep.At, rep.Errors = s.now().Unix(), errs
 	return rep
 }

@@ -312,3 +312,14 @@ func TestMapNetworkOnly(t *testing.T) {
 		t.Errorf("nodes %q, %d links", got, len(rep.Links))
 	}
 }
+
+// A device left off takes its lines with it, and a subnet it leaves with one device goes too.
+func TestMapUntagged(t *testing.T) {
+	rep := networkOnly(untagged(MapReply{Nodes: []MapNode{
+		{ID: "d:a", Kind: "device", Device: "a", Platform: "iosxe"}, {ID: "d:b", Kind: "device", Device: "b", Platform: "iosxe"},
+		{ID: "d:c", Kind: "device", Device: "c", Platform: "iosxe"}, {ID: "n:1", Kind: "subnet"},
+	}, Links: []MapLink{{A: "d:a", B: "d:b"}, {A: "d:a", B: "d:c"}, {A: "n:1", B: "d:a"}, {A: "n:1", B: "d:c"}}}, map[string]bool{"c": true}))
+	if len(rep.Nodes) != 2 || len(rep.Links) != 1 || rep.Links[0].B != "d:b" {
+		t.Errorf("%+v", rep)
+	}
+}

@@ -56,6 +56,33 @@ func (n MapNode) isGear() bool {
 	return false
 }
 
+// noMapTag on a device keeps it off the Layer 2 and Layer 3 drawings.
+const noMapTag = "nomap"
+
+// untagged takes the devices named in hidden off a drawing, with their lines.
+func untagged(rep MapReply, hidden map[string]bool) MapReply {
+	if len(hidden) == 0 {
+		return rep
+	}
+	gone := map[string]bool{}
+	nodes := []MapNode{}
+	for _, n := range rep.Nodes {
+		if n.Device != "" && hidden[n.Device] {
+			gone[n.ID] = true
+		} else {
+			nodes = append(nodes, n)
+		}
+	}
+	links := []MapLink{}
+	for _, l := range rep.Links {
+		if !gone[l.A] && !gone[l.B] {
+			links = append(links, l)
+		}
+	}
+	rep.Nodes, rep.Links = nodes, links
+	return rep
+}
+
 // networkOnly takes everything that is not network gear off a drawing, with its lines.  A subnet stays while two or more of
 // the gear are in it, and the Internet while something is below it.
 func networkOnly(rep MapReply) MapReply {

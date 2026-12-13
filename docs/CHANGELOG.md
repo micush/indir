@@ -1,5 +1,17 @@
 # Changelog
 
+## [v319] - 2026-12-12 — The `nomap` tag
+
+### Added
+- A device tagged `nomap` is not drawn on **Layer 2** or **Layer 3**, and neither are its lines. A subnet that this leaves with one device goes too. The tag is read in either case, and on any inventory name of the same device. **Insight** still shows the device.
+
+### Verified
+- `gofmt`, `go vet` and `go test -race`, vet and test with cgo off, cross-builds for amd64, arm64, arm, 386 and riscv64, and `node --check` on all scripts.
+- A live daemon with real PAM: with the firewall tagged `nomap`, both maps came without it and its lines; a member of the group gets in; a wrong password, a user outside the group and root are refused with the same message.
+
+### Not verified
+- Not run against real devices or a cluster of several nodes. In a cluster, the node that draws the map must run this version.
+
 ## [v318] - 2026-12-12 — The maps show network gear only
 
 ### Changed
