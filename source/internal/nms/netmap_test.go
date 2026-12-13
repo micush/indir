@@ -323,3 +323,45 @@ func TestMapUntagged(t *testing.T) {
 		t.Errorf("%+v", rep)
 	}
 }
+
+// A FortiAP device has its FortiGate's address: it is neither folded into the FortiGate nor found by it, and the switch's
+// neighbor (which names only the model) is found by the MAC address, one line per cable.
+func TestMapFortiAP(t *testing.T) {
+	devs := []MapDevice{
+		{Name: "fw1", Platform: "fortios", Address: "10.0.0.1", Gateways: []int{1}},
+		{Name: "ap-kitchen", Platform: "fortiap", Address: "10.0.0.1", Gateways: []int{1}},
+		{Name: "ap-attic", Platform: "fortiap", Address: "10.0.0.1", Gateways: []int{1}},
+		{Name: "sw1", Platform: "iosxe", Address: "10.0.0.2", Gateways: []int{1}},
+	}
+	data := map[string]MapData{
+		"fw1": {Device: "fw1", Hostname: "fw1", Ifs: []MapIf{{Name: "lan", MAC: "aa:00:00:00:00:01", Addresses: []string{"10.0.0.1/24"}}}},
+		"sw1": {Device: "sw1", Hostname: "sw1", Ifs: []MapIf{{Name: "Te1/0/38", Addresses: []string{"10.0.0.2/24"}}},
+			Neighbors: []device.Neighbor{
+				{Protocol: "lldp", LocalPort: "Te1/0/38", RemoteName: "FortiAP-U431F", RemotePort: "d476.a000.0001"},
+				{Protocol: "cdp", LocalPort: "Te1/0/38", RemoteName: "FortiAP-U431F", RemotePort: "eth1", RemoteAddr: "10.0.0.31"},
+			}},
+		"ap-kitchen": {Device: "ap-kitchen", Hostname: "PU431F0000000001", Ifs: []MapIf{{Name: "eth1", MAC: "d4:76:a0:00:00:01", Addresses: []string{"10.0.0.31"}}},
+			Neighbors: []device.Neighbor{{Protocol: "lldp", LocalPort: "eth1", RemoteName: "sw1", RemotePort: "Te1/0/38"}}},
+	}
+	r := BuildMap(devs, data, 1, 2)
+	n := 0
+	for _, l := range r.Links {
+		if l.A == "d:ap-kitchen" && l.B == "d:sw1" || l.A == "d:sw1" && l.B == "d:ap-kitchen" {
+			n++
+		} else {
+			t.Errorf("unexpected link %+v", l)
+		}
+	}
+	if n != 1 {
+		t.Fatalf("%d lines between the switch and the access point: %+v", n, r.Links)
+	}
+	kinds := map[string]string{}
+	for _, x := range r.Nodes {
+		kinds[x.ID] = x.Kind
+	}
+	for _, id := range []string{"d:fw1", "d:ap-kitchen", "d:ap-attic"} {
+		if kinds[id] != "device" {
+			t.Errorf("%s: %v", id, kinds)
+		}
+	}
+}

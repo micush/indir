@@ -1393,6 +1393,28 @@ VIEWS.devices = (() => {
         } catch (e) { NMS.flash(e.message, true); }
       };
       const pveMenu = (c) => (canEdit() && (c.class === "VM" || c.class === "LXC") && /\/(vm-\d+|\d+|[0-9a-f]{8}-[0-9a-f-]{27})$/.test(c.index || "") ? rowMenu([["Create device", () => createGuest(c)]]) : null);
+      // Create device on a FortiAP of a FortiGate's list: the access point as a device of its own (option serial), read through this
+      // FortiGate with its address, login and gateways
+      const createAP = async (c) => {
+        try {
+          const inv = (await api("GET", "/api/nms/inventory")).data, devs = inv.devices || [];
+          const org = devs.find((x) => x.name === dev);
+          if (!org) { NMS.flash("No device " + dev + " in the inventory.", true); return; }
+          const have = devs.find((x) => x.platform === "fortiap" && String((x.options || {}).serial || "").toUpperCase() === c.serial.toUpperCase());
+          if (have) { NMS.flash(c.serial + " is already the device " + have.name + ".", true); return; }
+          // an access point still called by its serial number is named after its location
+          const where = String(c.descr || "").split(" · ")[1], plain = !c.name || c.name.toUpperCase() === c.serial.toUpperCase();
+          const taken = new Set(devs.map((x) => x.name.toLowerCase()));
+          let nm = String(plain && where ? "ap-" + where : c.name || c.serial).replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[^A-Za-z0-9]+/, "").slice(0, 64) || c.serial;
+          if (taken.has(nm.toLowerCase())) nm = nm.slice(0, 64 - c.serial.length - 1) + "-" + c.serial;
+          const device = { name: nm, platform: "fortiap", address: org.address, options: { serial: c.serial },
+            ...(org.port ? { port: org.port } : {}), ...(org.insecure ? { insecure: true } : {}), ...(org.ca_pem ? { ca_pem: org.ca_pem } : {}), ...(org.credential ? { credential: org.credential } : {}), ...(org.poll_node ? { poll_node: org.poll_node } : {}) };
+          await api("POST", "/api/nms/inventory", { op: "add", device, gateways: org.gateways || [] });
+          NMS.flash("Created the device " + nm + " (" + c.serial + ").", false);
+          api("POST", "/api/nms/recheck?name=" + encodeURIComponent(nm), {}).catch(() => {});
+        } catch (e) { NMS.flash(e.message, true); }
+      };
+      const apMenu = (c) => (canEdit() && devData.platform === "fortios" && c.serial && String(c.descr || "").startsWith("FortiAP") ? rowMenu([["Create device", () => createAP(c)]]) : null);
       const orgMenu = (c) => (canEdit() && c.serial ? rowMenu([...(c.ip ? [...netToolMenu(c.ip), "-"] : []), ["Create device", () => createMember(c)]]) : c.ip ? rowMenu(netToolMenu(c.ip)) : null);
       // a Technitium cluster's servers: what each is, how it answers and where
       const cluster = devData.platform === "technitium" && inv.some((c) => c.role);
@@ -1410,7 +1432,7 @@ VIEWS.devices = (() => {
         () => [clCols, ...inv.map(clRow)], [], "", "always") : org ? tableCard("Components", orgCols,
         inv.map((c) => h("tr", { oncontextmenu: orgMenu(c) }, ...orgRow(c).map((v, i) => h("td", { class: i === 2 && v === "offline" ? "bad" : i === 2 && v === "alerting" ? "warn" : i >= 3 && i <= 5 || i === 7 ? "mono" : "" }, v || "–")))),
         () => [orgCols, ...inv.map(orgRow)], [], "", "always") : tableCard("Components", ["Class", "Name", "Description", "Model", "Serial", "Hardware", "Firmware", "Software"],
-        inv.map((c) => h("tr", {}, h("td", {}, c.class || "–"), h("td", {}, c.name || ""), h("td", { class: "trunc", title: c.descr || "" }, c.descr || ""), h("td", {}, c.model || ""), h("td", { class: "mono" }, c.serial || ""), h("td", {}, c.hw_rev || ""), h("td", {}, c.fw_rev || ""), h("td", {}, c.sw_rev || ""))),
+        inv.map((c) => h("tr", { oncontextmenu: apMenu(c) }, h("td", {}, c.class || "–"), h("td", {}, c.name || ""), h("td", { class: "trunc", title: c.descr || "" }, c.descr || ""), h("td", {}, c.model || ""), h("td", { class: "mono" }, c.serial || ""), h("td", {}, c.hw_rev || ""), h("td", {}, c.fw_rev || ""), h("td", {}, c.sw_rev || ""))),
         () => [["Index", "Parent", "Class", "Name", "Description", "Model", "Serial", "Vendor", "Hardware", "Firmware", "Software"], ...inv.map((c) => [c.index, c.parent || "", c.class, c.name, c.descr, c.model, c.serial, c.vendor, c.hw_rev, c.fw_rev, c.sw_rev])], [], "", "always"),
       h("p", { class: "hint" }, pve ? "Read on every poll" + (sn.inventory_at ? ", last " + NMS.ago(sn.inventory_at) : "") + "." : inv.length ? "Read with the facts" + (sn.inventory_at ? ", last " + NMS.ago(sn.inventory_at) : "") + (cluster ? "." : ". A serial that changes is an event.") : unsupported("inventory") ? "This platform's driver does not list components; the chassis serial is in the facts above." : "Not read yet."));
       return;
@@ -1443,14 +1465,14 @@ VIEWS.devices = (() => {
         h("td", { class: "num " + (c.health && c.health.signal_strength ? SEVC[c.health.signal_strength.severity] || "" : "") }, c.signal != null ? c.signal + " dBm" : ""),
         h("td", { class: "num " + (c.health && c.health.snr ? SEVC[c.health.snr.severity] || "" : "") }, c.snr ?? ""), h("td", { class: "num" }, mbps(c.data_rate_bps)),
         h("td", { class: "num" }, bytes(c.bytes_rx)), h("td", { class: "num" }, bytes(c.bytes_tx)), ...(multi ? [h("td", {}, c.vdom || "")] : [])));
-      const rest = Object.keys(prot).filter((k) => k !== "aps" && k !== "clients").sort().map((k) => DATAVIEW.card(k, prot[k], { collapsed: false, prefix: dev })).filter(Boolean);
+      const rest = Object.keys(prot).filter((k) => k !== "aps" && k !== "clients" && k !== "self")   // self: a FortiAP's own reading.sort().map((k) => DATAVIEW.card(k, prot[k], { collapsed: false, prefix: dev })).filter(Boolean);
       const unavailable = DATAVIEW.notReported(wl.unavailable);
       clear(el).append(
         tableCard("Access points", apCols, apRows, () => [apCols, ...aps.map((a) => [a.name, a.location, a.connection_state || a.status, a.clients, a.os_version, a.vdom])], [3, 6],
           ""),
         tableCard("Wireless clients", clCols, clRows, () => [clCols, ...cls.map((c) => [c.hostname || c.host, c.ip, c.mac, c.wtp_name, c.ssid, c.radio_type, c.channel, c.signal, c.snr, c.data_rate_bps, c.bytes_rx, c.bytes_tx, c.vdom])], [6, 7, 8, 9, 10]),
         ...rest, ...(unavailable ? [unavailable] : []),
-        h("p", { class: "hint" }, "Read by the controller" + (sn.wireless_at ? ", last " + NMS.ago(sn.wireless_at) : "") + ". An access point or switch that goes away or comes back, restarts, changes firmware or moves a radio to another channel is an event (kind wireless)."));
+        h("p", { class: "hint" }, "Read by the controller" + (sn.wireless_at ? ", last " + NMS.ago(sn.wireless_at) : "") + (prot.self ? "." : ". An access point or switch that goes away or comes back, restarts, changes firmware or moves a radio to another channel is an event (kind wireless).")));
       return;
     }
     case "Routing": {

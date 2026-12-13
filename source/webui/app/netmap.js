@@ -20,7 +20,7 @@ const NetMap = (() => {
   const FOLD_AT = 4;                                 // more leaves than this in a group are drawn as small squares
   const CABLED_MAX = 16;                             // Layer 2: up to this many on one switch each keep their own box and line
   const ROW_MAX = 1700;                              // unconnected parts wrap to a new row past this width
-  const NETWORK = new Set(["ios", "iosxe", "nxos", "eos", "junos", "aoscx", "fortios", "panos", "snmp", "aci", "meraki", "bigip"]);
+  const NETWORK = new Set(["ios", "iosxe", "nxos", "eos", "junos", "aoscx", "fortios", "panos", "snmp", "aci", "meraki", "bigip", "fortiap"]);
 
   const keep = {};                                   // per gateway and layer: the data, its time, the zoom, the scroll
   const open = new Set();                            // groups shown with their names

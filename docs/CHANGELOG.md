@@ -1,5 +1,27 @@
 # Changelog
 
+## [v320] - 2026-12-13 — FortiAP access points
+
+### Added
+- A **Fortinet FortiAP** platform: an access point that a FortiGate manages is a device of its own, read through the FortiGate's REST API with its token. No login is made to the access point. On the FortiGate's **Inventory** tab, right-click a FortiAP and choose **Create device** (one still named by its serial number is named after its location).
+- It shows the facts, the wired ports, the radios with their traffic, the neighbor on its wired port, CPU, memory, temperature (where the model has a sensor), its wireless stations and its entry and profile on the controller. It is down when the FortiGate loses it.
+- **Layer 2** draws it, matched to the switch port by its MAC address, so two access points that announce the same name stay apart.
+- The FortiGate's **Inventory** tab shows each FortiAP's location and profile.
+- A raw change on a FortiAP device writes only that access point's own entry on the controller (PUT), also with the guards switched off.
+
+### Not added
+- The FortiGate reports no traffic counters for an access point's wired port, only for its radios.
+- An access point's own reading of its stations is not searched or counted a second time, and raises no wireless events: the FortiGate's does that.
+
+### Verified
+- `gofmt`, `go vet` and `go test -race`, vet and test with cgo off, cross-builds for amd64, arm64, arm, 386 and riscv64, and `node --check` on all scripts.
+- Tests against a stand-in FortiGate with access points in a second VDOM, and a map in which the switch names only the model.
+- A live daemon against a stand-in FortiGate, in Chromium (dark and light): Create device from the Inventory tab, then the new device's tabs, with no script errors.
+- A live daemon with real PAM: a member of the group gets in; a wrong password, a user outside the group and root are refused with the same message.
+
+### Not verified
+- Not run against a real FortiGate by this build. The field names are those a FortiOS 7.6.3 FortiGate answered with for four FortiAPs (U421EV and U431F).
+
 ## [v319] - 2026-12-12 — The `nomap` tag
 
 ### Added

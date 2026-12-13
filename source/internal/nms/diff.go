@@ -69,7 +69,7 @@ func Changes(old, nu *Snapshot) []Event {
 	if old.InventoryAt > 0 && nu.InventoryAt > old.InventoryAt {
 		out = append(out, inventoryChanges(old, nu)...)
 	}
-	if old.WirelessAt > 0 && nu.WirelessAt > old.WirelessAt && old.Wireless != nil && nu.Wireless != nil {
+	if old.WirelessAt > 0 && nu.WirelessAt > old.WirelessAt && old.Wireless != nil && nu.Wireless != nil && nu.Wireless.Protocols["self"] == nil {
 		out = append(out, wirelessChanges(old, nu)...)
 	}
 	if old.FactsAt > 0 && nu.FactsAt > old.FactsAt && old.Facts != nil && nu.Facts != nil {

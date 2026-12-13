@@ -218,7 +218,7 @@ const SERVICE_ADDR = { meraki: "api.meraki.com" };   // the API address of a pla
 const BACKUP_PLATFORMS = ["iosxe", "ios", "nxos", "eos", "aoscx", "junos", "fortios", "panos", "bigip"];
 const BACKUP_LABEL = { "": "(not backed up this way)", ios: "Cisco IOS (SSH)", iosxe: "Cisco IOS XE (SSH)", nxos: "Cisco NX-OS", eos: "Arista EOS", aoscx: "Aruba CX", junos: "Juniper Junos", fortios: "FortiOS", panos: "PAN-OS", bigip: "F5 BIG-IP" };
 const PLATFORM_LABEL = {
-  aci: "Cisco ACI", aoscx: "ArubaOS-CX", bigip: "F5 BigIP", eos: "Arista EOS", fortios: "Fortinet FortiOS", ios: "SNMP (any vendor)", iosxe: "Cisco IOS-XE",
+  aci: "Cisco ACI", aoscx: "ArubaOS-CX", bigip: "F5 BigIP", eos: "Arista EOS", fortiap: "Fortinet FortiAP", fortios: "Fortinet FortiOS", ios: "SNMP (any vendor)", iosxe: "Cisco IOS-XE",
   junos: "Juniper Junos", linux: "Linux (SSH)", meraki: "Cisco Meraki", nios: "Infoblox NIOS", nxos: "Cisco NX-OS", panos: "Palo Alto PanOS", dns: "DNS check", http: "HTTP(S) check", ping: "Ping (up or down)", technitium: "Technitium DNS", windows: "Windows (SSH)", winrm: "Windows (WinRM)",
   flowdir: "FlowDirector (flows)", logdir: "LogDirector (logs)", cfgdir: "ConfigDirector (configs)",   // the collectors a device's Flows and Logs tabs read (nms/collect.go)
   // servers devices are imported from (IMPORT_FROM)

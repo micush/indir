@@ -12,7 +12,7 @@ import (
 // gearPlatforms are the platforms of devices that are such gear.  A device of a platform that cannot say what it is (only
 // pinged, or read through another system) is gear when what hears it says so.
 var (
-	gearPlatforms   = map[string]bool{"ios": true, "iosxe": true, "nxos": true, "eos": true, "junos": true, "aoscx": true, "fortios": true, "panos": true, "aci": true, "meraki": true}
+	gearPlatforms   = map[string]bool{"ios": true, "iosxe": true, "nxos": true, "eos": true, "junos": true, "aoscx": true, "fortios": true, "fortiap": true, "panos": true, "aci": true, "meraki": true}
 	unsurePlatforms = map[string]bool{"ping": true, "observium": true, "": true}
 )
 

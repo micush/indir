@@ -551,8 +551,8 @@ func (f *fortios) inventoryIn(ctx context.Context, first bool) ([]Component, err
 		ap = list("/api/v2/cmdb/wireless-controller/wtp")
 	}
 	for _, m := range ap {
-		add(Component{Class: "module", Name: firstOf(str(m["name"]), str(m["wtp_id"]), str(m["wtp-id"]), str(m["serial"])), Descr: strings.TrimSpace("FortiAP " + str(m["status"])),
-			Model: firstOf(str(m["model"]), str(m["board_type"]), str(m["wtp-profile"])), Serial: firstOf(str(m["serial"]), str(m["wtp_id"]), str(m["wtp-id"])), Vendor: "Fortinet", Software: str(m["os_version"])})
+		add(Component{Class: "module", Name: firstOf(str(m["name"]), str(m["wtp_id"]), str(m["wtp-id"]), str(m["serial"])), Descr: strings.Join(nonEmptyStr(strings.TrimSpace("FortiAP "+str(m["status"])), str(m["location"])), " · "),
+			Model: firstOf(str(m["model"]), str(m["board_type"]), str(m["wtp-profile"]), str(m["ap_profile"])), Serial: firstOf(str(m["serial"]), str(m["wtp_id"]), str(m["wtp-id"])), Vendor: "Fortinet", Software: str(m["os_version"])})
 	}
 	for _, p := range sortedNoteKeys(notes) {
 		add(Component{Class: "other", Name: "not read: " + strings.TrimPrefix(p, "/api/v2/"), Descr: notes[p]})

@@ -285,7 +285,7 @@ func fleetRows(sn *Snapshot, what string) []any {
 			add(p)
 		}
 	case "wireless":
-		if sn.Wireless != nil {
+		if sn.Wireless != nil && sn.Wireless.Protocols["self"] == nil { // an access point's own reading repeats its controller's
 			if m := asMap(sn.Wireless); m != nil {
 				for k, v := range m {
 					if l, ok := v.([]any); ok {

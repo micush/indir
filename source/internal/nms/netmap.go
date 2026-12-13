@@ -193,7 +193,7 @@ func (s *Service) Map(ctx context.Context, gateway, layer int) MapReply {
 
 // netDevice reports whether a platform is a switch, router or firewall: they are drawn above the hosts.
 var netPlatforms = map[string]bool{"ios": true, "iosxe": true, "nxos": true, "eos": true, "junos": true, "aoscx": true, "fortios": true, "panos": true,
-	"snmp": true, "aci": true, "meraki": true, "bigip": true}
+	"snmp": true, "aci": true, "meraki": true, "bigip": true, "fortiap": true}
 
 var serialSuffix = regexp.MustCompile(`\([^)]*\)\s*$`)
 
@@ -350,7 +350,11 @@ func newMapIndex(devs []MapDevice, data map[string]MapData) *mapIndex {
 	})
 	host := func(d MapDevice) []string {
 		var out []string
-		for _, h := range []string{d.Address, data[d.Name].Hostname} {
+		at := d.Address
+		if d.Platform == "fortiap" {
+			at = ""
+		}
+		for _, h := range []string{at, data[d.Name].Hostname} {
 			if _, err := netip.ParseAddr(h); err != nil && h != "" {
 				out = append(out, shortName(h))
 			} else if h != "" {
@@ -385,7 +389,7 @@ func newMapIndex(devs []MapDevice, data map[string]MapData) *mapIndex {
 			same := within(addrs[d.Name], addrs[o.Name]) && (md.Hostname != "" && shortName(md.Hostname) == shortName(om.Hostname) || apiView(md) && !apiView(om))
 			if !same && bare && (len(addrs[o.Name]) > 0 || len(om.Neighbors) > 0) {
 				for _, h := range host(d) {
-					same = same || om.Hostname != "" && h == shortName(om.Hostname) || h == shortName(o.Name) || h == o.Address
+					same = same || om.Hostname != "" && h == shortName(om.Hostname) || h == shortName(o.Name) || h == o.Address && o.Platform != "fortiap"
 				}
 			}
 			if same {
@@ -409,7 +413,8 @@ func newMapIndex(devs []MapDevice, data map[string]MapData) *mapIndex {
 			put(x.full, fullName(md.Hostname), n)
 			put(x.short, shortName(md.Hostname), n)
 		}
-		if a, err := netip.ParseAddr(d.Address); err == nil {
+		if d.Platform == "fortiap" { // its address is the FortiGate's
+		} else if a, err := netip.ParseAddr(d.Address); err == nil {
 			put(x.byIP, a.Unmap(), n)
 		} else if d.Address != "" {
 			put(x.full, fullName(d.Address), n)

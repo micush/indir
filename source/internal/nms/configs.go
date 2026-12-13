@@ -59,7 +59,7 @@ func (s *Service) backupOf(ctx context.Context, rd device.CollectorReader, name 
 	var addr string
 	devs, _, _ := s.inventory()
 	for _, d := range devs {
-		if d.Name == name {
+		if d.Name == name && d.Platform != "fortiap" { // whose address is its FortiGate's
 			addr = strings.ToLower(strings.TrimSpace(d.Address))
 		}
 	}

@@ -408,7 +408,7 @@ func SearchSnapshot(sn *Snapshot, q Query) []Hit {
 			}
 		}
 	}
-	if sn.Wireless != nil { // the wireless clients (by name, address, MAC, SSID, user) and the access points
+	if sn.Wireless != nil && sn.Wireless.Protocols["self"] == nil { // the wireless clients (by name, address, MAC, SSID, user) and the access points; an access point's own reading repeats its controller's
 		hexq := q.macDigits()
 		item := func(v any) map[string]any { m, _ := v.(map[string]any); return m }
 		for _, x := range anyList(sn.Wireless.Protocols["clients"]) {

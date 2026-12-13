@@ -112,6 +112,9 @@ func (s *Service) deviceIdentity(ctx context.Context, name string) (addrs []neti
 		addrs = append(addrs, a)
 	}
 	host := strings.TrimSpace(d.Address)
+	if d.Platform == "fortiap" {
+		host = "" // that is its FortiGate's: the access point's own addresses are on its ports
+	}
 	if a, err := netip.ParseAddr(strings.Trim(host, "[]")); err == nil {
 		add(a)
 	} else if host != "" {
@@ -831,7 +834,7 @@ func (s *Service) nameLogDevices(msgs map[string]any) {
 	byAddr := map[string]string{}
 	byName := map[string]string{}
 	for _, d := range devs {
-		if a, err := netip.ParseAddr(strings.Trim(strings.TrimSpace(d.Address), "[]")); err == nil {
+		if a, err := netip.ParseAddr(strings.Trim(strings.TrimSpace(d.Address), "[]")); err == nil && d.Platform != "fortiap" { // a FortiAP's address is its FortiGate's
 			byAddr[a.Unmap().String()] = d.Name
 		}
 		n := strings.ToLower(d.Name)

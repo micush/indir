@@ -716,6 +716,7 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
     flowdir: ["Not used: leave empty.", "Not used: leave empty.", "An MCP key made on that cluster."],
     logdir: ["Not used: leave empty.", "Not used: leave empty.", "An MCP key made on that cluster."],
     cfgdir: ["Not used: leave empty.", "Not used: leave empty.", "An MCP key made on that cluster."],
+    fortiap: ["Not used: leave empty.", "Not used: leave empty.", "The FortiGate's REST API token."],
     meraki: ["Not used: leave empty.", "Not used: leave empty.", "The Meraki dashboard API key."],
     linux: ["The SSH user.", "Its password, or a key in Token.", "Optional: an SSH private key (PEM)."],
     windows: ["The SSH user.", "Its password, or a key in Token.", "Optional: an SSH private key (PEM)."],
