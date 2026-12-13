@@ -1,5 +1,13 @@
 # Changelog
 
+## [v323] - 2026-12-13 — v322 did not build from an overlaid checkout
+
+### Fixed
+- `source/internal/nms/mapgear.go`, removed in v321, stayed behind where a release was unpacked over an older checkout, and the build failed with "redeclared" errors. It is back as an empty file, which overwrites the old one.
+
+### Verified
+- v323 unpacked over a copy of the repository at tag v322: `gofmt`, `go vet` and `go test -race`, vet and test with cgo off, and cross-builds for amd64, arm64, arm, 386 and riscv64.
+
 ## [v322] - 2026-12-13 — Hide any box from the maps
 
 ### Added
