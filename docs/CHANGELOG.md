@@ -1,5 +1,17 @@
 # Changelog
 
+## [v326] - 2026-12-14 — Pause or resume several devices at once
+
+### Added
+- **Configure ▸ Devices**: click a row, then **Ctrl**-click (**⌘** on a Mac) others or **Shift**-click for a range. Right-click one of them ▸ **Pause N devices** or **Resume N devices**. It is saved once. A selection can run across pages; typing in the filter clears it.
+
+### Verified
+- `gofmt`, `go vet` and `go test -race`, vet and test with cgo off, cross-builds for amd64, arm64, arm, 386 and riscv64, and `node --check` on the changed scripts.
+- A live daemon with real PAM and 60 devices, in Chromium (dark and light): Ctrl-click and Shift-click, a mixed selection, pause and resume of several, a selection across two pages, Ctrl-click on a drop-down and a tag, right-click outside the selection, Esc, and clearing on filter.
+
+### Not verified
+- The ⌘-click path on a Mac, and browsers other than Chromium.
+
 ## [v325] - 2026-12-14 — Saving Configure ▸ Devices keeps what the table does not show
 
 ### Fixed

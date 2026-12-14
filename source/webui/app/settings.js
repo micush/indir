@@ -295,6 +295,9 @@ function rowTable(spec, lines) {
   const small = SMALL_TABLES.has(spec.key);
   const data = (lines || []).map((l) => { const v = spec.parse(l); return { v, off: !!(spec.isOff && spec.isOff(l)), ...(spec.keep ? { saved: l } : {}), ...(spec.track ? { orig: String(v[0] || "").trim() } : {}) }; });
   let page = 0, size = small ? 1e9 : 50, dragging = null;
+  // spec.multi: several rows picked with Ctrl/⌘-click or Shift-click, for right-click ▸ Pause / Resume on all of them
+  const picked = new Set();
+  let anchor = null;
   const tbody = h("tbody", {});
   const tbl = h("table", { class: "policy zones rows t-" + spec.key + (N === 1 ? " one" : "") },
     h("thead", {}, h("tr", {}, h("th", { "aria-label": "Row number and order" }, "#"), ...spec.cols.map((c) => h("th", {}, c.name)))), tbody);
@@ -311,6 +314,7 @@ function rowTable(spec, lines) {
   const pager = h("span", { class: "policy-pager" }, first, prev, pageIn, pages, next, last);
   const bar = h("div", { class: "policy-bar" }, filter, count, h("span", { class: "grow" }), pager, sizeSel);
   const box = h("div", { class: "policy-box rows" + (spec.wide ? " wide" : "") }, ...(small ? [] : [bar]), wrap);
+  if (spec.multi) { wrap.tabIndex = -1; wrap.addEventListener("keydown", (e) => { if (e.key === "Escape" && picked.size) unpick(); }); }
   bar.addEventListener("change", (e) => e.stopPropagation());   // the filter and paging controls are not settings
   const changed = () => tbl.dispatchEvent(new Event("change", { bubbles: true }));
   const plain = spec.cols.map((c) => !c.secret);   // the filter never looks into a password or a token
@@ -329,9 +333,10 @@ function rowTable(spec, lines) {
     const from = page * size;
     tbody.replaceChildren(...vis.slice(from, from + size).map(mk));
     const filtered = vis.length !== data.length;
-    count.textContent = vis.length
+    countRows = () => { count.textContent = (vis.length
       ? `${from + 1}–${Math.min(from + size, vis.length)} of ${vis.length}${filtered ? ` (filtered from ${data.length})` : ""}`
-      : (filtered ? `0 of ${data.length}` : "0 rows");
+      : (filtered ? `0 of ${data.length}` : "0 rows")) + (picked.size > 1 ? ` · ${picked.size} selected` : ""); };
+    countRows();
     pager.hidden = n < 2;
     pageIn.value = String(page + 1);
     pageIn.max = String(n);
@@ -340,6 +345,46 @@ function rowTable(spec, lines) {
     next.disabled = last.disabled = page >= n - 1;
     empty.hidden = vis.length > 0;
     empty.textContent = data.length ? "No rows match the filter." : (spec.empty || "No rows.") + " Right-click here ▸ Add row.";
+  }
+  let countRows = () => {};
+  function paintPicked() {
+    for (const tr of tbody.children) tr.classList.toggle("picked", picked.has(tr._row));
+    countRows();
+  }
+  const unpick = () => { picked.clear(); anchor = null; paintPicked(); };
+  // a click with Ctrl, ⌘ or Shift picks rows and does nothing else (no focus, no drop-down, no tag removed)
+  function pick(e, row) {
+    if (e.shiftKey && anchor) {
+      const vis = visible(), a = vis.indexOf(anchor), b = vis.indexOf(row);
+      if (!e.ctrlKey && !e.metaKey) picked.clear();
+      for (const r of a < 0 ? [row] : vis.slice(Math.min(a, b), Math.max(a, b) + 1)) picked.add(r);
+    } else {
+      if (!picked.delete(row)) picked.add(row);
+      anchor = row;
+    }
+    paintPicked();
+  }
+  function selectable(tr, row) {
+    const modified = (e) => e.button === 0 && (e.ctrlKey || e.metaKey || e.shiftKey)
+      && !(e.ctrlKey && !e.metaKey && /Mac/.test(navigator.platform));   // on a Mac, Ctrl-click is the right click
+    tr.addEventListener("mousedown", (e) => {
+      if (e.button !== 0) return;
+      if (!modified(e)) { picked.clear(); picked.add(row); anchor = row; paintPicked(); return; }
+      e.preventDefault(); e.stopPropagation();
+      if (document.activeElement && tbl.contains(document.activeElement)) document.activeElement.blur();   // what was typed is saved
+      pick(e, row);
+      wrap.focus({ preventScroll: true });   // so that Esc reaches the table
+    }, true);
+    tr.addEventListener("click", (e) => { if (modified(e)) { e.preventDefault(); e.stopPropagation(); } }, true);
+  }
+  // the menu of several picked rows: only what makes sense for all of them
+  function bulkMenu() {
+    const rows = data.filter((r) => picked.has(r));
+    return [false, true].flatMap((paused) => {
+      const l = rows.filter((r) => r.off === paused);
+      if (!l.length) return [];
+      return [[spec.offWords[paused ? 1 : 0] + " " + l.length + (l.length === 1 ? " device" : " devices"), () => { for (const r of l) r.off = !paused; render(); changed(); }]];
+    });
   }
   function moveTo(row, target, after) {
     if (row === target) return;
@@ -350,8 +395,9 @@ function rowTable(spec, lines) {
     changed();
   }
   function mk(row) {
-    const tr = h("tr", { class: row.off ? "off" : "" });
+    const tr = h("tr", { class: (row.off ? "off" : "") + (picked.has(row) ? " picked" : "") });
     tr._row = row;
+    if (spec.multi) selectable(tr, row);
     const grip = h("span", { class: "grip-h", draggable: "true", title: "Drag to reorder", "aria-hidden": "true" }, "⋮⋮");
     tr.append(h("td", { class: "grip" }, h("span", { class: "rownum" }, String(data.indexOf(row) + 1)), grip));
     spec.cols.forEach((c, i) => {
@@ -401,7 +447,10 @@ function rowTable(spec, lines) {
       dragging = null;
       moveTo(d, row, below);
     });
-    tr.addEventListener("contextmenu", (e) => rowMenu(menuFor(row))(e));
+    tr.addEventListener("contextmenu", (e) => {
+      if (spec.multi && !picked.has(row)) { picked.clear(); picked.add(row); anchor = row; paintPicked(); }   // right-click outside the selection leaves it
+      rowMenu(picked.size > 1 && picked.has(row) ? bulkMenu() : menuFor(row))(e);
+    });
     tr.addEventListener("keydown", (e) => { if (e.key === "Escape" && row.fresh && isBlank(row)) { e.stopPropagation(); if (document.activeElement) document.activeElement.blur(); dropBlank(row); } });
     // a row still missing a field is not saved while the focus is in it (the name typed, Tab to the address): it saves, or says what is missing, once the focus leaves the row
     let held = false;
@@ -458,14 +507,14 @@ function rowTable(spec, lines) {
       ...(i >= 0 && i < vis.length - 1 ? [["Move down", () => moveTo(row, vis[i + 1], true)]] : []),
       ...(di > 0 ? [["Move to top", () => moveTo(row, data[0], false)]] : []),
       ...(di < data.length - 1 ? [["Move to bottom", () => moveTo(row, data[data.length - 1], true)]] : []),
-      ["Delete", () => { data.splice(data.indexOf(row), 1); render(); changed(); }, "danger"],
+      ["Delete", () => { data.splice(data.indexOf(row), 1); picked.delete(row); render(); changed(); }, "danger"],
     ];
   }
   wrap.addEventListener("contextmenu", rowMenu([
     ["Add", () => focusRow(insert([], null), 0)],
     ["Paste", () => paste(data[data.length - 1])],
   ]));
-  filter.addEventListener("input", () => { page = 0; render(); });
+  filter.addEventListener("input", () => { picked.clear(); anchor = null; page = 0; render(); });
   sizeSel.addEventListener("change", () => { size = +sizeSel.value || 50; page = 0; render(); });
   first.addEventListener("click", () => { page = 0; render(); });
   prev.addEventListener("click", () => { page--; render(); });
@@ -483,7 +532,7 @@ function rowTable(spec, lines) {
     commit: () => { const n = names(); for (const r of data) if (r.v[0].trim() && n[r.v[0].trim()] === 1) r.orig = r.v[0].trim(); },
     // a column's values that are keys of the map take the map's value (the Login column follows a renamed login)
     retarget: (col, map) => { let k = 0; for (const r of data) { const x = (r.v[col] || "").trim(); if (map.has(x)) { r.v[col] = map.get(x); k++; } } if (k) render(); return k; },
-    setFilter: (t) => { filter.value = t; page = 0; render(); },   // the filter box, as if typed
+    setFilter: (t) => { picked.clear(); anchor = null; filter.value = t; page = 0; render(); },   // the filter box, as if typed
     // the words of a column of words (the Tags column): every word in use, and a way to rename or remove one in every row (fn gives the new word, or "" to drop it)
     words: (col) => data.flatMap((r) => (r.v[col] || "").split(/[\s,]+/).filter(Boolean)),
     mapWords: (col, fn) => { let k = 0; for (const r of data) { const w = (r.v[col] || "").split(/[\s,]+/).filter(Boolean), n = [...new Set(w.map(fn).filter(Boolean))]; if (n.join(" ") !== w.join(" ")) { r.v[col] = n.join(" "); k++; } } if (k) { render(); changed(); } return k; },
@@ -530,7 +579,7 @@ const ROW_TABLES = {
   // Paused (disabled) belongs to the row, not to the name: a renamed device stays paused.
   devices: {
     key: "devices", empty: "No devices.", wide: true,
-    keep: true, isOff: (d) => !!d.disabled, offWords: ["Pause", "Resume"], offAs: (x) => ({ ...x, disabled: true }),
+    keep: true, multi: true, isOff: (d) => !!d.disabled, offWords: ["Pause", "Resume"], offAs: (x) => ({ ...x, disabled: true }),
     cols: [{ name: "Name", ph: "core-sw1" }, { name: "Platform", opts: PLATFORMS }, { name: "Address", ph: "10.0.0.2" }, { name: "Port", ph: "443", def: "443" },
       { name: "Login", ph: "a login's name", list: "device-logins" }, { name: "Gateways", tags: true, tagsNow: () => devChoices.gateways.map(gwWord) }, { name: "Poll from", ph: "any node", list: "poll-nodes" }, { name: "Tags", ph: "site=dc1 role=core", tags: true }, { name: "Certificate", opts: ["skip check", "check"] }, { name: "Options", ph: "snmp_version=3 auth=sha256 priv=aes" }, { name: "Poll every (s)", ph: "cluster" }, { name: "Time limit (s)", ph: "cluster" }],
     parse: (d) => {

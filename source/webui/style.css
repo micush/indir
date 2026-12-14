@@ -852,6 +852,7 @@ table.mcpkeytab td input[readonly] { text-overflow: ellipsis; font-family: var(-
 .tight td.bad { color: var(--bad); }
 table.policy tr.off td { opacity: .5; }
 table.policy tr.off td:first-child { opacity: 1; }
+table.policy tr.picked td { background: color-mix(in srgb, var(--accent) 22%, transparent); }
 
 /* the devices a key or an allowed source may use: pills, and a box to add one */
 .devpick { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; padding: .2rem .4rem; min-height: 2.3rem; box-sizing: border-box; }
