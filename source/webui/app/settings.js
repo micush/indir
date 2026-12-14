@@ -293,7 +293,7 @@ function tagTable(devTable, col, showDevices) {
 function rowTable(spec, lines) {
   const N = spec.cols.length;
   const small = SMALL_TABLES.has(spec.key);
-  const data = (lines || []).map((l) => { const v = spec.parse(l); return { v, off: !!(spec.isOff && spec.isOff(l)), ...(spec.track ? { orig: String(v[0] || "").trim() } : {}) }; });
+  const data = (lines || []).map((l) => { const v = spec.parse(l); return { v, off: !!(spec.isOff && spec.isOff(l)), ...(spec.keep ? { saved: l } : {}), ...(spec.track ? { orig: String(v[0] || "").trim() } : {}) }; });
   let page = 0, size = small ? 1e9 : 50, dragging = null;
   const tbody = h("tbody", {});
   const tbl = h("table", { class: "policy zones rows t-" + spec.key + (N === 1 ? " one" : "") },
@@ -453,7 +453,7 @@ function rowTable(spec, lines) {
       ["Copy", () => { rowClips[spec.key] = cells(row).map((x, i) => (spec.cols[i].secret ? "" : x)); try { navigator.clipboard.writeText(rowClips[spec.key].join("\t")); } catch (e) { /* the row stays in the page's own clipboard */ } }],
       ["Paste", () => paste(row)],
       ["Add", () => focusRow(insert([], row), 0)],
-      ...(spec.isOff ? [[row.off ? "Enable" : "Disable", () => { row.off = !row.off; render(); changed(); }]] : []),
+      ...(spec.isOff ? [[(spec.offWords || ["Disable", "Enable"])[row.off ? 1 : 0], () => { row.off = !row.off; render(); changed(); }]] : []),
       ...(i > 0 ? [["Move up", () => moveTo(row, vis[i - 1], false)]] : []),
       ...(i >= 0 && i < vis.length - 1 ? [["Move down", () => moveTo(row, vis[i + 1], true)]] : []),
       ...(di > 0 ? [["Move to top", () => moveTo(row, data[0], false)]] : []),
@@ -488,7 +488,7 @@ function rowTable(spec, lines) {
     words: (col) => data.flatMap((r) => (r.v[col] || "").split(/[\s,]+/).filter(Boolean)),
     mapWords: (col, fn) => { let k = 0; for (const r of data) { const w = (r.v[col] || "").split(/[\s,]+/).filter(Boolean), n = [...new Set(w.map(fn).filter(Boolean))]; if (n.join(" ") !== w.join(" ")) { r.v[col] = n.join(" "); k++; } } if (k) { render(); changed(); } return k; },
     get: () => (spec.obj ? data.filter((r) => !(spec.drop || spec.mark)(cells(r))).map((r) => spec.obj(cells(r)))
-      : data.flatMap((r) => ((spec.drop || spec.mark)(cells(r)) ? [] : spec.format(cells(r)).map((x) => (r.off ? x + " disabled" : x))))),
+      : data.flatMap((r) => ((spec.drop || spec.mark)(cells(r)) ? [] : spec.format(cells(r), r.saved).map((x) => (r.off ? (spec.offAs ? spec.offAs(x) : x + " disabled") : x))))),
   };
 }
 
@@ -524,19 +524,22 @@ const ROW_TABLES = {
   morevip6: oneCol("morevip6", "IPv6 address", "2001:db8::11", "No more IPv6 addresses."),
   // a community string may contain commas: one string to a row, never split
   community: { ...oneCol("community", "Community string", "", "No community strings: SNMP is off."), format: (c) => [c[0]] },
-  // Configure ▸ Devices: one device to a row.  What the table has no column for (options, ca_pem, disabled) is kept from the saved
-  // device of the same name (devExtra, filled in when the page is drawn).  Gateways is not a field of the device: it is the gateways
+  // Configure ▸ Devices: one device to a row.  A row keeps the whole saved device (keep), and the columns are written over it:
+  // what has no column (ca_pem, notes, port_checks, link_rates, if_tags, ...) stays, under a new name too.  Gateways is not a field of the device: it is the gateways
   // whose list has the device (groups[].devices), by name or number, and the page writes those lists back when it saves.
+  // Paused (disabled) belongs to the row, not to the name: a renamed device stays paused.
   devices: {
     key: "devices", empty: "No devices.", wide: true,
+    keep: true, isOff: (d) => !!d.disabled, offWords: ["Pause", "Resume"], offAs: (x) => ({ ...x, disabled: true }),
     cols: [{ name: "Name", ph: "core-sw1" }, { name: "Platform", opts: PLATFORMS }, { name: "Address", ph: "10.0.0.2" }, { name: "Port", ph: "443", def: "443" },
       { name: "Login", ph: "a login's name", list: "device-logins" }, { name: "Gateways", tags: true, tagsNow: () => devChoices.gateways.map(gwWord) }, { name: "Poll from", ph: "any node", list: "poll-nodes" }, { name: "Tags", ph: "site=dc1 role=core", tags: true }, { name: "Certificate", opts: ["skip check", "check"] }, { name: "Options", ph: "snmp_version=3 auth=sha256 priv=aes" }, { name: "Poll every (s)", ph: "cluster" }, { name: "Time limit (s)", ph: "cluster" }],
     parse: (d) => {
       if (typeof d === "string") { const f = d.split(/\s+/); return [f[0] || "", f[1] || PLATFORMS[0], f[2] || "", f[3] || "", f[4] || "", defaultGw(), "", "", "skip check", "", "", ""]; }
-      return [d.name || "", d.platform || PLATFORMS[0], d.address || "", d.port ? String(d.port) : portDef(d.platform), d.credential || "", d.name in devGw ? devGw[d.name].join(" ") : defaultGw(), d.poll_node || "", (d.tags || []).join(" "), d.insecure || !d.ca_pem ? "skip check" : "check", fmtOpts(d.options), d.poll_s ? String(d.poll_s) : "", d.poll_timeout_s ? String(d.poll_timeout_s) : ""];
+      return [d.name || "", d.platform || PLATFORMS[0], d.address || "", d.port ? String(d.port) : portDef(d.platform), d.credential || "", d.name in devGw ? devGw[d.name].join(" ") : defaultGw(), d.poll_node || "", (d.tags || []).join(" "), d.insecure ? "skip check" : "check", fmtOpts(d.options), d.poll_s ? String(d.poll_s) : "", d.poll_timeout_s ? String(d.poll_timeout_s) : ""];
     },
-    format: (c) => {
-      const x = { ...(devExtra[c[0]] || {}), name: c[0], platform: c[1], address: c[2], credential: c[4] };
+    format: (c, saved) => {
+      const { disabled, ...kept } = saved && typeof saved === "object" ? saved : {};   // paused is the row's (offAs)
+      const x = { ...kept, name: c[0], platform: c[1], address: c[2], credential: c[4] };
       if (c[3].trim() && c[3].trim() !== portDef(c[1])) x.port = Number(c[3]); else delete x.port;
       devGwNow[c[0]] = c[5].split(/[\s,]+/).filter(Boolean);
       if (c[6].trim()) x.poll_node = c[6].trim(); else delete x.poll_node;
@@ -555,7 +558,7 @@ const ROW_TABLES = {
       if (Number.isInteger(pt) && pt >= 10 && pt <= 600) x.poll_timeout_s = pt; else delete x.poll_timeout_s;
       return [x];
     },
-    mark: (c) => !c[0] || (!c[2] && !SERVICE_ADDR[c[1]]) || !c[4] || !c[5].trim(),
+    mark: (c) => !c[0] || (!c[2] && !SERVICE_ADDR[c[1]]) || (!c[4] && !NO_LOGIN.has(c[1])) || !c[5].trim(),
     drop: (c) => !c[0] || (!c[2] && !SERVICE_ADDR[c[1]]),
   },
   // the logins the devices use: a user name and password, or an API token; for SNMP the user name is the v3 user (or empty for v2c)
@@ -590,8 +593,6 @@ const ROW_TABLES = {
   },
 };
 
-// the parts of each saved device the Devices table has no column for, by name (see ROW_TABLES.devices)
-let devExtra = {};
 // the gateways of the configuration ({id, name}) and, by device name, the gateways that list it as saved (devGw) and as the table now says (devGwNow)
 let devChoices = { gateways: [] }, devGw = {}, devGwNow = {};
 const gwWord = (g) => (g.name && !/\s/.test(g.name) ? g.name : String(g.id));
@@ -1460,7 +1461,6 @@ const makeConfigView = (only) => {
     for (const g of cfg.groups || []) for (const n of g.devices || []) (devGw[n] = devGw[n] || []).push(gwWord({ id: g.group_id, name: g.name || "" }));
     for (const d of set.devices || []) if (!devGw[d.name]) devGw[d.name] = [];   // a saved device on no gateway shows an empty box (and is not polled)
     devGwNow = {};
-    devExtra = Object.fromEntries((set.devices || []).map((d) => { const { options, ca_pem, disabled } = d; return [d.name, { ...(options ? { options } : {}), ...(ca_pem ? { ca_pem } : {}), ...(disabled ? { disabled } : {}) }]; }));
     const devices = fieldset(DEVICE_FIELDS, { devices: set.devices });
     const devcreds = fieldset(DEVCRED_FIELDS, { device_credentials: set.device_credentials });
     // the Login column of the devices table offers the names in the Logins table, as they stand now (unsaved rows too)

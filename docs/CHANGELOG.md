@@ -1,5 +1,37 @@
 # Changelog
 
+## [v325] - 2026-12-14 — Saving Configure ▸ Devices keeps what the table does not show
+
+### Fixed
+- Any save from **Configure ▸ Devices** erased the notes, TCP port checks, link rates and interface tags of every device. Each row now keeps its whole saved device and only the columns are changed.
+- The same save turned certificate checking off on a device that was checked against the system's authorities (no pinned certificate): the Certificate column showed it as **skip check** and saved that. It now shows **check**.
+- Renaming a device there dropped its pinned certificate.
+- Ping, DNS, HTTP and tools devices were outlined as incomplete for having no login, which they do not need.
+
+Settings already lost or changed are not restored by this release. Operate ▸ History has the earlier versions of the configuration.
+
+### Verified
+- `gofmt`, `go vet` and `go test -race`, vet and test with cgo off, cross-builds for amd64, arm64, arm, 386 and riscv64, and `node --check` on all scripts.
+- A live daemon with real PAM, in Chromium: the losses reproduced on v324, and on v325 the same steps kept every field. Also: skip check and back to check, options set and cleared, a device that needs a login and has none still outlined, and pause, rename, reload and resume in dark and light.
+
+### Not verified
+- No real device was polled, so the pinned certificate was checked in the saved configuration, not against a device presenting it.
+
+## [v324] - 2026-12-14 — Pause and Resume in Configure ▸ Devices
+
+### Added
+- Right-click a row in **Configure ▸ Devices** ▸ **Pause** (**Resume** on a paused one). A paused row is dimmed. It is the same setting as Pause on the Devices page and on the Topology map.
+
+### Fixed
+- Renaming a paused device in that table resumed it. The paused state now stays with the row.
+
+### Verified
+- `gofmt`, `go vet` and `go test -race`, vet and test with cgo off, cross-builds for amd64, arm64, arm, 386 and riscv64, and `node --check` on all scripts.
+- A live daemon with real PAM, in Chromium (dark and light): pause a row, rename it (still paused), reload, resume it. A member of the group gets in; a wrong password and a user outside the group are refused with the same message; a root attempt after those was throttled.
+
+### Not verified
+- No real device was polled: the test devices were ping entries, checked through the saved configuration.
+
 ## [v323] - 2026-12-13 — v322 did not build from an overlaid checkout
 
 ### Fixed
