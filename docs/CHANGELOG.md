@@ -1,5 +1,18 @@
 # Changelog
 
+## [v327] - 2026-12-14 — Pause or resume several devices from Devices
+
+### Added
+- **Devices**, cards and table: **Ctrl**-click (**⌘** on a Mac) devices or **Shift**-click for a range, then right-click one of them ▸ **Pause N devices** or **Resume N devices**. A plain click still opens the device. The selection clears once Pause or Resume is applied (paused cards move to the end of the list). Read-only accounts have no selection.
+- `POST /api/nms/inventory` `{"op":"change","names":[...],"set":{"disabled":true}}`: several devices in one save and one history entry. Only `disabled` can be set this way, and an unknown name changes nothing.
+
+### Verified
+- `gofmt`, `go vet` and `go test -race`, vet and test with cgo off, cross-builds for amd64, arm64, arm, 386 and riscv64, and `node --check` on all scripts.
+- A live daemon with real PAM and 60 devices, in Chromium, cards and table, dark and light: Ctrl-click, Shift-click, Esc, pause and resume of several, the selection across a page refresh, right-click outside it, the filter, and a plain click. A read-only account got no Pause and its POST was refused.
+
+### Not verified
+- The ⌘-click path on a Mac, browsers other than Chromium, and a multi-node cluster. No real device was polled.
+
 ## [v326] - 2026-12-14 — Pause or resume several devices at once
 
 ### Added

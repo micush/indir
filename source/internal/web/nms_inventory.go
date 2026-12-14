@@ -34,8 +34,10 @@ type InvGateway struct {
 
 // InvChange is one change.  Op is add, change, move or remove.
 type InvChange struct {
-	Op     string          `json:"op"`
-	Name   string          `json:"name"`             // the device changed, moved or removed
+	Op   string `json:"op"`
+	Name string `json:"name"` // the device changed, moved or removed
+	// change: several devices at once, instead of name.  set may then hold only disabled (pause, resume).
+	Names  []string        `json:"names,omitempty"`
 	Device *device.Device  `json:"device,omitempty"` // add: the new device
 	Set    json.RawMessage `json:"set,omitempty"`    // change: the fields to set (see invSet)
 	// add and move: the gateways (number or name) whose nodes poll it; move replaces the list.  nil keeps it (move).
@@ -178,6 +180,10 @@ func invFind(dc *core.DaemonConfig, name string) int {
 
 // ApplyInvChange makes ch on dc and says what it did.  dc is validated afterwards by the caller.
 func ApplyInvChange(dc *core.DaemonConfig, ch InvChange) (string, string, error) {
+	if ch.Names != nil {
+		msg, err := applyInvPause(dc, ch)
+		return "", msg, err
+	}
 	made := ""
 	if ch.Login != nil && (ch.Op == "add" || ch.Op == "change") {
 		l := *ch.Login
@@ -201,6 +207,38 @@ func ApplyInvChange(dc *core.DaemonConfig, ch InvChange) (string, string, error)
 		msg += made
 	}
 	return name, msg, err
+}
+
+// applyInvPause pauses or resumes every device of ch.Names in one change, or none of them when a name is unknown.
+func applyInvPause(dc *core.DaemonConfig, ch InvChange) (string, error) {
+	var set map[string]*bool
+	if ch.Op != "change" || ch.Name != "" || ch.Login != nil || json.Unmarshal(ch.Set, &set) != nil || len(set) != 1 || set["disabled"] == nil {
+		return "", errors.New(`names: only with op change and set {"disabled": true or false}, without name or login`)
+	}
+	off := *set["disabled"]
+	var idx []int
+	for _, n := range ch.Names {
+		i := invFind(dc, n)
+		if i < 0 {
+			return "", fmt.Errorf("no device %q: nothing was changed", n)
+		}
+		if dc.Settings.Devices[i].Disabled != off && !containsInt(idx, i) {
+			idx = append(idx, i)
+		}
+	}
+	if len(idx) == 0 {
+		return "", errors.New("change: nothing to change")
+	}
+	var done []string
+	for _, i := range idx {
+		dc.Settings.Devices[i].Disabled = off
+		done = append(done, dc.Settings.Devices[i].Name)
+	}
+	verb := "resumed "
+	if off {
+		verb = "paused "
+	}
+	return verb + strings.Join(done, ", "), nil
 }
 
 var invLoginName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)

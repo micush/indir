@@ -207,6 +207,9 @@ VIEWS.devices = (() => {
     return el;
   };
   let ringN = 0, listDrawn = false, alerting = {};   // alerting: device name → its open alerts (not silenced), from every node
+  // several devices picked with Ctrl/⌘-click or Shift-click (cards and table), for right-click ▸ Pause / Resume on all of them
+  const picked = new Set();
+  let anchor = null, pickOrder = [], shownAll = 0, countEl = null;   // pickOrder: the names as the list shows them (all pages)
   const DEV_CLS = { ok: "ok", warn: "warn", bad: "bad", orphan: "bad", none: "idle", off: "paused" };
   const DEV_WORD = { ok: "answering", warn: "partly answering", bad: "not answering", orphan: "no poller", none: "not polled yet", off: "off" };
   const ICONS = {
@@ -219,6 +222,44 @@ VIEWS.devices = (() => {
   // right-click on a device of the list: Edit, Recheck and the network tools
   // the network tools, then Add, Edit, Delete, Recheck (a read-only session has no Add, Edit or Delete)
   const devMenu = (r) => rowMenu([...(r.address ? [...netToolMenu(r.address), "-"] : []), ...(canEdit() ? [["Add", () => deviceDialog(null)], ["Duplicate", () => deviceDialog(null, r.name)], ["Edit", () => editDevice(r.name)], [r.disabled ? "Resume" : "Pause", () => setPaused(r.name, !r.disabled)], ["Delete", () => deleteDevice(r.name), "danger"]] : []), ...(canEdit() && IMPORT_FROM.has(r.platform) ? [["Import devices", () => importDevices(r.name, load)]] : []), ...(canEdit() ? [["Backup", () => NMS.backupNow(r.name)]] : []), ["Recheck", () => NMS.recheck(r.name)]]);
+  const countRows = () => { if (countEl) countEl.textContent = (pickOrder.length === shownAll ? shownAll + " devices" : pickOrder.length + " of " + shownAll) + (picked.size > 1 ? " · " + picked.size + " selected" : ""); };
+  const paintPicked = () => { for (const el of body.querySelectorAll("[data-device]")) el.classList.toggle("picked", picked.has(el.dataset.device)); countRows(); };
+  const unpick = () => { picked.clear(); anchor = null; paintPicked(); };
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && picked.size && !dev && state.tab === "devices") unpick(); });
+  // a click with Ctrl, ⌘ or Shift picks devices and does not open one (a read-only session has nothing to do with a selection)
+  const selectable = (el, name) => {
+    const modified = (e) => canEdit() && e.button === 0 && (e.ctrlKey || e.metaKey || e.shiftKey)
+      && !(e.ctrlKey && !e.metaKey && /Mac/.test(navigator.platform));   // on a Mac, Ctrl-click is the right click
+    el.addEventListener("mousedown", (e) => { if (modified(e)) e.preventDefault(); }, true);   // no text selection
+    el.addEventListener("dblclick", (e) => { if (modified(e)) { e.preventDefault(); e.stopPropagation(); } }, true);
+    el.addEventListener("click", (e) => {
+      if (!modified(e)) return;
+      e.preventDefault(); e.stopPropagation();
+      const a = pickOrder.indexOf(anchor), b = pickOrder.indexOf(name);
+      if (e.shiftKey && a >= 0) {
+        if (!e.ctrlKey && !e.metaKey) picked.clear();
+        for (const n of pickOrder.slice(Math.min(a, b), Math.max(a, b) + 1)) picked.add(n);
+      } else {
+        if (!picked.delete(name)) picked.add(name);
+        anchor = name;
+      }
+      paintPicked();
+    }, true);
+    return el;
+  };
+  const setPausedAll = async (names, off) => {
+    try { await api("POST", "/api/nms/inventory", { op: "change", names, set: { disabled: off } }); unpick(); load(); } catch (e) { NMS.flash(e.message, true); }
+  };
+  // right-click: on one of several picked devices, the menu for all of them; on any other, the selection goes and the device's own menu shows
+  const itemMenu = (r) => (e) => {
+    if (picked.size && !picked.has(r.name)) unpick();
+    if (picked.size < 2) return devMenu(r)(e);
+    const rows = (list.devices || []).filter((x) => picked.has(x.name));
+    rowMenu([false, true].flatMap((paused) => {
+      const names = rows.filter((x) => !!x.disabled === paused).map((x) => x.name);
+      return names.length ? [[(paused ? "Resume " : "Pause ") + names.length + (names.length === 1 ? " device" : " devices"), () => setPausedAll(names, !paused)]] : [];
+    }))(e);
+  };
   // a middle click opens the device in a new browser tab (the page reads "#devices/<name>" when it starts)
   const middle = (name) => ({
     onmousedown: (e) => { if (e.button === 1) e.preventDefault(); },   // no auto-scroll cursor
@@ -260,7 +301,7 @@ VIEWS.devices = (() => {
       tile(counts.bad ? "c-bad" : "c-t3", ICONS.bad, "Not answering", counts.bad, "", "is:down"),
       tile(counts.orphan ? "c-bad" : "c-t3", ICONS.orphan, "No poller", counts.orphan, "no node at their site answers", "is:nopoller"));
     const tbody = h("tbody", {}), cards = h("div", { class: "devcards" });
-    const countEl = h("span", { class: "policy-count muted" }, "");
+    countEl = h("span", { class: "policy-count muted" }, "");
     const STATUS_WORDS = { ok: "answering ok", warn: "partly warn", bad: "not answering bad down", none: "not polled", orphan: "no poller", off: "off disabled" };
     const hay = (r) => [r.snap && r.snap.peers_down ? "session down" : "", r.pin ? "pinned" : "", r.name, r.platform, platformName(r.platform), r.address, ...(r.tags || []), nodeName(r.poller), (STATUS_WORDS[NMS.statusOf(r)] || ""), NMS.deviceMarks(NMS.statusOf(r), alerting[r.name]), r.snap && r.snap.detail].filter(Boolean).join(" ").toLowerCase();
     const bar = (label, v) => h("div", { class: "dc-bar" }, h("span", { class: "dc-bl" }, label),
@@ -279,7 +320,6 @@ VIEWS.devices = (() => {
       h("thead", {}, h("tr", {}, ["Status", "Name", "Platform", "Address", "Gateways", "Polling Node", "Last poll", "Alerts"].map((x) => h("th", {}, x)))), tbody));
     function fill() {
       const flt = parseFilter(kept.q), vis = flt.empty ? rows : rows.filter((r) => flt.match((w) => hay(r).includes(w)));
-      countEl.textContent = vis.length === rows.length ? rows.length + " devices" : vis.length + " of " + rows.length;
       for (const t of tiles.children) t.classList.remove("on");
       const order = ["bad", "orphan", "warn", "none", "ok", "off"];
       const nal = (r) => (alerting[r.name] || []).length;
@@ -288,6 +328,9 @@ VIEWS.devices = (() => {
       const nPages = Math.max(1, Math.ceil(sortedAll.length / kept.psize));
       kept.page = Math.min(Math.max(kept.page || 0, 0), nPages - 1);
       const sorted = sortedAll.slice(kept.page * kept.psize, (kept.page + 1) * kept.psize);
+      pickOrder = sortedAll.map((r) => r.name); shownAll = rows.length;
+      for (const n of picked) if (!pickOrder.includes(n)) picked.delete(n);   // what the filter hides is not acted on
+      countRows();
       pageBar.hidden = sortedAll.length <= 25;
       pageIn.value = String(kept.page + 1); pageOf.textContent = "of " + nPages;
       pFirst.disabled = pPrev.disabled = kept.page <= 0; pNext.disabled = pLast.disabled = kept.page >= nPages - 1;
@@ -296,21 +339,21 @@ VIEWS.devices = (() => {
       if (kept.view === "cards") {
         clear(cards).append(...sorted.map((r, i) => {
           const sn = r.snap || {}, res = sn.resources || {}, cpu = res.cpu ? (res.cpu.one_min_percent || res.cpu.now_percent) : null, mem = NMS.memPct(res.memory), st = NMS.statusOf(r);
-          return h("button", { type: "button", class: "devcard st-" + (st === "ok" && nal(r) ? "warn" : DEV_CLS[st]), style: listDrawn ? null : "animation-delay:" + Math.min(500, i * 20) + "ms",
+          return selectable(h("button", { type: "button", "data-device": r.name, class: "devcard st-" + (st === "ok" && nal(r) ? "warn" : DEV_CLS[st]) + (picked.has(r.name) ? " picked" : ""), style: listDrawn ? null : "animation-delay:" + Math.min(500, i * 20) + "ms",
             title: [r.name + " — " + platformName(r.platform), DEV_WORD[st] + (sn.detail ? ": " + sn.detail : ""), r.pin ? "pinned to " + r.pin : "", r.copy ? "backup node: " + nodeName(r.copy) : ""].filter(Boolean).join("\n"),
-            onclick: () => open(r.name), ...middle(r.name), oncontextmenu: devMenu(r) },
+            onclick: () => open(r.name), ...middle(r.name), oncontextmenu: itemMenu(r) },
             h("div", { class: "dc-head" }, h("span", { class: "dd-dot" }), h("span", { class: "dc-name" }, r.name), alertPill(r)),
             h("div", { class: "dc-sub" }, platformName(r.platform), r.address ? h("span", { class: "mono" }, r.address) : null),
             bar("CPU", cpu), bar("Mem", mem),
             h("div", { class: "dc-foot" }, h("span", {}, h("span", { class: "dc-state" }, DEV_WORD[st]), " · " + nodeName(r.poller) + (r.pin ? " · pinned" : "")), h("span", {}, sn.at ? NMS.ago(sn.at) : "not polled yet")),
-            st !== "ok" && sn.detail ? h("div", { class: "dc-detail" }, sn.detail) : null);
+            st !== "ok" && sn.detail ? h("div", { class: "dc-detail" }, sn.detail) : null), r.name);
         }));
         if (!sorted.length && rows.length) cards.append(h("div", { class: "dash-empty" }, "No device matches the filter."));
       } else {
         clear(tbody).append(...sorted.map((r) => {
           const sn = r.snap || {}, st = NMS.statusOf(r);
-          return h("tr", { class: "click" + (r.disabled ? " muted" : ""), tabindex: "0", onclick: () => open(r.name), ...middle(r.name), onkeydown: (e) => { if (e.key === "Enter") open(r.name); },
-            oncontextmenu: devMenu(r) },
+          return selectable(h("tr", { "data-device": r.name, class: "click" + (r.disabled ? " muted" : "") + (picked.has(r.name) ? " picked" : ""), tabindex: "0", onclick: () => open(r.name), ...middle(r.name), onkeydown: (e) => { if (e.key === "Enter") open(r.name); },
+            oncontextmenu: itemMenu(r) },
           h("td", {}, (() => { const p = NMS.statusPill(st, sn.detail || null); if (st === "ok" && nal(r)) p.className = "pill warn"; return p; })()),   // answering, but with an open alert: amber
           h("td", {}, h("strong", {}, r.name)),
           h("td", {}, platformName(r.platform)),
@@ -319,7 +362,7 @@ VIEWS.devices = (() => {
           h("td", { class: "mono", title: [r.pin ? "Pinned to " + r.pin + (r.poller && (r.poller === r.pin || nodeName(r.poller).toLowerCase() === r.pin.toLowerCase()) ? "" : ", which cannot poll it now") : "", r.copy ? "A copy is kept on " + nodeName(r.copy) : ""].filter(Boolean).join(". ") || null },
             nodeName(r.poller) + (r.pin ? " · pinned" : "")),
           h("td", {}, sn.at ? NMS.ago(sn.at) : "–"),
-          h("td", {}, alertPill(r)));
+          h("td", {}, alertPill(r))), r.name);
         }));
       }
       const on = { "is:answering": 0, "is:partly": 1, "is:down": 2, "is:nopoller": 3 }[kept.q];
@@ -635,7 +678,7 @@ VIEWS.devices = (() => {
     // a device with alerts opens on its Alerts tab, one without on Health; a caller that names a tab gets that tab
     const want = tab || ((alerting[name] || []).length ? "Alerts" : "Health"), i = TABS.indexOf(want);   // (a tab the device does not have: its first one)
     if (i >= 0) kept.tab = i;
-    dev = name; devData = null; shownDev = null; kept.ifSel = ifName || null; kept.ifScroll = !!ifName; kept.probeSel = null; kept.portSel = null; draw(); load(); }
+    picked.clear(); anchor = null; dev = name; devData = null; shownDev = null; kept.ifSel = ifName || null; kept.ifScroll = !!ifName; kept.probeSel = null; kept.portSel = null; draw(); load(); }
   function back() { dev = null; devData = null; shownDev = null; draw(); load(); }
   // Configs hold what the network keeps secret: only a read/write account is offered the tab (the server refuses a read-only one too)
   const TABS = ["Health", "Interfaces", "Neighbors", "Layer 2", "SLA", "Services", "TCP", "Inventory", "Routing", "Wireless", "Flows", "Logs", "Polling", "Events", "Alerts"].concat(state.session && state.session.read_only ? [] : ["Configs"], ["Notes"]);

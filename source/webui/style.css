@@ -1293,6 +1293,8 @@ button.iconbtn { margin-left: auto; min-width: 2.1rem; padding: .25rem .5rem; fo
 .devcard:focus-visible { outline: 2px solid var(--c); outline-offset: 2px; }
 .devcard.st-ok { --c: var(--g-ok); } .devcard.st-warn { --c: var(--g-warn); } .devcard.st-bad { --c: var(--g-bad); } .devcard.st-idle { --c: var(--muted); }
 .devcard.st-paused { --c: var(--border); border-style: dashed; opacity: .7; }
+.devcard.picked { outline: 2px solid var(--accent); outline-offset: 1px; background: color-mix(in srgb, var(--accent) 22%, var(--surface)); opacity: 1; }
+table.devtable tr.picked td { background: color-mix(in srgb, var(--accent) 22%, transparent); }
 .devcard.st-bad { animation: dash-throb 2.4s ease-in-out infinite; }
 .dash-in .devcard { animation: dash-pop .45s cubic-bezier(.2, .9, .3, 1.3) both; }
 .dash-in .devcard.st-bad { animation: dash-pop .45s cubic-bezier(.2, .9, .3, 1.3) both, dash-throb 2.4s ease-in-out .45s infinite; }
