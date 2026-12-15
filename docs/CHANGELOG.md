@@ -1,5 +1,17 @@
 # Changelog
 
+## [v335] - 2026-12-15 — Neighbors in port order
+
+### Fixed
+- The Neighbors tab listed the ports as text (1/1/1, 1/1/10, 1/1/11 … 1/1/2). They are now in port order (1/1/2 before 1/1/10), then by neighbor name; the download follows the same order.
+
+### Verified
+- The comparison in node with the ports from the report; syntax check of the page script, vet, race tests, cross-builds.
+
+### Not verified
+- In a browser against a device with LLDP neighbors (the test devices have none).
+- The MAC address table, ARP list and VLAN list keep the order the device gave them (click a heading to sort).
+
 ## [v334] - 2026-12-15 — Alert triangle beside a gateway in the Topology list
 
 ### Added

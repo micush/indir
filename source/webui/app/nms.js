@@ -1362,7 +1362,8 @@ VIEWS.devices = (() => {
       return;
     }
     case "Neighbors": {
-      const ns = sn.neighbors || [];
+      const byPort = (a, b) => String(a || "").localeCompare(String(b || ""), undefined, { numeric: true });
+      const ns = [...(sn.neighbors || [])].sort((a, b) => byPort(a.local_port, b.local_port) || byPort(a.remote_name, b.remote_name));   // 1/1/2 before 1/1/10
       clear(el).append(tableCard("Neighbors (LLDP and CDP)", ["Protocol", "Local port", "Neighbor", "Its port", "Address", "Description"],
         ns.map((n) => h("tr", { oncontextmenu: n.remote_addr ? rowMenu(netToolMenu(n.remote_addr)) : null }, h("td", {}, (n.protocol || "").toUpperCase()), h("td", {}, n.local_port), h("td", {}, h("strong", {}, n.remote_name || "–")), h("td", {}, n.remote_port || "–"), h("td", { class: "mono" }, n.remote_addr || "–"), h("td", { class: "trunc", title: n.remote_desc || "" }, n.remote_desc || ""))),
         () => [["Protocol", "Local port", "Neighbor", "Its port", "Address", "Description"], ...ns.map((n) => [n.protocol, n.local_port, n.remote_name, n.remote_port, n.remote_addr, n.remote_desc])]),

@@ -44,6 +44,16 @@ func TestTCPPortsDeviceStatus(t *testing.T) {
 	if sn := poll(); sn.Status != "warn" || !strings.HasPrefix(sn.Detail, "1 of 2 ports not answering: "+strconv.Itoa(checks[0].Port)+" closed") {
 		t.Fatalf("one closed: %s %q", sn.Status, sn.Detail)
 	}
+	s.owner = map[string]string{"svc": s.selfID} // pollOne alone assigns no poller
+	oneBad := 0
+	for _, a := range s.AlertStates() {
+		if a.Rule == "device_port_closed" && a.Bad {
+			oneBad++
+		}
+	}
+	if oneBad != 1 { // one of two ports closed: the device only warns, and the port still alerts
+		t.Fatalf("port alerts with one port closed: %d", oneBad)
+	}
 	lns[1].Close()
 	sn := poll()
 	if sn.Status != "bad" || !strings.HasPrefix(sn.Detail, "2 of 2 ") {
