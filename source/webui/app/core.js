@@ -553,12 +553,34 @@ async function alertsAll() {
 }
 // an alert action on the node that holds the alert
 const alertAction = (a, path, body) => api("POST", viaNode({ self: a._self !== false, addr: a._addr }, "/api/alerts/" + path), body, true);
+// Which devices each gateway lists (group id -> names), for the triangles in the Topology list; read again every minute, and at once
+// after the topology page saves (gatewayDevices.at = 0).
+async function gatewayDevices() {
+  if (!gatewayDevices.at || Date.now() - gatewayDevices.at > 60000) {
+    try {
+      const gs = ((await api("GET", "/api/config", undefined, true)).config || {}).groups || [];
+      gatewayDevices.map = Object.fromEntries(gs.map((g) => [g.group_id, g.devices || []]));
+      gatewayDevices.at = Date.now();
+    } catch (_) { /* the last lists stay */ }
+  }
+  return gatewayDevices.map || {};
+}
 async function refreshAlertMark() {
-  let on = false;
+  let on = false, gws = new Set();
   try {
     const v = await alertsAll();
-    on = (v.alerts || []).some((a) => !a.closed && !a.acked && !a.silenced_until);
+    const open = (v.alerts || []).filter((a) => !a.closed && !a.acked && !a.silenced_until);
+    on = open.length > 0;
+    // a device alert (its subject starts with the device's name) marks every gateway that lists the device
+    const devs = new Set(open.filter((a) => a.rule.startsWith("device_")).map((a) => a.subject.split(" ")[0]));
+    if (devs.size) {
+      const map = await gatewayDevices();
+      for (const [id, names] of Object.entries(map)) if (names.some((n) => devs.has(n))) gws.add(+id);
+    }
   } catch (_) { return; }
+  const was = [...(state.topo.alerting || [])].sort().join();
+  state.topo.alerting = gws;
+  if ([...gws].sort().join() !== was) renderTopoNav();
   const marks = [root.querySelector('.nav-item[data-tab="alerts"]'), root.querySelector('.nav-group[data-group="Monitor"] .nav-group-label')];
   for (const el of marks) {
     if (!el) continue;
@@ -577,7 +599,7 @@ function renderTopoNav() {
       oncontextmenu: rowMenu([["Rename", () => { state.topo.gid = g.id; state.topo.action = "rename"; selectTab("topology"); }],
         ["MCP", () => selectTab("cfg_mcp")],
         ["Delete", () => { state.topo.gid = g.id; state.topo.action = "delete"; selectTab("topology"); }, "danger"]]) },
-    h("span", { class: "dot st-" + g.status }), g.label)),
+    h("span", { class: "dot st-" + g.status }), g.label, (state.topo.alerting || new Set()).has(g.id) ? alertMark() : null)),
     h("button", { type: "button", class: "nav-item add", onclick: () => { state.topo.action = "new"; selectTab("topology"); } }, "＋ New gateway"));
 }
 

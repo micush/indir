@@ -673,11 +673,29 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
     return items;
   };
   const byName = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
-  // Copy a device (or every device of a gateway) and paste it on another gateway: the same device, polled from both sites
+  // Copy a device (or every device of a gateway) and paste it on another gateway: a copy of its own, named name-2 (or the next free
+  // one), polled by that gateway alone.  It keeps the login and the rest but not the node it was pinned to (that one is at the
+  // gateway it came from); the device's history, notes and place on the map stay with the original.  (Devices from inventory, in
+  // Add ▸ Device, is how one device is put on a second gateway and polled from both.)
   let devClip = [];
-  const clipNew = (g) => devClip.filter((n) => devByName(n) && !(g.devices || []).includes(n));
-  const pasteWhy = (g) => (!devClip.length ? "Nothing copied yet: right-click a device ▸ Copy, or a gateway ▸ Copy ▸ All devices" : !devClip.some((n) => devByName(n)) ? "The copied devices are no longer in the inventory" : !clipNew(g).length ? (devClip.length > 1 ? "Every copied device is already on this gateway" : devClip[0] + " is already on this gateway") : "");
-  const pasteDevice = (g) => quick(() => { const add = clipNew(g); g.devices = (g.devices || []).concat(add); cv.sel = { kind: "dev", addr: add[add.length - 1] }; });
+  const clipNew = () => devClip.filter((n) => devByName(n));
+  const pasteWhy = (g) => (!devClip.length ? "Nothing copied yet: right-click a device ▸ Copy, or a gateway ▸ Copy ▸ All devices" : !devClip.some((n) => devByName(n)) ? "The copied devices are no longer in the inventory" : "");
+  const copyName = (n) => {
+    const base = n.replace(/-\d+$/, "").slice(0, 58);
+    for (let i = 2; ; i++) if (!inventory().some((x) => x.name.toLowerCase() === (base + "-" + i).toLowerCase())) return base + "-" + i;
+  };
+  const pasteDevice = (g) => quick(() => {
+    const added = [];
+    for (const n of clipNew()) {
+      const x = JSON.parse(JSON.stringify(devByName(n)));
+      x.name = copyName(n);
+      delete x.poll_node;
+      inventory().push(x);
+      added.push(x.name);
+    }
+    g.devices = (g.devices || []).concat(added);
+    cv.sel = { kind: "dev", addr: added[added.length - 1] };
+  });
   const pasteItem = (g) => [devClip.length > 1 ? "Paste " + devClip.length + " devices" : "Paste device" + (devClip.length ? " " + devClip[0] : ""), () => pasteDevice(g), "", null, pasteWhy(g)];
   // Open: the device's own web page in a new tab (not for the platforms that have none, such as SNMP)
   const NO_WEB = ["ios", "linux", "windows", "winrm", "ad", "tools", "ping", "dns", "tcp"];
@@ -1220,7 +1238,9 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
       }
     }
     refresh();
+    gatewayDevices.at = 0;   // the Topology list marks gateways with an alerting device: which devices are on which may have changed
     refreshTopoNav();
+    refreshAlertMark();
     poll().catch(() => {});
   }
   let queue = Promise.resolve();

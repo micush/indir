@@ -1,5 +1,31 @@
 # Changelog
 
+## [v334] - 2026-12-15 — Alert triangle beside a gateway in the Topology list
+
+### Added
+- A gateway in the sidebar's Topology list gets the red warning triangle (the one on Monitor ▸ Alerts) while one of its devices has an alert that is open, not acknowledged and not silenced. A device on more than one gateway marks each of them. It goes when the alert is acknowledged, silenced or closed.
+
+### Verified
+- Browser, with two gateways and a TCP-port device that was not answering on one: its alert came up and only that gateway showed the triangle, the other had none.
+
+### Not verified
+- The triangle going away after Acknowledge or Silence (it uses the same test as the Monitor ▸ Alerts mark).
+- Alerts of the gateway itself or its nodes: only device alerts mark a gateway.
+
+## [v333] - 2026-12-15 — Pasting a device makes a copy for that gateway
+
+### Changed
+- Topology: right-click a device ▸ **Copy**, then a gateway ▸ **Paste** (or **Copy ▸ All devices** and **Paste devices**) now makes an independent copy of each device on the gateway pasted into, and only that gateway polls it. Before, the same device was added to the second gateway's list and polled from both.
+- The copy is named like the original with **-2** (or the next free number) and has its settings and login. It has no **Poll from** node, since that node is at the gateway it came from. It starts a history of its own.
+- To poll one device from two gateways, use **Add ▸ Device ▸ Devices from inventory** on the second gateway, as before.
+
+### Verified
+- Browser, with two gateways: copy a device on one, paste on the other. The first gateway's list is unchanged, the second holds `dev02-2`, and the inventory has both devices.
+
+### Not verified
+- That the copy is then polled by a node of the pasted-into gateway only (the code that does this is unchanged: a device on one gateway is polled there).
+- Pasting several devices at once, and a device with a pinned node.
+
 ## [v332] - 2026-12-14 — Longer time ranges and long history
 
 ### Added
