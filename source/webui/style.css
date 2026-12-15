@@ -473,6 +473,9 @@ td input[type=date] { width: 11rem; }
 .t6 { --c: var(--t6); } .t7 { --c: var(--t7); } .t8 { --c: var(--t8); } .t-other { --c: var(--t-other); }
 .qbar { gap: .5rem; padding-right: 3.2rem; }
 .qbar select { width: auto; flex: 0 0 auto; }
+.rangepick, .rangedates { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.rangepick select, .rangepick input { width: auto; flex: 0 0 auto; }
+.rangedates.hidden { display: none; }
 .segs { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
 .seg { background: var(--surface); color: var(--text); border: 0; border-right: 1px solid var(--border); padding: .4rem .8rem; font: inherit; cursor: pointer; }
 .seg:last-child { border-right: 0; }

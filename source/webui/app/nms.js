@@ -75,10 +75,38 @@ const NMS = (() => {
     };
     return { d: { n, start, step: st, from: start, to: T[T.length - 1] }, col };
   }
-  const RANGES = [["1h", "Last Hour"], ["6h", "6 Hours"], ["1d", "Last Day"], ["7d", "Last Week"], ["30d", "Last Month"]];
+  const RANGES = [["1h", "Last Hour"], ["6h", "6 Hours"], ["1d", "Last Day"], ["7d", "Last Week"], ["30d", "Last Month"], ["90d", "90 Days"], ["180d", "6 Months"], ["365d", "1 Year"]];
+  // A range is one of RANGES, or chosen dates as "c:FROM:TO" (unix seconds).
+  const customRange = (r) => { const m = /^c:(\d+):(\d+)$/.exec(r || ""); return m ? { from: +m[1], to: +m[2] } : null; };
+  const rangeQuery = (r) => { const c = customRange(r); return c ? "from=" + c.from + "&to=" + c.to : "range=" + r; };
+  const rangeSpan = (r) => {   // its start and end, unix seconds
+    const c = customRange(r);
+    if (c) return c;
+    const to = Math.floor(Date.now() / 1000), n = parseInt(r, 10) || 1;
+    return { from: to - n * (/h$/.test(r) ? 3600 : 86400), to };
+  };
+  // The time range list; "Custom Dates…" opens two date fields beside it, and both days are included.
   function rangeBar(cur, set) {
-    const btns = new Map(RANGES.map(([id, label]) => [id, h("button", { type: "button", class: "seg", "aria-pressed": id === cur ? "true" : "false", onclick: () => { for (const [k, b] of btns) b.setAttribute("aria-pressed", k === id ? "true" : "false"); set(id); } }, label)]));
-    return h("span", { class: "segs", role: "group", "aria-label": "Time range" }, [...btns.values()]);
+    const c = customRange(cur), now = rangeSpan(cur);
+    const ymd = (t) => { const d = new Date(t * 1000); return d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate()); };
+    const day = (label, v) => h("input", { type: "date", "aria-label": label, value: ymd(v), max: ymd(Date.now() / 1000) });
+    const fromIn = day("From date", now.from), toIn = day("To date", now.to);
+    const apply = () => {
+      const a = new Date(fromIn.value + "T00:00:00").getTime() / 1000, b = new Date(toIn.value + "T23:59:59").getTime() / 1000;
+      if (!(a > 0 && b > a && b - a <= 3660 * 86400)) { flash("Pick a From date that is not after the To date (10 years at most).", true); return; }
+      delete box.dataset.editing;
+      set("c:" + Math.floor(a) + ":" + Math.floor(b));
+    };
+    const dates = h("span", { class: "rangedates" + (c ? "" : " hidden") }, fromIn, h("span", { class: "muted" }, "to"), toIn, h("button", { type: "button", class: "btn", onclick: apply }, "Show"));
+    const sel = h("select", { "aria-label": "Time range", onchange: (e) => {
+      if (e.target.value === "custom") { box.dataset.editing = "1"; dates.classList.remove("hidden"); fromIn.focus(); return; }
+      delete box.dataset.editing;
+      dates.classList.add("hidden");
+      set(e.target.value);
+    } }, RANGES.map(([v, l]) => h("option", { value: v }, l)), h("option", { value: "custom" }, "Custom Dates…"));
+    sel.value = c ? "custom" : cur;
+    const box = h("span", { class: "rangepick", oninput: (e) => { if (e.target.type === "date") box.dataset.editing = "1"; } }, sel, dates);
+    return box;
   }
   function eventsTable(evs, withDevice, open) {
     if (!evs.length) return h("div", { class: "empty" }, "No changes in this range.");
@@ -120,7 +148,7 @@ const NMS = (() => {
     try { flash((await api("POST", "/api/nms/backup?name=" + encodeURIComponent(name), {})).data.message); }
     catch (e) { flash(e.message || String(e), true); }
   };
-  return { flash, recheck, backupNow, bits, pct, num, perSec, ago, dur, when, statusOf, statusPill, statePill, stateClass, grid, rangeBar, eventsTable, open, memPct, localBox, useLocal, health, healthWhy, deviceMarks };
+  return { flash, recheck, backupNow, bits, pct, num, perSec, ago, dur, when, statusOf, statusPill, statePill, stateClass, grid, rangeBar, rangeQuery, rangeSpan, customRange, eventsTable, open, memPct, localBox, useLocal, health, healthWhy, deviceMarks };
 })();
 
 // Import: what a server (Observium, IP Fabric, ...) knows, listed first, then added to the inventory
@@ -746,7 +774,7 @@ VIEWS.devices = (() => {
   }
   let tabSeq = 0;
   async function series(kind, key) {
-    const r = await api("GET", "/api/nms/series?device=" + encodeURIComponent(dev) + "&kind=" + kind + (key ? "&key=" + encodeURIComponent(key) : "") + "&range=" + kept.range);
+    const r = await api("GET", "/api/nms/series?device=" + encodeURIComponent(dev) + "&kind=" + kind + (key ? "&key=" + encodeURIComponent(key) : "") + "&" + NMS.rangeQuery(kept.range));
     const miss = (r.data.node_errors || []).map((e) => e.node);
     if (miss.length && r.data.series) r.data.series.missing = miss;   // nodes that did not answer: what they polled is not in the chart
     return r.data.series;
@@ -908,13 +936,15 @@ VIEWS.devices = (() => {
     tr.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === tr) { e.preventDefault(); go(); } });
     return tr;
   }
+  // the range as the collectors' own pages take it: theirs stop at a month, so anything longer goes as dates
+  const linkRange = (r) => (["1h", "6h", "1d", "7d", "30d"].includes(r) ? { range: r } : NMS.rangeSpan(r));
   // the filter of one flow row, and the grouping to show it by (FlowDirector's own next level down)
   const flowRowParams = (kind, g) => {
     let filter = "", by = "";
     if (kind === "conv" && OKADDR.test(g.a || "") && OKADDR.test(g.b || "")) { filter = "(src=" + g.a + " AND dst=" + g.b + ") OR (src=" + g.b + " AND dst=" + g.a + ")"; by = "service"; }
     else if (kind === "svc" && /^\d{1,5}$/.test(String(g.port || "")) && g.port !== "0") { filter = "port=" + g.port + (OKWORD.test(String(g.proto || "")) ? " AND proto=" + g.proto : ""); by = "host"; }
     else if (kind === "if" && OKWORD.test(String(g.exporter || "")) && /^\d{1,10}$/.test(String(g.ifindex || ""))) { filter = "exporter=" + g.exporter + " AND interface=" + g.ifindex; by = "host"; }
-    return filter ? { filter, by, range: kept.range } : null;
+    return filter ? { filter, by, ...linkRange(kept.range) } : null;
   };
   // the words of a log line that make a safe search: no operators, no field syntax, at most five
   const logWords = (text) => String(text || "").split(/\s+/).filter((w) => /^[A-Za-z0-9][\w.\-\/:]{2,40}$/.test(w) && !/^(and|or|not)$/i.test(w) && !/[=<>]/.test(w)).slice(0, 5).join(" and ");
@@ -936,7 +966,7 @@ VIEWS.devices = (() => {
     // the page opens already set to this device (its exporter addresses, or its first sender) and the range shown here
     const addrs = [...new Set((p.matched || []).filter((a) => /^[0-9A-Fa-f:.]+$/.test(a)))].slice(0, 8);
     let hash = "#" + page;
-    if (addrs.length) hash += "?" + (page === "flow" ? "filter=" + encodeURIComponent(addrs.map((a) => "exporter=" + a).join(" OR ")) : "source=" + encodeURIComponent(addrs[0])) + "&range=" + encodeURIComponent(kept.range);
+    if (addrs.length) hash += "?" + (page === "flow" ? "filter=" + encodeURIComponent(addrs.map((a) => "exporter=" + a).join(" OR ")) : "source=" + encodeURIComponent(addrs[0])) + "&" + new URLSearchParams(linkRange(kept.range)).toString();
     const url = p.gui + "/" + hash, title = "Open " + what + " on " + p.collector;
     const go = () => window.open(url, "_blank", "noopener");
     for (const c of box.querySelectorAll(":scope > .card")) {
@@ -1217,7 +1247,7 @@ VIEWS.devices = (() => {
       clear(el).append(top, charts, tableCard("Reads", cols, reads.map(([k, r]) => h("tr", {}, h("td", {}, k), h("td", { class: "num" }, took(r.ms)), h("td", {}, NMS.ago(r.at)), h("td", { class: why(k) ? "trunc bad" : "", title: why(k) }, why(k) || "ok"))),
         () => [cols, ...reads.map(([k, r]) => [k, r.ms, new Date(r.at * 1000).toISOString(), why(k) || "ok"])], [1]));
       try {
-        const r = (await api("GET", "/api/nms/series?device=" + encodeURIComponent(dev) + "&kind=poll&range=" + kept.range)).data;
+        const r = (await api("GET", "/api/nms/series?device=" + encodeURIComponent(dev) + "&kind=poll&" + NMS.rangeQuery(kept.range))).data;
         if (!fresh()) return;
         const st = r.stats, of = (n) => (st.polls ? (Math.floor((1000 * n) / st.polls) / 10) + " %" : "–");
         const stat = (k, v) => h("div", { class: "nmsfact" }, h("span", { class: "muted" }, k), h("span", {}, v));
@@ -1580,7 +1610,7 @@ VIEWS.devices = (() => {
       const box = h("div", {}, h("div", { class: "empty" }, "Asking " + (flows ? "FlowDirector" : "LogDirector") + "…"));
       clear(el).append(box);
       try {
-        const qs = "device=" + encodeURIComponent(dev) + "&range=" + kept.range + (flows ? "" : (lf.q ? "&q=" + encodeURIComponent(lf.q) : "") + (lf.severity ? "&severity=" + encodeURIComponent(lf.severity) : "") +
+        const qs = "device=" + encodeURIComponent(dev) + "&" + NMS.rangeQuery(kept.range) + (flows ? "" : (lf.q ? "&q=" + encodeURIComponent(lf.q) : "") + (lf.severity ? "&severity=" + encodeURIComponent(lf.severity) : "") +
           (lf.host ? "&host=" + encodeURIComponent(lf.host) : "") + (lf.program ? "&program=" + encodeURIComponent(lf.program) : ""));
         const r = await api("GET", "/api/nms/" + (flows ? "flows" : "logs") + "?" + qs);
         if (!fresh()) return;
@@ -1593,7 +1623,7 @@ VIEWS.devices = (() => {
     case "Events": {
       clear(el).append(h("div", { class: "empty" }, "Loading…"));
       try {
-        const r = await api("GET", "/api/nms/events?device=" + encodeURIComponent(dev) + "&range=" + kept.range);
+        const r = await api("GET", "/api/nms/events?device=" + encodeURIComponent(dev) + "&" + NMS.rangeQuery(kept.range));
         if (!fresh()) return;
         const evs = r.data.events.map((e) => ({ ...e, nodeName: nodeName(e.node) }));
         clear(el).append(h("div", { class: "card" }, h("header", { class: "bar" }, h("h2", {}, tc("Events"))), h("div", { class: "body flush" }, NMS.eventsTable(evs, false))));
@@ -1794,7 +1824,7 @@ VIEWS.devices = (() => {
       else body.append(h("div", { class: "empty" }, "Loading…"));   // the list waits for every node: not a blank page meanwhile
       load();
     },
-    async poll() { if (!busy && !kept.gwEdit && !(body && document.activeElement && body.contains(document.activeElement) && document.activeElement.matches("input.policy-filter")) && Date.now() - lastAt >= (dev ? 30000 : REFRESH_MS)) await load(); },
+    async poll() { if (!busy && !kept.gwEdit && !(body && document.activeElement && body.contains(document.activeElement) && document.activeElement.matches("input.policy-filter")) && !(body && body.querySelector(".rangepick[data-editing]")) && Date.now() - lastAt >= (dev ? 30000 : REFRESH_MS)) await load(); },
     open(name) { selectTab("devices"); open(name); },
     // openAt: a device on one of its tabs (the global search: "Routing", "Interfaces", …; "" keeps the tab it was on)
     openAt(name, tab, ifName) { selectTab("devices"); open(name, TABS.includes(tab) ? tab : TABS[kept.tab], ifName); },
@@ -1815,7 +1845,7 @@ VIEWS.events = (() => {
     const flt = parseFilter(kept.q);
     const vis = evs.filter((e) => (!kept.sev || (kept.sev === "problems" ? e.severity === "bad" || e.severity === "warn" : true)) && (flt.empty || flt.match((w) => [e.device, e.kind, e.text, e.nodeName].join(" ").toLowerCase().includes(w))));
     // the top: how many, how many of them problems and warnings, on how many devices, each with its events over the range
-    const SECS = { "1h": 3600, "6h": 21600, "1d": 86400, "7d": 604800, "30d": 2592000 }[kept.range] || 86400, NB = 24, now = Math.floor(Date.now() / 1000);
+    const span = NMS.rangeSpan(kept.range), SECS = span.to - span.from, NB = 24, now = span.to;
     const per = (f) => { const a = new Array(NB).fill(0); for (const e of vis) if (f(e)) a[Math.max(0, Math.min(NB - 1, Math.floor(((e.t - (now - SECS)) / SECS) * NB)))]++; return a; };
     const nBad = vis.filter((e) => e.severity === "bad").length, nWarn = vis.filter((e) => e.severity === "warn").length;
     const byDev = {}; for (const e of vis) byDev[e.device] = (byDev[e.device] || 0) + 1;
@@ -1832,7 +1862,7 @@ VIEWS.events = (() => {
     busy++;
     const my = ++seq;
     try {
-      const [r, d] = await Promise.all([api("GET", "/api/nms/events?range=" + kept.range + "&max=5000"), api("GET", "/api/nms/devices").catch(() => null)]);
+      const [r, d] = await Promise.all([api("GET", "/api/nms/events?" + NMS.rangeQuery(kept.range) + "&max=5000"), api("GET", "/api/nms/devices").catch(() => null)]);
       if (my !== seq) return;
       const nodes = (d && d.data.nodes) || {};
       evs = r.data.events.map((e) => ({ ...e, nodeName: nodes[e.node] || e.node }));
@@ -1865,7 +1895,7 @@ VIEWS.logs = (() => {
     const lf = VIEWS.devices.logFilterParts(kept.q);
     clear(body).append(h("div", { class: "empty" }, "Asking LogDirector…"));
     try {
-      const qs = "range=" + kept.range + (lf.q ? "&q=" + encodeURIComponent(lf.q) : "") + (lf.severity ? "&severity=" + encodeURIComponent(lf.severity) : "") +
+      const qs = NMS.rangeQuery(kept.range) + (lf.q ? "&q=" + encodeURIComponent(lf.q) : "") + (lf.severity ? "&severity=" + encodeURIComponent(lf.severity) : "") +
         (lf.host ? "&host=" + encodeURIComponent(lf.host) : "") + (lf.program ? "&program=" + encodeURIComponent(lf.program) : "");
       const r = (await api("GET", "/api/nms/logs?" + qs)).data;
       if (my !== seq) return;

@@ -243,7 +243,11 @@ func (s *Service) MergedSamplesGap(ctx context.Context, dev string, from, to, mi
 	for _, r := range siteReps(dev, reps, s.siteFn(), func(r queryReply) bool { return len(r.Samples) > 0 }) {
 		all = append(all, r.Samples...)
 	}
-	return mergeSamples(all), errs
+	all = mergeSamples(all)
+	if s.Coarse(from, to) { // one sample an hour, also where two nodes each had one
+		all = thinSamples(hourly(all), from, to, minGap, noIf)
+	}
+	return all, errs
 }
 
 const minGap = 5 // seconds

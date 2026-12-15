@@ -13,6 +13,12 @@ type PollSample struct {
 	MS   int64 `json:"ms"`
 	OK   int   `json:"ok"`
 	Late int64 `json:"late,omitempty"` // seconds after it was due
+	// a summary of an hour's polls (history.go): how many, and how many failed, were partial or late
+	N      int   `json:"n,omitempty"`
+	Failed int   `json:"f,omitempty"`
+	Part   int   `json:"p,omitempty"`
+	LateN  int   `json:"ln,omitempty"`
+	MaxMS  int64 `json:"mx,omitempty"`
 }
 
 // ReadStat is one read of a device, the last time it ran.
@@ -61,10 +67,14 @@ func PollSeries(smp []Sample) Series {
 			continue
 		}
 		sec := float64(x.Poll.MS) / 1000
+		answered, complete := pct(x.Poll.OK > 0), pct(x.Poll.OK == 2)
+		if n := float64(x.Poll.N); n > 0 { // an hour's polls
+			*answered, *complete = 100*(n-float64(x.Poll.Failed))/n, 100*(n-float64(x.Poll.Failed+x.Poll.Part))/n
+		}
 		out.T = append(out.T, x.T)
 		out.Values["seconds"] = append(out.Values["seconds"], &sec)
-		out.Values["answered"] = append(out.Values["answered"], pct(x.Poll.OK > 0))
-		out.Values["complete"] = append(out.Values["complete"], pct(x.Poll.OK == 2))
+		out.Values["answered"] = append(out.Values["answered"], answered)
+		out.Values["complete"] = append(out.Values["complete"], complete)
 	}
 	return out
 }
@@ -83,10 +93,17 @@ type PollStats struct {
 func StatsOfPolls(smp []Sample) PollStats {
 	var st PollStats
 	var ms []int64
-	var sum int64
+	var sum, top int64
 	for _, x := range smp {
 		p := x.Poll
 		if p == nil {
+			continue
+		}
+		if p.N > 0 { // an hour's polls: the percentile is then of the hourly averages
+			st.Polls, st.Failed, st.Part, st.Late = st.Polls+p.N, st.Failed+p.Failed, st.Part+p.Part, st.Late+p.LateN
+			ms = append(ms, p.MS)
+			sum += p.MS * int64(p.N)
+			top = max(top, p.MaxMS)
 			continue
 		}
 		st.Polls++
@@ -104,7 +121,7 @@ func StatsOfPolls(smp []Sample) PollStats {
 	}
 	if len(ms) > 0 {
 		slices.Sort(ms)
-		st.AvgMS, st.MaxMS = sum/int64(len(ms)), ms[len(ms)-1]
+		st.AvgMS, st.MaxMS = sum/int64(st.Polls), max(top, ms[len(ms)-1])
 		st.P95MS = ms[(len(ms)*95+99)/100-1]
 	}
 	return st

@@ -83,7 +83,7 @@ Put each device on the gateway of its site. A gateway is a site, and its nodes a
 | BGP, OSPF, OSPFv3 and BFD sessions | 5 minutes | BGP4-MIB, CISCO-BGP4-MIB, Juniper BGP4-V2, OSPF-MIB, OSPFV3-MIB, BFD MIBs; EOS over its API |
 | Facts, inventory, serials, routing table | 6 hours, and when a device comes back | SNMPv2-MIB, ENTITY-MIB, IP-FORWARD-MIB |
 
-Each node keeps the raw counters of the devices it polled, one file a day, for 30 days (`nms_keep_days`). Rates are worked out when a chart asks for them, across the samples of every node. Changes are logged as events: interfaces, neighbors, sensors, probes, parts swapped, restarts, new software, devices that stop answering, routing sessions that drop, return or flap, and accepted prefixes that suddenly halve.
+Each node keeps the raw counters of the devices it polled, one file a day, for 30 days (`nms_keep_days`), and hourly averages of each day for 400 (`nms_history_days`), which charts of long ranges read. Rates are worked out when a chart asks for them, across the samples of every node. Changes are logged as events: interfaces, neighbors, sensors, probes, parts swapped, restarts, new software, devices that stop answering, routing sessions that drop, return or flap, and accepted prefixes that suddenly halve.
 
 **Sharing the work.** Each node publishes how long its devices take to poll, and every two minutes each node reads the others' figures and hands out the slow devices first, so no node ends up with more than a quarter above its share. **Poll from** (`poll_node`) pins a device to a node by host name or node ID; if that node is down, or isn't at the device's site, the device is shared out like any other. With **Copies** at 2 (`nms_copies`, the default), the node polling a device sends what it read to a second node every 30 seconds, so the history survives the loss of a node. The device page tells you which is the *Polling Node* and which is the *Backup Node*.
 
@@ -137,7 +137,7 @@ The endpoint speaks MCP over streamable HTTP with JSON answers (protocol version
 | `list_nodes`, `get_topology` | the cluster: the nodes (reachable, paused, primary, version, update state) and the gateways with their active node and anycast addresses |
 | `nms_devices` | the devices the cluster polls: status, poller and copy, last poll, CPU, memory, routing sessions up and down; filter by words or status |
 | `nms_device` | one device's last poll: facts, interfaces with their current rates, health, LLDP/CDP neighbors, BGP/OSPF/BFD sessions, SLA probes, inventory, routes |
-| `nms_history` | one device's interface, health, sensor or probe figures over a range (15m to 90d) |
+| `nms_history` | one device's interface, health, sensor or probe figures over a range (15m to 365d) |
 | `nms_billing` | the bills of a period: 95th percentile or data moved, the amount over the commit, and the charge |
 | `nms_events` | what the polls found changed, newest first, optionally problems only |
 | `nms_inventory` | the devices as configured (platform, address, login name, tags, options, pin, gateways), the gateways, the logins by name, the platforms and the nodes |

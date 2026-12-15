@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"indir/device"
@@ -25,6 +26,7 @@ import (
 const (
 	defaultPollSec = 60
 	defaultKeep    = 30
+	defaultHistory = 400 // days of hourly averages: a year and a month, so "1 Year" is whole
 	defaultMed     = 5 * time.Minute
 	defaultSlow    = 6 * time.Hour
 	roundEvery     = 2 * time.Second  // how often the poller looks at what is due
@@ -50,6 +52,7 @@ type Service struct {
 	selfID  string
 	started time.Time
 	sem     chan struct{}
+	tidying atomic.Bool
 	now     func() time.Time
 	open    func(device.Device, device.Credential) (device.Driver, error)              // device.Open (tests replace it)
 	members func() []Member                                                            // the cluster's view (tests replace it)
@@ -144,9 +147,14 @@ func (s *Service) Start() {
 			s.Round(ctx)
 			go s.pushBackups(ctx)
 			s.rollMaybe()
-			if s.now().Sub(lastTidy) >= tidyEvery {
+			if s.now().Sub(lastTidy) >= tidyEvery && s.tidying.CompareAndSwap(false, true) {
 				lastTidy = s.now()
-				s.tidy()
+				s.wg.Add(1) // aside: summarizing a long history the first time must not hold up the polls
+				go func() {
+					defer s.wg.Done()
+					defer s.tidying.Store(false)
+					s.tidy()
+				}()
 			}
 			select {
 			case <-ctx.Done():
@@ -208,6 +216,15 @@ func (s *Service) timers() (timeout, medEvery time.Duration) {
 	return
 }
 
+func (s *Service) historyDays() int {
+	if s.sup != nil {
+		if dc := s.sup.Config(); dc != nil && dc.Settings.HistoryDays > 0 {
+			return dc.Settings.HistoryDays
+		}
+	}
+	return defaultHistory
+}
+
 func (s *Service) settings() (pollEvery, slowEvery time.Duration, keep int) {
 	pollEvery, slowEvery, keep = defaultPollSec*time.Second, defaultSlow, defaultKeep
 	if s.sup == nil {
@@ -241,7 +258,11 @@ func (s *Service) tidy() {
 			}
 		}
 	}
-	if err := s.Store.Tidy(keep, inv); err != nil {
+	// first, so that a day past full detail has its hours before Tidy removes it
+	if err := s.Store.Summarize(); err != nil {
+		core.Warnf("nms: summarizing the history: %v", err)
+	}
+	if err := s.Store.Tidy(keep, s.historyDays(), inv); err != nil {
 		core.Warnf("nms: tidying the store: %v", err)
 	}
 }

@@ -14,7 +14,7 @@ import (
 // They read the same API as Devices and Monitor ▸ Events (internal/web/nms.go), so every node answers for the whole
 // cluster; like every answer of the endpoint they pass through the privacy masking.
 
-var nmsRanges = []string{"15m", "1h", "6h", "1d", "7d", "30d", "90d"}
+var nmsRanges = []string{"15m", "1h", "6h", "1d", "7d", "30d", "90d", "180d", "365d"}
 
 // nmsMaxSnapshotRows: an inventory longer than this loses its backup snapshots in an answer.
 const nmsMaxSnapshotRows = 1000

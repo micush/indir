@@ -23,6 +23,7 @@ import (
 //
 //	snap/<device>.json            the latest snapshot of each device this node polled (what the device said, last time)
 //	series/<device>/<day>.jsonl   one Sample a line, for the counters, the health and the probes; days before today are gzipped
+//	series/<device>/<day>.hour.gz  the same day, a Sample an hour (history.go)
 //	events.jsonl, events.1.jsonl  what changed (Event), newest last; the file is turned over at eventsMaxBytes
 //
 // Each node keeps only what it polled itself.  A query asks every node and merges (cluster.go), so a device that moved from one
@@ -207,16 +208,21 @@ func (s *Store) Append(dev string, smp Sample) error {
 	return err
 }
 
-// Samples reads a device's samples from..to (unix seconds, both included), oldest first.
+// Samples reads a device's samples from..to (unix seconds, both included), oldest first, at full detail where it is kept.
 func (s *Store) Samples(dev string, from, to int64) []Sample {
-	return s.SamplesGap(dev, from, to, 0, false)
+	return s.samples(dev, from, to, 0, false, false)
 }
 
 // SamplesGap is Samples with the samples at least minGap seconds apart (the first of each stretch is kept, the lines of the others
 // are not read): a chart of 90 days has no use for 130 000 samples.  0 keeps every one.  Only a sample that has interface counters
 // starts a stretch, so that a poll that has none (a failed one) does not take the place of one that has.  noIf leaves the interface
 // counters out (a chart of the CPU does not need them, and they are most of a line).
+// A long range is read a sample an hour; so is a day of which only the hours are left.
 func (s *Store) SamplesGap(dev string, from, to, minGap int64, noIf bool) []Sample {
+	return s.samples(dev, from, to, minGap, noIf, to-from > coarseSpan)
+}
+
+func (s *Store) samples(dev string, from, to, minGap int64, noIf, coarse bool) []Sample {
 	var out []Sample
 	dev, ok := devKey(dev)
 	if !ok {
@@ -226,10 +232,7 @@ func (s *Store) SamplesGap(dev string, from, to, minGap int64, noIf bool) []Samp
 		from = to - 3660*86400
 	}
 	for t := from - from%86400; t <= to; t += 86400 {
-		base := filepath.Join(s.dir, "series", dev, day(t)+".jsonl")
-		for _, p := range []string{base, base + ".gz"} {
-			out = append(out, readSamples(p, from, to, minGap, noIf)...)
-		}
+		out = append(out, daySamples(filepath.Join(s.dir, "series", dev, day(t)), from, to, minGap, noIf, coarse)...)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].T < out[j].T })
 	return out
@@ -435,10 +438,11 @@ func (s *Store) Events(dev string, from, to int64, max int) []Event {
 
 // Tidy gzips the day files before today and deletes the ones older than keepDays, and the snapshots of devices no longer in
 // the inventory that were not written for as long.
-func (s *Store) Tidy(keepDays int, inventory map[string]bool) error {
+func (s *Store) Tidy(keepDays, historyDays int, inventory map[string]bool) error {
 	now := s.now().UTC()
 	today := now.Format("2006-01-02")
 	oldest := now.AddDate(0, 0, -keepDays).Format("2006-01-02")
+	oldestHour := now.AddDate(0, 0, -max(historyDays, keepDays)).Format("2006-01-02")
 	s.mu.Lock() // Append may be writing yesterday's file (a round that began before midnight)
 	defer s.mu.Unlock()
 	devDirs, err := os.ReadDir(filepath.Join(s.dir, "series"))
@@ -455,11 +459,15 @@ func (s *Store) Tidy(keepDays int, inventory map[string]bool) error {
 		left := 0
 		for _, f := range files {
 			name := f.Name()
-			dayName := strings.TrimSuffix(strings.TrimSuffix(name, ".gz"), ".jsonl")
+			dayName := strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(name, ".gz"), ".jsonl"), ".hour")
 			p := filepath.Join(dp, name)
+			hourAt := modTime(filepath.Join(dp, dayName+hourExt))
 			switch {
-			case dayName < oldest:
+			case dayName < oldestHour:
 				errs = append(errs, os.Remove(p))
+				continue
+			case dayName < oldest && !strings.HasSuffix(name, hourExt) && !hourAt.IsZero() && !modTime(p).After(hourAt):
+				errs = append(errs, os.Remove(p)) // past full detail, and its hours are written
 				continue
 			case strings.HasSuffix(name, ".jsonl") && dayName < today:
 				errs = append(errs, gzipFile(p))

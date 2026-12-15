@@ -517,6 +517,9 @@ type Settings struct {
 	PollTimeoutSec     int `json:"poll_timeout_s,omitempty"`
 	DeviceNeighborsMin int `json:"device_neighbors_min,omitempty"`
 	KeepDays           int `json:"nms_keep_days,omitempty"`
+	// HistoryDays is how long the hourly averages of each day are kept, for the charts of long ranges (1 to 3650; 0 is 400).
+	// Never less than KeepDays.
+	HistoryDays int `json:"nms_history_days,omitempty"`
 	// NMSCopies is how many nodes keep what a device answered: 1 (the node that polls it) or 2 (and the next node of its site, so
 	// the history survives the loss of a node).  0 is the default, 2.
 	NMSCopies int `json:"nms_copies,omitempty"`
@@ -896,6 +899,9 @@ func (dc *DaemonConfig) Validate() error {
 		}
 		if n := dc.Settings.KeepDays; n != 0 && (n < 1 || n > 3650) {
 			return fmt.Errorf("settings.nms_keep_days: 1 to 3650 days (empty is 30)")
+		}
+		if n := dc.Settings.HistoryDays; n != 0 && (n < 1 || n > 3650) {
+			return fmt.Errorf("settings.nms_history_days: 1 to 3650 days (empty is 400)")
 		}
 		if n := dc.Settings.DeviceFactsMin; n != 0 && (n < 5 || n > 1440) {
 			return fmt.Errorf("settings.device_facts_min: 5 to 1440 minutes (empty is %d)", int(device.DefaultIdleFacts/time.Minute))

@@ -1,5 +1,28 @@
 # Changelog
 
+## [v332] - 2026-12-14 — Longer time ranges and long history
+
+### Added
+- **90 Days**, **6 Months**, **1 Year** and **Custom Dates** on device pages, Events and Device logs.
+- Each node keeps hourly averages of every device's samples (`series/<device>/<day>.hour.gz`), which the long ranges read.
+- Setting **Keep History** (`nms_history_days`, Configure ▸ Devices ▸ Checks): how long the hourly averages are kept, 400 days by default. **Keep** is unchanged: how long every poll is kept (30 days by default).
+- The series, events, flows and logs APIs take `range=180d` and `365d`, or `from=` and `to=`; the MCP tools take `180d` and `365d`.
+
+### Changed
+- The row of time range buttons is a dropdown list.
+- A range longer than 31 days, or starting before what **Keep** holds, is drawn from hourly averages, so short peaks are flattened in it. The Polling tab's "95% within" is then over hourly averages.
+- Chart axes spanning more than 45 days are labelled with dates and years; fewer labels on dated axes, so they no longer overlap.
+- The hourly tidy runs beside the polling, not in its loop.
+
+### Verified
+- Go tests of the summaries (averages, counter rates, ports, poll counts, what is removed when), race detector, vet, cross-builds.
+- Browser, against a year of generated history: the dropdown, each long range, custom dates (kept across a page refresh), Latency and Polling charts, the Events page.
+
+### Not verified
+- Interface traffic charts over a long range in the browser (the rates are covered by a Go test only).
+- Flows and Logs over long ranges against a real FlowDirector or LogDirector, and the links into their pages with dates.
+- A cluster of more than one node.
+
 ## [v331] - 2026-12-14 — Late polls say why, and the longest overdue goes first
 
 ### Fixed

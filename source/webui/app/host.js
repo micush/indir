@@ -64,11 +64,12 @@ VIEWS.host = (() => {
       const v = (max * g) / 4;
       svg.append(sv("line", { class: "qgrid", x1: L, x2: W - R, y1: y(v), y2: y(v) }), sv("text", { class: "qax", x: L - 6, y: y(v) + 4, "text-anchor": "end" }, o.axis(v)));
     }
-    const ticks = Math.min(8, n);
     const long = d.step >= 600 && d.to - d.from > 20 * 3600;
+    const years = d.to - d.from > 45 * 86400;   // weeks or months: the date alone, with its year
+    const ticks = Math.min(years || long ? 6 : 8, n);   // dated labels are wide
     for (let k = 0; k < ticks; k++) {
       const i = ticks === 1 ? 0 : Math.round((k * (n - 1)) / (ticks - 1));
-      svg.append(sv("text", { class: "qax", x: x(i), y: H - 8, "text-anchor": k === 0 ? "start" : k === ticks - 1 ? "end" : "middle" }, stamp(d.start + i * d.step, d.step, long)));
+      svg.append(sv("text", { class: "qax", x: x(i), y: H - 8, "text-anchor": k === 0 ? "start" : k === ticks - 1 ? "end" : "middle" }, years ? dateYmd((d.start + i * d.step) * 1000) : stamp(d.start + i * d.step, d.step, long)));
     }
     for (const s of series) {
       let path = "", pen = false;

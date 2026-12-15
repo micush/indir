@@ -30,10 +30,17 @@ func (w *WebServer) nmsGate(rw http.ResponseWriter) bool {
 	return true
 }
 
-// nmsRange reads range= (15m, 1h, 6h, 1d, 7d, 30d, 90d; 1h when absent) as from..to in unix seconds.
+// nmsRange reads range= (15m, 1h, 6h, 1d, 7d, 30d, 90d, 180d, 365d; 1h when absent), or from= and to= (unix seconds, up to
+// 3660 days apart), as from..to.
 func nmsRange(r *http.Request) (from, to int64, ok bool) {
 	spans := map[string]time.Duration{"15m": 15 * time.Minute, "1h": time.Hour, "6h": 6 * time.Hour, "1d": 24 * time.Hour, "7d": 7 * 24 * time.Hour,
-		"30d": 30 * 24 * time.Hour, "90d": 90 * 24 * time.Hour}
+		"30d": 30 * 24 * time.Hour, "90d": 90 * 24 * time.Hour,
+		"180d": 180 * 24 * time.Hour, "365d": 365 * 24 * time.Hour}
+	if q := r.URL.Query(); q.Get("from") != "" || q.Get("to") != "" {
+		from, e1 := strconv.ParseInt(q.Get("from"), 10, 64)
+		to, e2 := strconv.ParseInt(q.Get("to"), 10, 64)
+		return from, to, e1 == nil && e2 == nil && from > 0 && to > from && to-from <= 3660*86400
+	}
 	rg := r.URL.Query().Get("range")
 	if rg == "" {
 		rg = "1h"
@@ -193,7 +200,7 @@ func (w *WebServer) handleNMSSeries(rw http.ResponseWriter, r *http.Request, s *
 	dev, kind, key := q.Get("device"), q.Get("kind"), q.Get("key")
 	from, to, ok := nmsRange(r)
 	if dev == "" || !ok {
-		core.JsonError(rw, http.StatusBadRequest, "device= and range= (15m, 1h, 6h, 1d, 7d, 30d, 90d)")
+		core.JsonError(rw, http.StatusBadRequest, "device= and range= (15m to 365d, or from= and to=)")
 		return
 	}
 	max := 600
@@ -213,14 +220,33 @@ func (w *WebServer) handleNMSSeries(rw http.ResponseWriter, r *http.Request, s *
 	}
 	smp, errs := nms.Svc.MergedSamplesGap(ctx, dev, from, to, minGap, kind != "if" && kind != "poll")
 	if kind == "poll" {
-		ser := nms.EndGap(nms.Thin(nms.PollSeries(smp), max), to, int64(nms.Svc.PollEvery()/time.Second)*3)
+		every := int64(nms.Svc.PollEvery() / time.Second)
+		coarse := nms.Svc.Coarse(from, to)
+		gap := every * 3
+		if coarse {
+			gap = 2*3600 + 600
+		}
+		ser := nms.EndGap(nms.Thin(nms.PollSeries(smp), max), to, gap)
+		if coarse && ser.Step < 3600 {
+			ser.Step = 3600
+		}
 		core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"series": ser, "stats": nms.StatsOfPolls(smp), "from": from, "to": to, "node_errors": errs}})
 		return
 	}
 	smp = nms.DataOnly(smp)
 	gap := int64(nms.Svc.PollEvery()/time.Second) * 3
+	coarse := nms.Svc.Coarse(from, to) // read a sample an hour: a gap is more than two hours then
+	if coarse {
+		if gap < 2*3600+600 {
+			gap = 2*3600 + 600
+		}
+	}
 	if minGap > 0 { // the samples are a stretch apart: a gap is more than two of them
-		if g := minGap*2 + int64(nms.Svc.PollEvery()/time.Second); g > gap {
+		apart := minGap
+		if coarse && apart < 3600 {
+			apart = 3600
+		}
+		if g := apart*2 + int64(nms.Svc.PollEvery()/time.Second); g > gap {
 			gap = g
 		}
 	}
@@ -266,6 +292,9 @@ func (w *WebServer) handleNMSSeries(rw http.ResponseWriter, r *http.Request, s *
 	}
 	ser = nms.Thin(ser, max)
 	ser = nms.EndGap(ser, to, gap)
+	if coarse && ser.Step < 3600 {
+		ser.Step = 3600 // or the chart lays the hours out in slots of one poll, mostly empty
+	}
 	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"series": ser, "from": from, "to": to, "node_errors": errs}})
 }
 
@@ -275,7 +304,7 @@ func (w *WebServer) handleNMSEvents(rw http.ResponseWriter, r *http.Request, s *
 	}
 	from, to, ok := nmsRange(r)
 	if !ok {
-		core.JsonError(rw, http.StatusBadRequest, "range= is 15m, 1h, 6h, 1d, 7d, 30d or 90d")
+		core.JsonError(rw, http.StatusBadRequest, "range= is 15m to 365d, or from= and to=")
 		return
 	}
 	max, _ := strconv.Atoi(r.URL.Query().Get("max"))
@@ -296,7 +325,7 @@ func (w *WebServer) handleNMSFlows(rw http.ResponseWriter, r *http.Request, s *S
 	dev := r.URL.Query().Get("device")
 	from, to, ok := nmsRange(r)
 	if dev == "" || !ok {
-		core.JsonError(rw, http.StatusBadRequest, "device= and range= (15m, 1h, 6h, 1d, 7d, 30d, 90d)")
+		core.JsonError(rw, http.StatusBadRequest, "device= and range= (15m to 365d, or from= and to=)")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
@@ -318,7 +347,7 @@ func (w *WebServer) handleNMSLogs(rw http.ResponseWriter, r *http.Request, s *Se
 	dev := q.Get("device")
 	from, to, ok := nmsRange(r)
 	if !ok {
-		core.JsonError(rw, http.StatusBadRequest, "range= (15m, 1h, 6h, 1d, 7d, 30d, 90d), and device= for one device (none: every device)")
+		core.JsonError(rw, http.StatusBadRequest, "range= (15m to 365d, or from= and to=), and device= for one device (none: every device)")
 		return
 	}
 	limit, _ := strconv.Atoi(q.Get("limit"))
