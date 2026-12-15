@@ -580,16 +580,21 @@ const ROW_TABLES = {
   devices: {
     key: "devices", empty: "No devices.", wide: true,
     keep: true, multi: true, isOff: (d) => !!d.disabled, offWords: ["Pause", "Resume"], offAs: (x) => ({ ...x, disabled: true }),
-    cols: [{ name: "Name", ph: "core-sw1" }, { name: "Platform", opts: PLATFORMS }, { name: "Address", ph: "10.0.0.2" }, { name: "Port", ph: "443", def: "443" },
+    cols: [{ name: "Name", ph: "core-sw1" }, { name: "Platform", opts: PLATFORMS }, { name: "Address", ph: "10.0.0.2" }, { name: "Port", ph: "443; TCP ports: 22,80", def: "443" },
       { name: "Login", ph: "a login's name", list: "device-logins" }, { name: "Gateways", tags: true, tagsNow: () => devChoices.gateways.map(gwWord) }, { name: "Poll from", ph: "any node", list: "poll-nodes" }, { name: "Tags", ph: "site=dc1 role=core", tags: true }, { name: "Certificate", opts: ["skip check", "check"] }, { name: "Options", ph: "snmp_version=3 auth=sha256 priv=aes" }, { name: "Poll every (s)", ph: "cluster" }, { name: "Time limit (s)", ph: "cluster" }],
     parse: (d) => {
       if (typeof d === "string") { const f = d.split(/\s+/); return [f[0] || "", f[1] || PLATFORMS[0], f[2] || "", f[3] || "", f[4] || "", defaultGw(), "", "", "skip check", "", "", ""]; }
-      return [d.name || "", d.platform || PLATFORMS[0], d.address || "", d.port ? String(d.port) : portDef(d.platform), d.credential || "", d.name in devGw ? devGw[d.name].join(" ") : defaultGw(), d.poll_node || "", (d.tags || []).join(" "), d.insecure ? "skip check" : "check", fmtOpts(d.options), d.poll_s ? String(d.poll_s) : "", d.poll_timeout_s ? String(d.poll_timeout_s) : ""];
+      return [d.name || "", d.platform || PLATFORMS[0], d.address || "", d.platform === "tcp" ? (d.port_checks || []).map((p) => p.port).join(",") : d.port ? String(d.port) : portDef(d.platform), d.credential || "", d.name in devGw ? devGw[d.name].join(" ") : defaultGw(), d.poll_node || "", (d.tags || []).join(" "), d.insecure ? "skip check" : "check", fmtOpts(d.options), d.poll_s ? String(d.poll_s) : "", d.poll_timeout_s ? String(d.poll_timeout_s) : ""];
     },
     format: (c, saved) => {
       const { disabled, ...kept } = saved && typeof saved === "object" ? saved : {};   // paused is the row's (offAs)
       const x = { ...kept, name: c[0], platform: c[1], address: c[2], credential: c[4] };
-      if (c[3].trim() && c[3].trim() !== portDef(c[1])) x.port = Number(c[3]); else delete x.port;
+      if (c[1] === "tcp") {   // the Port column holds the ports tested; a row just switched to this platform keeps those it had
+        const typed = c[3].trim(), was = kept.platform && kept.platform !== "tcp";
+        const list = was && kept.port_checks && (!typed || typed === portDef(kept.platform)) ? kept.port_checks : portList(typed);
+        if (list && list.length) x.port_checks = list; else delete x.port_checks;
+        delete x.port;
+      } else if (/^\d+$/.test(c[3].trim()) && c[3].trim() !== portDef(c[1])) x.port = Number(c[3]); else delete x.port;
       devGwNow[c[0]] = c[5].split(/[\s,]+/).filter(Boolean);
       if (c[6].trim()) x.poll_node = c[6].trim(); else delete x.poll_node;
       const tags = c[7].split(/[\s,]+/).filter(Boolean);
@@ -607,7 +612,7 @@ const ROW_TABLES = {
       if (Number.isInteger(pt) && pt >= 10 && pt <= 600) x.poll_timeout_s = pt; else delete x.poll_timeout_s;
       return [x];
     },
-    mark: (c) => !c[0] || (!c[2] && !SERVICE_ADDR[c[1]]) || (!c[4] && !NO_LOGIN.has(c[1])) || !c[5].trim(),
+    mark: (c) => !c[0] || (!c[2] && !SERVICE_ADDR[c[1]]) || (!c[4] && !NO_LOGIN.has(c[1])) || !c[5].trim() || (c[1] === "tcp" && !(portList(c[3]) || []).length),
     drop: (c) => !c[0] || (!c[2] && !SERVICE_ADDR[c[1]]),
   },
   // the logins the devices use: a user name and password, or an API token; for SNMP the user name is the v3 user (or empty for v2c)
@@ -708,14 +713,14 @@ function mcpKeysEditor(list) {
   const el = h("div", { class: "mcpkeys" });
   const changed = () => { draw(); el.dispatchEvent(new Event("change", { bubbles: true })); };
   const NAME_RE = MCP_NAME_RE;
-  const day = (t) => (t ? new Date(t * 1000).toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" }) : "");
-  const when = (t) => (t ? new Date(t * 1000).toISOString().slice(0, 16).replace("T", " ") : "");   // UTC
+  const day = (t) => (t ? dateYmd(t * 1000) : "");
+  const when = (t) => (t ? dateYmd(t * 1000, true) + " " + new Date(t * 1000).toISOString().slice(11, 16) : "");   // UTC
   const expired = (k) => !!k.expires && k.expires * 1000 <= Date.now();
-  // "2026-12-31" is the end of that day, "2026-12-31 17:00" that minute; all UTC; "" is never; null is not a time
+  // "2026/12/31" (or 2026-12-31) is the end of that day, "2026/12/31 17:00" that minute; all UTC; "" is never; null is not a time
   const readWhen = (s) => {
     s = s.trim();
     if (!s || /^never$/i.test(s)) return 0;
-    const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?Z?$/.exec(s);
+    const m = /^(\d{4})[-\/](\d{2})[-\/](\d{2})(?:[T ](\d{2}):(\d{2}))?Z?$/.exec(s);
     if (!m) return null;
     const t = m[4] ? Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5]) : Date.UTC(+m[1], m[2] - 1, +m[3], 23, 59);
     return Number.isNaN(t) ? null : Math.floor(t / 1000);
@@ -748,7 +753,7 @@ function mcpKeysEditor(list) {
       const keyIn = h("input", { type: shown(k) ? "password" : "text", readonly: true, autocomplete: "off", spellcheck: "false", "aria-label": "Key of " + k.name, class: "mono",
         value: shown(k) ? k.key : k.key || "", placeholder: "not kept: Replace key" });
       const exp = h("input", { type: "text", autocomplete: "off", spellcheck: "false", maxlength: "20", "aria-label": "Expires (UTC) of " + k.name, value: when(k.expires), placeholder: "never",
-        title: "UTC. Empty: never. 2026-12-31 is the end of that day; 2026-12-31 17:00 that minute. After it the key is refused; the row stays." });
+        title: "UTC. Empty: never. 2026/12/31 is the end of that day; 2026/12/31 17:00 that minute. After it the key is refused; the row stays." });
       exp.addEventListener("change", (ev) => {
         const t = readWhen(exp.value);
         if (t === null) { ev.stopPropagation(); exp.value = when(k.expires); return; }   // not a time: the old one comes back
@@ -1159,7 +1164,7 @@ const BACKUP_COLS = [
 const backupForm = (bcfg, setSchedule) => {
   bcfg = bcfg || {};
   const notSetting = (el) => { el.addEventListener("change", (e) => e.stopPropagation()); return el; };
-  const at = (u) => (u ? new Date(u * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "never");
+  const at = (u) => (u ? dateTime(u * 1000, { hour: "numeric", minute: "2-digit" }) : "never");
   const bytes = (n) => (n > 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " kB");
   let last = null;   // the last /api/backup answer
 
@@ -1382,7 +1387,7 @@ const backupForm = (bcfg, setSchedule) => {
     let files = [], myNode = "";
     const showFiles = () => {
       const mine = files.filter((f) => allIn.checked || f.node === myNode);
-      clear(list).append(...mine.map((f) => h("option", { value: f.name }, (allIn.checked ? f.node + " — " : "") + new Date(f.time).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }))));
+      clear(list).append(...mine.map((f) => h("option", { value: f.name }, (allIn.checked ? f.node + " — " : "") + dateTime(f.time, { hour: "numeric", minute: "2-digit" }))));
       list.hidden = !mine.length;
       allBox.hidden = !files.length;   // only once there is a list to widen
       lerr.textContent = mine.length ? "" : files.length ? "No backups of this node there: tick All nodes to see the others." : "No backups there.";
@@ -1733,7 +1738,7 @@ const makeConfigView = (only) => {
         const st = (await api("GET", "/api/dnsreg")).data.status;
         clear(dnsState);
         if (!st.last_run) { dnsState.append(st.enabled ? "Registering shortly." : "Registration is off."); return; }
-        const when = new Date(st.last_run).toLocaleString();
+        const when = dateTime(st.last_run);
         dnsState.append(pill(st.failed ? "failed" : "ok", st.failed ? "bad tiny" : "ok tiny"),
           " " + (st.action === "remove" ? "Removal" : "Last check") + " " + when + " · " + st.existing + " right, " + st.updated + " updated" + (st.removed ? ", " + st.removed + " removed" : "") + ", " + st.failed + " failed" + (st.server ? " · server " + st.server : ""));
         const bad = (st.records || []).filter((x) => x.result === "failed").slice(0, 5);

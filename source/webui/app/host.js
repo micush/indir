@@ -34,7 +34,7 @@ VIEWS.host = (() => {
   const stamp = (sec, step, long) => {
     const d = new Date(sec * 1000);
     const hm = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
-    return step >= 3600 || long ? d.toLocaleDateString([], { month: "short", day: "numeric" }) + " " + hm : hm;
+    return step >= 3600 || long ? monthDay(d) + " " + hm : hm;
   };
 
   let status, bar, upEl, cnote, tiles, charts, tables, neigh, foot, rangeBtns, fromIn, toIn, customRow;
@@ -89,7 +89,7 @@ VIEWS.host = (() => {
         const i = Math.max(0, Math.min(n - 1, Math.round(((px - L) / pw) * (n - 1))));
         cross.setAttribute("x1", x(i)); cross.setAttribute("x2", x(i)); cross.classList.remove("hidden");
         series.forEach((s, k) => { const v = s.values[i]; dots[k].classList.toggle("hidden", v < 0); dots[k].setAttribute("cx", x(i)); dots[k].setAttribute("cy", v < 0 ? 0 : y(v)); });
-        tipHead.textContent = new Date((d.start + i * d.step) * 1000).toLocaleString();
+        tipHead.textContent = dateTime((d.start + i * d.step) * 1000);
         series.forEach((s, k) => { tipRows[k].lastChild.textContent = s.label + ": " + (s.values[i] < 0 ? "no data" : s.text(i)); });
         const tx = x(i) > W / 2 ? x(i) - 260 : x(i) + 12;
         tip.setAttribute("transform", `translate(${tx} ${T + 6})`); tip.classList.remove("hidden");

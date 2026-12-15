@@ -5,7 +5,8 @@
 VIEWS.usersLocal = (() => {
   // Layout: the accounts in a list on the left, the chosen one (or the "new user" / "existing account" form) on the right.
   let status, tilesBox, listBox, detail, filterIn, users = [], others = [], group = "", readGroup = "", sel = null, mode = "user", otherList = null;
-  const dateText = (u) => (u.expires ? new Date(u.expires * 1000).toISOString().slice(0, 10) : "never");
+  const dateValue = (u) => (u.expires ? new Date(u.expires * 1000).toISOString().slice(0, 10) : "");   // for the date box
+  const dateText = (u) => (u.expires ? dateYmd(u.expires * 1000, true) : "never");
   const toUnix = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? Math.floor(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10), 12) / 1000) : 0);
   const me = () => (state.session && state.session.user) || "";
   const current = () => users.find((u) => u.name === sel) || null;
@@ -71,12 +72,12 @@ VIEWS.usersLocal = (() => {
     if (!u) { detail.append(h("div", { class: "empty" }, users.length ? "Choose a user on the left." : "Add a user to get started.")); return; }
     const self = u.name === me();
     const pw = h("input", { type: "password", autocomplete: "new-password", "aria-label": "New password for " + u.name });
-    const d = h("input", { type: "date", value: u.expires ? dateText(u) : "", "aria-label": "Expiry date for " + u.name });
+    const d = h("input", { type: "date", value: dateValue(u), "aria-label": "Expiry date for " + u.name });
     const acc = readGroup && !self ? accessSel(!!u.read_only) : null;
     const note = h("span", { class: "usaved", "aria-live": "polite" });
     // Save sends what changed: a new password if one was typed, the date if it differs (blank = never expires)
     const save = async () => {
-      const was = u.expires ? dateText(u) : "";
+      const was = dateValue(u);
       const accChanged = !!acc && (acc.value === "ro") !== !!u.read_only;
       if (!pw.value && d.value === was && !accChanged) { note.textContent = "Nothing to save"; return; }
       note.textContent = "";

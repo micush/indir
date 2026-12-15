@@ -281,6 +281,17 @@ func (m *Monitor) checkOne(ctx context.Context, d Device, c Credential, h Health
 		return Health{Status: "paused", Detail: "disabled: never contacted", Facts: h.Facts, LastOK: h.LastOK}
 	}
 	h.Checked = now.Unix()
+	if d.Platform == "tcp" { // its ports are the whole check
+		pctx, cancel := context.WithTimeout(ctx, m.Timeout)
+		defer cancel()
+		res := tryPorts(pctx, d, m.Timeout)
+		h.Status, h.Detail = PortStatus(res)
+		h.AlertCount, h.AlertsAt, h.FactsErr = 0, 0, ""
+		if h.Status != "bad" {
+			h.LastOK = now.Unix()
+		}
+		return h
+	}
 	udp, ping := udpPlatforms[d.Platform], d.Platform == "ping" || d.Platform == "dns" || d.Platform == "http"
 	if d.Platform != "tools" && !udp && !ping { // the tools are programs on this node, SNMP is UDP, ping and the DNS and HTTP checks are their own test: nothing to dial
 		rctx, cancel := context.WithTimeout(ctx, m.Timeout)

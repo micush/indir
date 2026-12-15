@@ -66,9 +66,10 @@ type Snapshot struct {
 	Status       string               `json:"status"` // ok, warn (some reads failed), bad (none answered)
 	Detail       string               `json:"detail,omitempty"`
 	DurationMS   int64                `json:"duration_ms,omitempty"`
-	Packed       *Packed              `json:"packed,omitempty"` // the interfaces' properties and the routes' raw entries, gzipped (see pack.go)
-	Light        bool                 `json:"light,omitempty"`  // a copy that went without its long tables (too big for one message)
-	LateS        int64                `json:"late_s,omitempty"` // how long after it was due the poll started (0: on time)
+	Packed       *Packed              `json:"packed,omitempty"`   // the interfaces' properties and the routes' raw entries, gzipped (see pack.go)
+	Light        bool                 `json:"light,omitempty"`    // a copy that went without its long tables (too big for one message)
+	LateS        int64                `json:"late_s,omitempty"`   // how long after it was due the poll started (0: on time)
+	LateOwn      bool                 `json:"late_own,omitempty"` // late because the poll before it was still running, not for want of a slot
 	Facts        *device.Facts        `json:"facts,omitempty"`
 	FactsAt      int64                `json:"facts_at,omitempty"`
 	Ports        []device.Port        `json:"ports,omitempty"`
@@ -81,6 +82,7 @@ type Snapshot struct {
 	MembersAt    int64                `json:"members_at,omitempty"`
 	PortChecks   []device.PortResult  `json:"port_checks,omitempty"` // the ports the device is tested on (TCP tab), tried on every poll
 	PortChecksAt int64                `json:"port_checks_at,omitempty"`
+	PortsOnly    bool                 `json:"ports_only,omitempty"` // a TCP ports device: its ports are all of it, so their alerts stay while it is bad
 	Probes       []device.Probe       `json:"probes,omitempty"`
 	ProbesAt     int64                `json:"probes_at,omitempty"`
 	Neighbors    []device.Neighbor    `json:"neighbors,omitempty"`

@@ -1436,6 +1436,7 @@ svg.cv text.t2 { letter-spacing: .02em; }
 .dv-pager .policy-pager > .muted { display: inline-block; min-width: 3.2rem; white-space: nowrap; }
 .dv-pager select { flex: 0 0 auto; }
 .bar .dv-pager select { font-size: .8rem; }
+.alertcard .dv-pager { flex-wrap: wrap; justify-content: flex-end; max-width: 100%; min-width: 0; }
 
 /* alerts: one group per device, one line per alert */
 .alist { display: block; }

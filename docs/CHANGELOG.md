@@ -1,5 +1,83 @@
 # Changelog
 
+## [v331] - 2026-12-14 — Late polls say why, and the longest overdue goes first
+
+### Fixed
+
+- A poll that started late because the device's own previous poll ran past the interval was reported as "its node had no
+  free poll slot". It now says "its previous poll was still running".
+- With more devices due than a node can poll at once (64), the waiting ones were taken in name order, so names late in the
+  alphabet could wait again and again. The longest overdue now goes first.
+
+### Verified
+
+- Go tests for both reasons and for the order with a single poll slot.
+
+### Not verified
+
+- A node with more than 64 devices due, and the new note in a browser.
+
+## [v330] - 2026-12-14 — Dates read year first
+
+### Changed
+
+- Dates in the web GUI are written **2026/12/09**, and with a time **2026/12/09 1:55:45 PM** (the time as before), in lists,
+  tables, device pages, billing, logs and tooltips. Chart axes that showed "Dec 9" show **12/09**.
+- An MCP key's or source's **Expires (UTC)** is shown that way too, and accepts `2026/12/31` as well as `2026-12-31`.
+- Unchanged: CSV downloads and file names (2026-12-09), the browser's own date boxes, and dates inside log and message text
+  written by the server.
+
+### Fixed
+
+- A TCP ports device (v329) wrote no **Port closed** event when the last open port closed, only that the device was not
+  answering. Each port now gets its event.
+
+### Verified
+
+- Go tests, including the port events.
+- `node --check`, and a real daemon in a browser: the pages opened without script errors.
+
+### Not verified
+
+- Every individual page that shows a date: several need data this setup does not have.
+
+## [v329] - 2026-12-14 — TCP ports check
+
+### Added
+
+- Platform **TCP ports (no ping)**: the listed ports of an address are connected to on every poll; nothing is pinged and no
+  login is needed. All accept: answering. Some: partly answering. None: not answering. Ports are given in the Add and Edit
+  dialogs, in the Port column of Configure ▸ Devices, on the device's TCP tab, or as `tcp_ports` over MCP.
+- Port history and the **Port not answering** alert work as on the TCP tab. For this platform both are kept while every port is
+  closed, so such a device raises **Device not answering** and one port alert for each closed port.
+
+### Fixed
+
+- A poll that took under a millisecond showed "NaN s" beside Last poll on the device page.
+
+### Verified
+
+- Go tests for status (all, some, none open), kept port history, port alerts and validation.
+- A real daemon polling local listeners: the three states, the alerts, the device page, adding from Devices, editing ports in
+  Configure ▸ Devices and on the Topology page.
+
+### Not verified
+
+- Ports on another host, including ones a firewall silently drops (shown as timeout).
+- A cluster of more than one node, and adding a TCP ports device over MCP.
+
+## [v328] - 2026-12-14 — Filter and pages on Monitor ▸ Alerts
+
+### Added
+- **Monitor ▸ Alerts**: a filter, page buttons and a page size in the title bar of the list. The filter takes single alerts (device, title, message, node, state, **!word**); the pages count devices, 50 to start with. **Acknowledge all**, **Silence all** and **Mark all resolved** on a device act on the alerts shown.
+
+### Verified
+- `gofmt`, `go vet` and `go test -race`, vet and test with cgo off, cross-builds for amd64, arm64, arm, 386 and riscv64, and `node --check` on all scripts.
+- A live daemon with real PAM, in Chromium, with a stand-in alerts answer of 189 alerts on 70 devices: paging, page size, the filter with and without **!word** and with the Critical chip, typing kept across a refresh with new data, leaving the page and coming back, and widths of 1600, 1100 and 800.
+
+### Not verified
+- Alerts raised by real devices, a clustered node, and browsers other than Chromium.
+
 ## [v327] - 2026-12-14 — Pause or resume several devices from Devices
 
 ### Added

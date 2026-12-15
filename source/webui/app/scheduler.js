@@ -9,7 +9,7 @@ VIEWS.scheduler = (() => {
   const MON = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   let localTimes = false; // run times are UTC, like the schedules; the Local time box on the history shows them in this browser's zone
   try { localTimes = localStorage.getItem("sched_local_times") === "1"; } catch (_) { /* no storage */ }
-  const when = (u) => (!u ? "–" : localTimes ? new Date(u * 1000).toLocaleString([], { timeZoneName: "short" }) : new Date(u * 1000).toISOString().slice(0, 19).replace("T", " ") + " UTC");
+  const when = (u) => (!u ? "–" : localTimes ? dateTime(u * 1000, { timeZoneName: "short" }) : dateYmd(u * 1000, true) + " " + new Date(u * 1000).toISOString().slice(11, 19) + " UTC");
 
   async function call(path, body, done) {
     try { await api("POST", "/api/schedule/" + path, body); if (done) done(); clear(status); await VIEWS.scheduler.poll(true); } catch (e) { fail(status)(e); }

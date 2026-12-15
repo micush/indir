@@ -36,6 +36,9 @@ func Changes(old, nu *Snapshot) []Event {
 		}
 	}
 	if nu.Status == "bad" {
+		if nu.PortsOnly && old.PortChecksAt > 0 && nu.PortChecksAt > old.PortChecksAt { // the ports were tried: say which closed
+			out = append(out, portCheckChanges(old, nu)...)
+		}
 		return out // nothing else was read
 	}
 	if old.PortsAt > 0 && nu.PortsAt > old.PortsAt {

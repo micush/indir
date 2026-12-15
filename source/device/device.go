@@ -167,9 +167,9 @@ type Reacher interface {
 	Reach(ctx context.Context) (time.Duration, error)
 }
 
-// NoLogin says whether a platform works without a login: the tools run on the node, and ping needs none.
+// NoLogin says whether a platform works without a login: the tools run on the node, and ping and the checks need none.
 func NoLogin(platform string) bool {
-	return platform == "tools" || platform == "ping" || platform == "dns" || platform == "http"
+	return platform == "tools" || platform == "ping" || platform == "dns" || platform == "http" || platform == "tcp"
 }
 
 // Factory makes the driver of a platform for one device.
@@ -332,6 +332,9 @@ func Validate(devs []Device, creds []Credential) error {
 			}
 		}
 		d.PortChecks = pcs
+		if d.Platform == "tcp" && len(pcs) == 0 {
+			return fmt.Errorf("device %s: a TCP ports device needs at least one port to test", d.Name)
+		}
 		for n, r := range d.LinkRates {
 			if n == "" || len(n) > 128 || r.InMbps < 0 || r.OutMbps < 0 || r.InMbps > 10_000_000 || r.OutMbps > 10_000_000 {
 				return fmt.Errorf("device %s: link rate of %q: a name, and 0 to 10000000 Mb/s each way", d.Name, n)

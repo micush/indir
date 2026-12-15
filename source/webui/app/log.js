@@ -14,7 +14,7 @@ VIEWS.log = (() => {
   const stamp = (t) => {
     const d = new Date(t);
     if (isNaN(d)) return t || "";
-    const day = d.toDateString() === new Date().toDateString() ? "" : d.toLocaleDateString([], { month: "short", day: "numeric" }) + " ";
+    const day = d.toDateString() === new Date().toDateString() ? "" : dateYmd(d) + " ";
     return day + d.toLocaleTimeString([], { hour12: false });
   };
   const words = () => search.value.trim().split(/\s+/).filter(Boolean);

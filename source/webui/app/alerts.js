@@ -11,6 +11,9 @@ const ALERT_FIX = {};
 // ── Monitor ▸ Alerts  (CLI: none yet) ───────────────────────────────────────
 VIEWS.alerts = (() => {
   let status, box, note, last = "", showClosed = false, flt = "all";
+  // the list's card stays in place between drawings: the filter and pages in its header (pg) keep the focus and what is typed
+  let card, cardTitle, cardBody, pg, latest = null;
+  const pagerKept = {};
   const expanded = {};   // device → opened (true) or closed (false) by the person; unset follows the default (open while few devices have alerts)
   const SEV = { critical: "bad", warning: "warn", info: "info" };
   const at = (u) => (u ? NMS.when(u) : "–");
@@ -23,7 +26,8 @@ VIEWS.alerts = (() => {
   }
   const copy = async (text) => { try { await navigator.clipboard.writeText(text); } catch (_) { /* no permission */ } };
   function draw(v) {
-    const sig = JSON.stringify([v, showClosed, NMS.useLocal()]);
+    latest = v;
+    const sig = JSON.stringify([v, showClosed, NMS.useLocal(), pagerKept]);
     if (sig === last) return;
     last = sig;
     const rules = Object.fromEntries(v.rules.map((r) => [r.id, r]));
@@ -66,8 +70,11 @@ VIEWS.alerts = (() => {
         flag(a) ? h("span", { class: "small muted" }, a.closed ? "closed" : a.silenced_until ? "silenced" : a.acked ? "acknowledged" : "recovering") : null,
         h("span", { class: "small muted adur" }, a.closed ? dur(a.closed - a.opened) : dur(v.now - a.opened)));
       const devOf = (a) => (a.subject ? a.subject.split(" ")[0] : "(no device)");
+      // the header's filter takes single alerts (device, title, message, node, state); what is left is grouped, and the pages count devices
+      const want = parseFilter(pagerKept.q);
+      const words = (a) => [devOf(a), a.severity, a.title, a.message, v.clustered ? a._node : "", flag(a)].join(" ").toLowerCase();
       const groups = new Map();
-      for (const a of list) { const k = devOf(a); (groups.get(k) || groups.set(k, []).get(k)).push(a); }
+      for (const a of list.filter((x) => want.match((w) => words(x).includes(w)))) { const k = devOf(a); (groups.get(k) || groups.set(k, []).get(k)).push(a); }
       const rank = (g) => g.some((a) => !a.closed && a.severity === "critical") ? 0 : g.some((a) => !a.closed) ? 1 : 2;
       const names = [...groups.keys()].sort((x, y) => rank(groups.get(x)) - rank(groups.get(y)) || x.localeCompare(y, undefined, { numeric: true }));
       const bulk = (g, path, body) => async () => { try { for (const a of g.filter((x) => !x.closed)) await alertAction(a, path, { id: a.id, ...body }); await VIEWS.alerts.poll(true); refreshAlertMark(); } catch (e) { say2(e.message); } };
@@ -103,16 +110,22 @@ VIEWS.alerts = (() => {
           { tone: "t1", icon: "ok", label: "Acknowledged", value: open.filter((x) => x.acked).length, sub: "someone is on it" },
           { tone: "t7", icon: "clock", label: "Silenced", value: open.filter((x) => x.silenced_until).length + " / " + v.silences.length, sub: "alerts / silence rules" }])));
       if (v.down && v.down.length) box.append(h("div", { class: "hint bad", role: "status" }, "Not heard from: " + v.down.map((d) => d.node).join(", ") + ". Their alerts are not in the list."));
-      box.append(section(v.clustered ? "Alerts of the cluster" : "Alerts of " + v.node,
+      cardTitle.textContent = tc(v.clustered ? "Alerts of the cluster" : "Alerts of " + v.node);
+      const shown = pg.slice(names, (dev) => groups.get(dev).map(words).join(" "));
+      fill(cardBody,
         h("div", { class: "toolbar" }, chip("all", "All", liveAll.length), chip("critical", "Critical", liveAll.filter((a) => a.severity === "critical").length), chip("warning", "Warning", liveAll.filter((a) => a.severity === "warning").length),
           chip("silenced", "Silenced", liveAll.filter((a) => a.silenced_until).length), h("span", { class: "grow" }), h("label", { class: "nt-opt" }, closedBox, " Show closed"), NMS.localBox(() => { last = ""; draw(v); })),
-        names.length ? h("div", { class: "alist" }, ...names.map(grp)) : h("div", { class: "empty" }, showClosed || flt !== "all" ? "Nothing matches." : "No open alerts.")));
+        names.length ? h("div", { class: "alist" }, ...shown.map(grp)) : h("div", { class: "empty" }, showClosed || flt !== "all" || pagerKept.q ? "Nothing matches." : "No open alerts."));
+      card.hidden = false;
     } finally { morph(real, box); box = real; }
   }
   return {
     async mount(main) {
       status = h("div", { "aria-live": "polite" }); note = h("div", { class: "hint", "aria-live": "polite" }); box = h("div", {}); last = "";
-      main.append(status, note, box);
+      pg = DATAVIEW.pager(() => { if (latest) draw(latest); }, 50, pagerKept);
+      cardTitle = h("h2", {}); cardBody = h("div", { class: "body" });
+      card = h("div", { class: "card alertcard", hidden: true }, h("header", { class: "bar" }, cardTitle, h("span", { class: "grow" }), pg.el), cardBody);
+      main.append(status, note, box, card);
       try { draw(await alertsAll()); } catch (e) { fail(status)(e); }
     },
     async poll(force) { if (force) last = ""; draw(await alertsAll()); },

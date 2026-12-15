@@ -13,7 +13,7 @@ const NMS = (() => {
   let localTime = true;
   try { localTime = localStorage.getItem("alerts_local_time") !== "0"; } catch (e) {}
   const useLocal = (v) => { if (v === undefined) return localTime; localTime = !!v; try { localStorage.setItem("alerts_local_time", localTime ? "1" : "0"); } catch (e) {} return localTime; };
-  const when = (u) => (localTime ? new Date(u * 1000).toLocaleString() : new Date(u * 1000).toLocaleString(undefined, { timeZone: "UTC" }) + " UTC");
+  const when = (u) => (localTime ? dateTime(u * 1000) : dateTime(u * 1000, { timeZone: "UTC" }) + " UTC");
   const localBox = (change) => { const b = h("input", { type: "checkbox", checked: localTime }); b.addEventListener("change", () => { useLocal(b.checked); change(); });
     return h("label", { class: "nt-opt", title: "Checked: times in your browser's time zone; unchecked: UTC" }, b, " Local time"); };
   const STATUS = { ok: ["ok", "Answering"], warn: ["warn", "Partly"], bad: ["bad", "Not answering"], none: ["info", "Not polled yet"], off: ["", "Off"], orphan: ["warn", "No poller"] };
@@ -465,6 +465,7 @@ VIEWS.devices = (() => {
       cert: sel(["skip check", "check"], d.insecure ? "skip check" : "check"), every: inp(d.poll_s ? String(d.poll_s) : ""),
       pin: sel([ANY, ...nodeNames], d.poll_node || ANY), login: sel(["", ...(inv.logins || []), NEWLOGIN], d.credential || (adding && ((inv.logins || [])[0] || NEWLOGIN)) || "", { "": "(none)" }),
       lname: inp("", "defaults to the device's name"), luser: inp("", "user name"), lpass: h("input", { type: "password", autocomplete: "new-password", value: "" }), ltoken: h("input", { type: "password", autocomplete: "new-password", value: "" }),
+      tp: inp((d.port_checks || []).map((p) => p.port).join(" "), "22 80 443"),
       off: h("input", { type: "checkbox", checked: !!d.disabled }),
       bkp: sel(["", ...BACKUP_PLATFORMS], (d.options || {}).backup_platform || "", BACKUP_LABEL), bkl: sel(["", ...(inv.logins || [])], (d.options || {}).backup_login || "", { "": "(none)" }),
       gw: h("select", { multiple: true, size: String(Math.min(Math.max(gws.length, 2), 6)) }, gws.map((g, i) => h("option", { value: String(g.id), selected: src ? (src.gateways || []).includes(g.id) : i === 0 }, g.name || "gateway " + g.id))),
@@ -476,13 +477,16 @@ VIEWS.devices = (() => {
     const bkRows = [];
     const showBk = () => { for (const r of bkRows) r.hidden = f.platform.value !== "ios"; };
     // a DNS check: the server, the question, the type and the answer expected, and no options or certificate
-    const dnsRows = [], httpRows = [], plain = [];
+    const dnsRows = [], httpRows = [], plain = [], tcpRows = [], portRows = [];
     let addrLabel = null;
     const showDns = () => {
       const on = f.platform.value === "dns", web = f.platform.value === "http";
       for (const r of dnsRows) r.hidden = !on;
       for (const r of httpRows) r.hidden = !web;
-      for (const r of plain) r.hidden = on;
+      const tcp = f.platform.value === "tcp";
+      for (const r of plain) r.hidden = on || tcp;
+      for (const r of tcpRows) r.hidden = !tcp;
+      for (const r of portRows) r.hidden = tcp;
       addrLabel.firstChild.textContent = on ? "Server" : "Address";
     };
     f.platform.addEventListener("change", showDns);
@@ -505,14 +509,16 @@ VIEWS.devices = (() => {
       if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(v("name"))) { errorBox(err, "The name can't be used: up to 64 letters, digits, '.', '-' or '_', starting with a letter or digit."); return; }
       if (!v("address") && SERVICE_ADDR[v("platform")]) f.address.value = SERVICE_ADDR[v("platform")];
       if (!v("address")) { errorBox(err, "Give the address or host name."); return; }
-      if (v("port") && !(Number(v("port")) >= 1 && Number(v("port")) <= 65535)) { errorBox(err, "The port is 1 to 65535."); return; }
-      const port = v("port") && v("port") !== portDef(v("platform")) ? Number(v("port")) : 0;
+      if (v("platform") !== "tcp" && v("port") && !(Number(v("port")) >= 1 && Number(v("port")) <= 65535)) { errorBox(err, "The port is 1 to 65535."); return; }
+      const tcp = v("platform") === "tcp", tcpList = tcp ? portList(v("tp")) : null;
+      if (tcp && !(tcpList && tcpList.length)) { errorBox(err, PORTS_NEEDED); return; }
+      const port = !tcp && v("port") && v("port") !== portDef(v("platform")) ? Number(v("port")) : 0;
       let opts = {};
       if (v("platform") === "dns") {
         if (!v("dq")) { errorBox(err, "Give the question: the name to ask the server for."); return; }
         if (v("de").includes('"')) { errorBox(err, "The expected answer is written without quotes."); return; }
         opts = { question: v("dq"), ...(v("dt") !== "A" ? { type: v("dt") } : {}), ...(v("de") ? { expect: v("de") } : {}) };
-      } else {
+      } else if (!tcp) {
         const p = parseOpts(v("opts"));
         if (p.bad) { errorBox(err, "Options are key=value pairs, separated by spaces, e.g. snmp_version=3 or services=sshd,nginx."); return; }
         opts = p.opts;
@@ -536,7 +542,7 @@ VIEWS.devices = (() => {
       try {
         if (adding) {
           const device = { name: v("name"), platform: v("platform"), address: v("address"), ...(port ? { port } : {}), ...(Object.keys(opts).length ? { options: opts } : {}), ...(tags.length ? { tags } : {}),
-            ...(v("cert") === "skip check" ? { insecure: true } : {}), ...(src && src.ca_pem ? { ca_pem: src.ca_pem } : {}), ...(src && src.link_rates ? { link_rates: src.link_rates } : {}), ...(src && src.port_checks ? { port_checks: src.port_checks } : {}), ...(src && src.poll_timeout_s ? { poll_timeout_s: src.poll_timeout_s } : {}), ...(ev ? { poll_s: Number(ev) } : {}), ...(pin ? { poll_node: pin } : {}), ...(cred ? { credential: cred } : {}), ...(f.off.checked ? { disabled: true } : {}) };
+            ...(v("cert") === "skip check" ? { insecure: true } : {}), ...(src && src.ca_pem ? { ca_pem: src.ca_pem } : {}), ...(src && src.link_rates ? { link_rates: src.link_rates } : {}), ...(src && src.port_checks ? { port_checks: src.port_checks } : {}), ...(src && src.poll_timeout_s ? { poll_timeout_s: src.poll_timeout_s } : {}), ...(tcp ? { port_checks: tcpList } : {}), ...(ev ? { poll_s: Number(ev) } : {}), ...(pin ? { poll_node: pin } : {}), ...(cred ? { credential: cred } : {}), ...(f.off.checked ? { disabled: true } : {}) };
           await api("POST", "/api/nms/inventory", { op: "add", device, ...(login ? { login } : {}), gateways: [...f.gw.selectedOptions].map((o) => Number(o.value)) });
           close(); load();
           return;
@@ -546,6 +552,7 @@ VIEWS.devices = (() => {
         if (v("platform") !== d.platform) set.platform = v("platform");
         if (v("address") !== d.address) set.address = v("address");
         if (port !== (d.port || 0)) set.port = port;
+        if (tcp && tcpList.map((p) => p.port).join() !== (d.port_checks || []).map((p) => p.port).join()) set.port_checks = tcpList;
         const od = {};
         for (const k of Object.keys(d.options || {})) if (!(k in opts)) od[k] = null;
         for (const [k, val] of Object.entries(opts)) if ((d.options || {})[k] !== val) od[k] = val;
@@ -562,7 +569,7 @@ VIEWS.devices = (() => {
         close(); if (set.new_name && dev === name) dev = set.new_name; load();
       } catch (ex) { errorBox(err, ex.message); }
     } },
-    h("div", { class: "grid" }, row("Name", f.name, adding ? (copyOf ? "A new name; everything else is copied from " + copyOf + "." : "") : "Renaming keeps the history under the old name."), row("Platform", f.platform), (addrLabel = row("Address", f.address)), row("Port (optional)", f.port),
+    h("div", { class: "grid" }, row("Name", f.name, adding ? (copyOf ? "A new name; everything else is copied from " + copyOf + "." : "") : "Renaming keeps the history under the old name."), row("Platform", f.platform), (addrLabel = row("Address", f.address)), (portRows[0] = row("Port (optional)", f.port)), (tcpRows[0] = row("TCP ports", f.tp, "Every port must answer, e.g. 22 80 443. Nothing is pinged.")),
       ...[["Question", f.dq, "The name to ask for."], ["Record type", f.dt], ["Expected answer", f.de, "Commas between several. Empty: any."]].map(([l, el, hint]) => { const r = row(l, el, hint); dnsRows.push(r); return r; }),
       ...[["Scheme", f.hs], ["Path", f.hp, "Empty: /"], ["Expected status", f.ht, "200, 200,204 or 200-299."], ["Expected text", f.he, "Must be on the page. Empty: any."]].map(([l, el, hint]) => { const r = row(l, el, hint); httpRows.push(r); return r; }),
       ...(adding ? [h("label", { class: "f wide" }, "Gateways", f.gw, h("span", { class: "hint" }, "The nodes of these gateways poll it (Ctrl-click for more than one)."))] : []),
@@ -710,15 +717,15 @@ VIEWS.devices = (() => {
     const facts = h("div", { class: "card" }, h("header", { class: "bar" }, h("h2", {}, sn.device), h("span", { class: "grow" }), NMS.statusPill(sn.status, sn.detail)),
       h("div", { class: "body nmsfacts" },
         fact("Host name", f.hostname), fact("Vendor", f.vendor), fact("Model", f.model), fact("Serial", f.serial), fact("Software", f.os_version), fact("Up", NMS.dur(f.uptime_s)),
-        (d.views || []).length > 1 ? wrapped(fact("Polling Nodes", d.views.map((x) => nodeName(x.node)).join(", "))) : fact("Polling Node", nodeName(d.poller || sn.node)), fact("Backup Node", d.copy ? nodeName(d.copy) : "no other node"), fact("Last poll", NMS.ago(sn.at) + " · " + (sn.duration_ms / 1000).toFixed(1) + " s" + (sn.late_s ? " · started " + (sn.late_s < 60 ? sn.late_s + " s" : NMS.dur(sn.late_s)) + " late (its node had no free poll slot)" : "")),
+        (d.views || []).length > 1 ? wrapped(fact("Polling Nodes", d.views.map((x) => nodeName(x.node)).join(", "))) : fact("Polling Node", nodeName(d.poller || sn.node)), fact("Backup Node", d.copy ? nodeName(d.copy) : "no other node"), fact("Last poll", NMS.ago(sn.at) + " · " + ((sn.duration_ms || 0) / 1000).toFixed(1) + " s" + (sn.late_s ? " · started " + (sn.late_s < 60 ? sn.late_s + " s" : NMS.dur(sn.late_s)) + " late (" + (sn.late_own ? "its previous poll was still running" : "its node had no free poll slot") + ")" : "")),
         fact("Polled every", d.poll_s ? d.poll_s + " s" + (d.cluster_poll_s && d.poll_s !== d.cluster_poll_s ? " (its own; the cluster's is " + d.cluster_poll_s + " s)" : " (the cluster's interval)") : "–"),
         ...(sn.resources && sn.resources.ha ? [fact("HA state", sn.resources.ha)] : []),
         ...(sn.ip ? [fact("IP address", sn.ip + (sn.ip_old ? " (DNS failing; looked up " + NMS.ago(sn.ip_old) + ")" : ""))] : []),
         ...(sn.detail ? [h("div", { class: "nmsfact wide" }, h("span", { class: "muted" }, "Detail"), h("span", { class: sn.status === "bad" ? "bad" : "warn" }, sn.detail))] : [])));
     // Wireless is for a controller; Flows, Logs and Configs are there only when the inventory has a FlowDirector, LogDirector or ConfigDirector
-    const col = d.collectors || {}, hidden = (t) => (t === "Wireless" && !sn.wireless) || (t === "Layer 2" && !sn.l2 && sn.unsupported && (sn.unsupported.l2 || sn.unsupported.l2_nodriver)) || (t === "Flows" && !col.flow) || (t === "Logs" && !col.log) || (t === "Configs" && !col.cfg) || (t === "Services" && !["linux", "windows", "winrm"].includes(d.platform)) || ((d.platform === "ping" || d.platform === "dns") && ["Interfaces", "Health", "Neighbors", "Layer 2", "Inventory", "Routing", "Wireless"].includes(t)) || (d.platform === "dns" && (t === "Flows" || t === "Logs" || t === "Configs"));   // a ping device and a DNS check have only their latency
-    // a DNS check: Latency comes first, in the row and as the tab it opens on
-    const order = d.platform === "dns" || d.platform === "http" ? ["SLA", ...TABS.filter((t) => t !== "SLA")] : TABS;
+    const col = d.collectors || {}, hidden = (t) => (t === "Wireless" && !sn.wireless) || (t === "Layer 2" && !sn.l2 && sn.unsupported && (sn.unsupported.l2 || sn.unsupported.l2_nodriver)) || (t === "Flows" && !col.flow) || (t === "Logs" && !col.log) || (t === "Configs" && !col.cfg) || (t === "Services" && !["linux", "windows", "winrm"].includes(d.platform)) || ((d.platform === "ping" || d.platform === "dns") && ["Interfaces", "Health", "Neighbors", "Layer 2", "Inventory", "Routing", "Wireless"].includes(t)) || (d.platform === "dns" && (t === "Flows" || t === "Logs" || t === "Configs")) || (d.platform === "tcp" && ["Interfaces", "Health", "Neighbors", "Layer 2", "SLA", "Inventory", "Routing", "Wireless", "Flows", "Logs", "Configs"].includes(t));   // a ping device and a DNS check have only their latency
+    // a DNS or HTTP check: Latency comes first, in the row and as the tab it opens on; a TCP ports device: TCP does
+    const first = d.platform === "dns" || d.platform === "http" ? "SLA" : d.platform === "tcp" ? "TCP" : "", order = first ? [first, ...TABS.filter((t) => t !== first)] : TABS;
     if (hidden(TABS[kept.tab])) kept.tab = TABS.indexOf(order.find((t) => !hidden(t)));
     const buttons = order.map((t) => { const i = TABS.indexOf(t); return hidden(t) ? null : h("button", { type: "button", role: "tab", class: "dtab" + (i === kept.tab ? " on" : ""), "aria-selected": i === kept.tab ? "true" : "false", onclick: () => { kept.tab = i; drawDevice(); } }, t === "SLA" && (d.platform === "ping" || d.platform === "dns") ? "Latency" : t); }).filter(Boolean);
     const tabsRow = h("div", { class: "dtabs nmsdevwide", role: "tablist", "aria-label": "Device parts" }, buttons), next = h("div", {});
@@ -1012,7 +1019,7 @@ VIEWS.devices = (() => {
     const more = (d.messages || {}).truncated;
     const wide = !!box;   // every device's logs (Monitor ▸ Logs): a column for the device each message came from
     const msgCard = tableCard("Messages" + (msgs.length ? " (" + (more ? "newest " : "") + msgs.length.toLocaleString() + ")" : ""), wide ? ["When", "Device", "Severity", "Program", "Message"] : ["When", "Severity", "Program", "Message"],
-      msgs.map((m) => rowLink(h("tr", {}, h("td", { class: "mono", title: m.time || "" }, new Date(m.t).toLocaleString()),
+      msgs.map((m) => rowLink(h("tr", {}, h("td", { class: "mono", title: m.time || "" }, dateTime(m.t)),
         ...(wide ? [h("td", { class: "mono", title: (m.host || "") + (m.source ? " " + m.source : "") }, m.device || m.host || m.source || "")] : []),
         h("td", {}, h("span", { class: "pill " + sevClass(m.severity) }, m.severity)), h("td", { class: "mono" }, m.program || ""), h("td", { class: "wrap mono small" }, m.message || "")), p, "logs", wide ? null : logRowParams(m), "these messages")),
       () => [["Time (UTC)", "Device", "Severity", "Facility", "Host", "Program", "Sender", "Message"], ...msgs.map((m) => [m.time || new Date(m.t).toISOString(), m.device || "", m.severity, m.facility || "", m.host || "", m.program || "", m.source || "", m.message || ""])], [], "tight nmslogs");
@@ -1602,7 +1609,7 @@ VIEWS.devices = (() => {
         drawn = sig;
         const closedBox = h("input", { type: "checkbox", checked: !!kept.alertsClosed });
         closedBox.addEventListener("change", () => { kept.alertsClosed = closedBox.checked; drawTab(); });
-        const when = (t) => new Date(t * 1000).toLocaleString();
+        const when = (t) => dateTime(t * 1000);
         const stateOf = (a) => a.closed ? ["closed", "ok"] : a.silenced_until ? ["silenced", ""] : a.acked ? ["acknowledged", "info"] : a.recovering ? ["recovering", "warn"] : ["open", a.severity === "critical" ? "bad" : "warn"];
         const rows = mine.map((a) => { const st = stateOf(a);
           return h("tr", { class: a.closed ? "paused" : "" }, h("td", {}, h("span", { class: "pill " + (a.severity === "critical" ? "bad" : a.severity === "warning" ? "warn" : "info") }, a.severity)),
@@ -1678,7 +1685,7 @@ VIEWS.devices = (() => {
       cfgSel[p.collector] = (cfgSel[p.collector] || []).filter((id) => ids.includes(id));
       const out = h("div", {}), rows = h("tbody", {});
       const q = (o) => Object.entries(o).map(([k, v]) => k + "=" + encodeURIComponent(v)).join("&");
-      const at = (t) => new Date(t * 1000).toLocaleString();
+      const at = (t) => dateTime(t * 1000);
       const sel = () => cfgSel[p.collector];
       const byId = (id) => vs.find((v) => v.id === id);
       let shown = 0;   // what the box below belongs to, so an answer that arrives late is dropped
@@ -1895,8 +1902,9 @@ VIEWS.billing = (() => {
   let bad, body, lastAt = 0, seq = 0, busy = 0, list = null, detail = null;
   const kept = { ago: 0, bill: "" };
   const money = (b, v) => (b.currency ? b.currency + " " : "") + Number(v || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const day = (t) => new Date(t * 1000).toISOString().slice(0, 10);
-  const span = (b) => day(b.from) + " → " + day(b.to - 1) + (b.open ? " (so far)" : "");
+  const day = (t) => new Date(t * 1000).toISOString().slice(0, 10);   // CSV and file names
+  const dayText = (t) => dateYmd(t * 1000, true);
+  const span = (b) => dayText(b.from) + " → " + dayText(b.to - 1) + (b.open ? " (so far)" : "");
   const mbps = (v) => NMS.bits(v);
   const gb = (v) => (v / 1e9).toLocaleString(undefined, { maximumFractionDigits: 2 }) + " GB";
   const kindWord = (b) => (b.kind === "transfer" ? "Data moved" : "95th percentile");

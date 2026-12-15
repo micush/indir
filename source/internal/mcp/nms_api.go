@@ -254,7 +254,7 @@ func nmsDeviceRun(c *mcpCtx) (any, error) {
 	pick("members", "members", "members_at")
 	if parts["polling"] {
 		pl := map[string]any{}
-		for _, k := range []string{"errors", "reads", "unsupported", "late_s", "routes_err", "l2_err", "ip", "ip_old", "took_over", "duration_ms"} {
+		for _, k := range []string{"errors", "reads", "unsupported", "late_s", "late_own", "routes_err", "l2_err", "ip", "ip_old", "took_over", "duration_ms"} {
 			if v, ok := sn[k]; ok {
 				pl[k] = v
 			}

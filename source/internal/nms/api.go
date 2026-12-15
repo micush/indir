@@ -716,7 +716,16 @@ func (s *Service) AlertStates() []AlertState {
 	for _, sn := range snaps {
 		d := sn.Device
 		out = append(out, AlertState{Rule: "device_down", Subject: d, Bad: sn.Status == "bad", Message: d + " is not answering: " + sn.Detail})
+		ports := func() {
+			for _, p := range sn.PortChecks {
+				k := fmt.Sprintf("%s/%d", p.Proto, p.Port)
+				out = append(out, AlertState{Rule: "device_port_closed", Subject: d + " " + k, Bad: p.State != "open", Message: d + ": port " + k + " is " + p.State})
+			}
+		}
 		if sn.Status == "bad" {
+			if sn.PortsOnly { // bad because its ports are, as of this poll
+				ports()
+			}
 			continue // what it said last time is not news
 		}
 		if sn.Peers != nil && !sn.peersQuiet() {
@@ -747,10 +756,7 @@ func (s *Service) AlertStates() []AlertState {
 				out = append(out, AlertState{Rule: "device_memory_high", Subject: d, Value: hi, Message: fmt.Sprintf("%s: memory %.0f%% in use", d, hi)})
 			}
 		}
-		for _, p := range sn.PortChecks {
-			k := fmt.Sprintf("%s/%d", p.Proto, p.Port)
-			out = append(out, AlertState{Rule: "device_port_closed", Subject: d + " " + k, Bad: p.State != "open", Message: d + ": port " + k + " is " + p.State})
-		}
+		ports()
 		for _, m := range sn.Members {
 			out = append(out, AlertState{Rule: "device_member_down", Subject: d + " " + m.Serial, Bad: m.Status == "offline",
 				Message: d + ": " + memberName(sn, m) + " is " + m.Status})

@@ -680,7 +680,7 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
   const pasteDevice = (g) => quick(() => { const add = clipNew(g); g.devices = (g.devices || []).concat(add); cv.sel = { kind: "dev", addr: add[add.length - 1] }; });
   const pasteItem = (g) => [devClip.length > 1 ? "Paste " + devClip.length + " devices" : "Paste device" + (devClip.length ? " " + devClip[0] : ""), () => pasteDevice(g), "", null, pasteWhy(g)];
   // Open: the device's own web page in a new tab (not for the platforms that have none, such as SNMP)
-  const NO_WEB = ["ios", "linux", "windows", "winrm", "ad", "tools", "ping", "dns"];
+  const NO_WEB = ["ios", "linux", "windows", "winrm", "ad", "tools", "ping", "dns", "tcp"];
   const devURL = (d) => {
     const host = d.address.includes(":") && !d.address.startsWith("[") ? "[" + d.address + "]" : d.address;
     return (d.options && d.options.scheme === "http" ? "http://" : "https://") + host + (d.port ? ":" + d.port : "") + (d.options && d.options.url_base ? d.options.url_base.replace(/\/+$/, "") : "") + "/";
@@ -748,6 +748,7 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
       for (const k of ["port", "opts", "cert", "login"]) els[k].closest(".f").style.display = fresh && (!bare || (dns && k === "port") || (web && k !== "login")) ? "" : "none";
       for (const k of ["dq", "dt", "de"]) els[k].closest(".f").style.display = fresh && dns ? "" : "none";
       for (const k of ["hs", "hp", "ht", "he"]) els[k].closest(".f").style.display = fresh && web ? "" : "none";
+      els.tp.closest(".f").style.display = fresh && els.platform.value === "tcp" ? "" : "none";
       els.address.closest(".f").firstChild.textContent = dns ? "Server" : "Address";
       for (const k of ["user", "pass", "token"]) els[k].closest(".f").style.display = fresh && !bare && newLogin ? "" : "none";
       const lh = LOGIN_HINTS[els.platform.value] || LOGIN_HINT_DEF;
@@ -783,6 +784,7 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
       { k: "hp", l: "Path", v: pre && pre.platform === "http" ? (pre.options || {}).path || "" : "", ph: "/", hint: "Empty: /" },
       { k: "ht", l: "Expected status", v: pre && pre.platform === "http" ? (pre.options || {}).status || "" : "", ph: "200-399", hint: "200, 200,204 or 200-299." },
       { k: "he", l: "Expected text", v: pre && pre.platform === "http" ? (pre.options || {}).expect || "" : "", ph: "ok", hint: "Must be on the page. Empty: any." },
+      { k: "tp", l: "TCP ports", v: pre ? (pre.port_checks || []).map((p) => p.port).join(" ") : "", ph: "22 80 443", hint: "Every port must answer. Nothing is pinged." },
       { k: "port", l: "Port (optional)", v: pre && pre.port ? String(pre.port) : portDef(pre ? pre.platform : firstPlat), ph: "443" },
       { k: "opts", l: "Options (optional)", v: pre && pre.platform !== "dns" ? fmtOpts(Object.fromEntries(Object.entries(pre.options || {}).filter(([a]) => !a.startsWith("backup_") && !(pre.platform === "http" && HTTP_KEYS.includes(a))))) : "", ph: "snmp_version=3 auth=sha256 priv=aes" },
       { k: "tags", l: "Tags (optional)", v: pre ? (pre.tags || []).join(" ") : "", pills: () => [...new Set(["backup", ...((cv.cfg.settings && cv.cfg.settings.backup_tags) || []), ...((cv.cfg.settings && cv.cfg.settings.devices) || []).flatMap((x) => x.tags || [])])],
@@ -816,6 +818,8 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
       if (v.platform === "http" && v.he.includes('"')) return "The expected text is written without quotes.";
       if (v.platform === "dns" && !v.dq.trim()) return "Give the question: the name to ask the server for.";
       if (v.platform === "dns" && v.de.includes('"')) return "The expected answer is written without quotes.";
+      const tcpList = v.platform === "tcp" ? portList(v.tp) : null;
+      if (v.platform === "tcp" && !(tcpList && tcpList.length)) return PORTS_NEEDED;
       if (v.port && !(Number(v.port) >= 1 && Number(v.port) <= 65535)) return "The port is 1 to 65535.";
       let cred = bare ? "" : v.login;
       if (cred === NEW_LOGIN) {
@@ -826,6 +830,7 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
       }
       const x = { ...(d || src || {}), name: v.name, platform: v.platform, address: v.address, credential: cred };
       if (!cred) delete x.credential;
+      if (tcpList) x.port_checks = tcpList;
       if (v.port && v.port !== portDef(v.platform)) x.port = Number(v.port); else delete x.port;   // the platform's default port is not written
       let opts = {};
       if (v.platform === "dns") {

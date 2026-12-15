@@ -1,13 +1,14 @@
 package nms
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"maps"
 	"net"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -87,6 +88,7 @@ type devState struct {
 	last                        *Snapshot
 	nextFast, nextMed, nextSlow time.Time
 	handoverAsked               bool
+	ended                       time.Time // when the last poll of it here finished (tells why the next one is late)
 }
 
 // NewService makes the poller; Start runs it.
@@ -320,6 +322,7 @@ func (s *Service) Round(ctx context.Context) {
 		}
 	}
 	var due []device.Device
+	dueAt := map[string]time.Time{}
 	for _, d := range devs {
 		if !polls(d.Name) {
 			if st := s.devs[d.Name]; st != nil && !st.busy {
@@ -337,6 +340,7 @@ func (s *Service) Round(ctx context.Context) {
 		}
 		st.busy = true
 		due = append(due, d)
+		dueAt[d.Name] = st.nextFast
 	}
 	for name, st := range s.devs { // gone from the inventory
 		if _, ok := assign[name]; !ok && !st.busy {
@@ -348,7 +352,11 @@ func (s *Service) Round(ctx context.Context) {
 		s.lastFlush = now
 		s.flushReplicas(ctx)
 	}
-	sort.Slice(due, func(i, j int) bool { return due[i].Name < due[j].Name })
+	// the longest overdue first (never polled, or asked for again, before all): with more due than there are slots, a device that
+	// had to wait goes ahead of the ones polled since, whatever its name
+	slices.SortFunc(due, func(a, b device.Device) int {
+		return cmp.Or(dueAt[a.Name].Compare(dueAt[b.Name]), cmp.Compare(a.Name, b.Name))
+	})
 	for i, d := range due {
 		// no free slot: the rest wait for the next round (2 s) rather than hold up this one, which also works out who polls what
 		select {
@@ -385,7 +393,7 @@ func (s *Service) pollOne(ctx context.Context, d device.Device, c device.Credent
 		s.devs[d.Name] = st
 	}
 	last, self := st.last, s.selfID
-	nextMed, nextSlow, dueAt := st.nextMed, st.nextSlow, st.nextFast
+	nextMed, nextSlow, dueAt, ended := st.nextMed, st.nextSlow, st.nextFast, st.ended
 	askHandover := last == nil && !st.handoverAsked
 	st.handoverAsked = true
 	s.mu.Unlock()
@@ -432,9 +440,12 @@ func (s *Service) pollOne(ctx context.Context, d device.Device, c device.Credent
 	}
 	nu.DurationMS = time.Since(t0).Milliseconds()
 	nu.IP, nu.IPOld = device.NameState(d.Address)
-	nu.LateS = 0
+	nu.LateS, nu.LateOwn = 0, false
 	if !dueAt.IsZero() && now.Sub(dueAt) >= lateAfter {
-		nu.LateS = int64(now.Sub(dueAt) / time.Second) // the poll waited for a free slot: the node has more to poll than it keeps up with
+		nu.LateS = int64(now.Sub(dueAt) / time.Second)
+		// its own last poll was still running when this one was due, and this one then started at once; otherwise it waited for a
+		// free slot: the node has more to poll than it keeps up with
+		nu.LateOwn = ended.After(dueAt) && now.Sub(ended) < lateAfter
 	}
 	_, portsBad := nu.Errors["ports"]
 	_, factsBad := nu.Errors["facts"]
@@ -446,6 +457,10 @@ func (s *Service) pollOne(ctx context.Context, d device.Device, c device.Credent
 		pingBad = true
 	}
 	switch {
+	case d.Platform == "tcp": // all its ports answer, some do, or none
+		if nu.Status, nu.Detail = device.PortStatus(nu.PortChecks); nu.Status == "ok" {
+			nu.Detail = ""
+		}
 	case pingBad: // a ping device that does not answer, or a DNS or HTTP check that fails, is down
 		nu.Status = "bad"
 		nu.Detail = firstError(nu.Errors)
@@ -472,6 +487,9 @@ func (s *Service) pollOne(ctx context.Context, d device.Device, c device.Credent
 	smp := SampleOf(nu)
 	if nu.Status == "bad" { // what a device that does not answer "read" is not kept, only that the poll failed
 		smp = Sample{T: nu.At, Node: nu.Node}
+		if d.Platform == "tcp" { // except the ports, which are all there is: their history shows the outage
+			smp.Port = SampleOf(nu).Port
+		}
 	}
 	smp.Poll = pollOf(nu)
 	if err := s.Store.Append(d.Name, smp); err != nil {
@@ -500,7 +518,7 @@ func (s *Service) pollOne(ctx context.Context, d device.Device, c device.Credent
 		keep := smp
 		s.queueReplica(r, d.Name, &keep, evs, nu)
 	}
-	st.last, st.busy = nu, false
+	st.last, st.busy, st.ended = nu, false, s.now()
 	st.nextFast = nextDue(dueAt, now, pollEvery)
 	if med {
 		st.nextMed = now.Add(medEvery)
@@ -644,7 +662,11 @@ func (s *Service) read(ctx context.Context, d device.Device, c device.Credential
 	if len(d.PortChecks) > 0 {
 		start("port checks")
 	}
+	nu.PortsOnly = d.Platform == "tcp"
 	s.checkPorts(ctx, d, nu) // before the login: a port is tested whether or not the device lets the poller in
+	if d.Platform == "tcp" { // the ports are the whole device: nothing to log in to or read
+		return
+	}
 	start("login")
 	drv, err := s.open(d, c)
 	if err != nil {

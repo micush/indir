@@ -210,16 +210,34 @@ function tagPicker(list, onChange, tagsNow, label) {
   return el;
 }
 // The device platforms an NMS polls (device/): what the list says, by the stored name; a new device starts with the first.
-const PORT_DEF = { ios: "161", junos: "3443", technitium: "53443", linux: "22", windows: "22", winrm: "5986", proxmox: "8006", pdm: "8443", pbs: "8007", ping: "", dns: "53", http: "" };   // the API port of a platform that is not 443 (ping has none)
+const PORT_DEF = { ios: "161", junos: "3443", technitium: "53443", linux: "22", windows: "22", winrm: "5986", proxmox: "8006", pdm: "8443", pbs: "8007", ping: "", dns: "53", http: "", tcp: "" };   // the API port of a platform that is not 443 (ping has none)
 const portDef = (platform) => (platform in PORT_DEF ? PORT_DEF[platform] : "443");
-const NO_LOGIN = new Set(["tools", "ping", "dns", "http"]);   // platforms that work without a login (device.NoLogin)
+const NO_LOGIN = new Set(["tools", "ping", "dns", "http", "tcp"]);   // platforms that work without a login (device.NoLogin)
+// the port numbers typed for a TCP ports device (device.PortCheck); null when one of them is not a port, or there are too many
+const portList = (s) => {
+  const out = [];
+  for (const t of String(s || "").split(/[\s,;]+/).filter(Boolean)) {
+    const m = /^(?:tcp\/)?(\d{1,5})$/i.exec(t), n = m ? Number(m[1]) : 0;
+    if (n < 1 || n > 65535) return null;
+    if (!out.some((p) => p.port === n)) out.push({ proto: "tcp", port: n });
+  }
+  return out.length > 64 ? null : out;
+};
+const PORTS_NEEDED = "Give the TCP ports to test: numbers from 1 to 65535, separated by spaces or commas (up to 64).";
+// Dates read year first everywhere: 2026/12/09, and with a time 2026/12/09 1:55:45 PM (the time as the browser writes it).  t is
+// anything new Date takes; opts are toLocaleTimeString's (timeZone "UTC" turns the date too).  CSV files, file names and the
+// browser's own date boxes keep 2026-12-09.
+const two = (n) => String(n).padStart(2, "0");
+const dateYmd = (t, utc) => { const d = new Date(t); return utc ? d.getUTCFullYear() + "/" + two(d.getUTCMonth() + 1) + "/" + two(d.getUTCDate()) : d.getFullYear() + "/" + two(d.getMonth() + 1) + "/" + two(d.getDate()); };
+const dateTime = (t, opts) => dateYmd(t, !!opts && opts.timeZone === "UTC") + " " + new Date(t).toLocaleTimeString([], opts);
+const monthDay = (t) => { const d = new Date(t); return two(d.getMonth() + 1) + "/" + two(d.getDate()); };   // a chart's axis, where a year does not fit
 const SERVICE_ADDR = { meraki: "api.meraki.com" };   // the API address of a platform that is a cloud service
 // how an SNMP device may be backed up: the option backup_platform
 const BACKUP_PLATFORMS = ["iosxe", "ios", "nxos", "eos", "aoscx", "junos", "fortios", "panos", "bigip"];
 const BACKUP_LABEL = { "": "(not backed up this way)", ios: "Cisco IOS (SSH)", iosxe: "Cisco IOS XE (SSH)", nxos: "Cisco NX-OS", eos: "Arista EOS", aoscx: "Aruba CX", junos: "Juniper Junos", fortios: "FortiOS", panos: "PAN-OS", bigip: "F5 BIG-IP" };
 const PLATFORM_LABEL = {
   aci: "Cisco ACI", aoscx: "ArubaOS-CX", bigip: "F5 BigIP", eos: "Arista EOS", fortiap: "Fortinet FortiAP", fortios: "Fortinet FortiOS", ios: "SNMP (any vendor)", iosxe: "Cisco IOS-XE",
-  junos: "Juniper Junos", linux: "Linux (SSH)", meraki: "Cisco Meraki", nios: "Infoblox NIOS", nxos: "Cisco NX-OS", panos: "Palo Alto PanOS", dns: "DNS check", http: "HTTP(S) check", ping: "Ping (up or down)", technitium: "Technitium DNS", windows: "Windows (SSH)", winrm: "Windows (WinRM)",
+  junos: "Juniper Junos", linux: "Linux (SSH)", meraki: "Cisco Meraki", nios: "Infoblox NIOS", nxos: "Cisco NX-OS", panos: "Palo Alto PanOS", dns: "DNS check", http: "HTTP(S) check", ping: "Ping (up or down)", tcp: "TCP ports (no ping)", technitium: "Technitium DNS", windows: "Windows (SSH)", winrm: "Windows (WinRM)",
   flowdir: "FlowDirector (flows)", logdir: "LogDirector (logs)", cfgdir: "ConfigDirector (configs)",   // the collectors a device's Flows and Logs tabs read (nms/collect.go)
   // servers devices are imported from (IMPORT_FROM)
   observium: "Observium", ipfabric: "IP Fabric", centreon: "Centreon", panorama: "Palo Alto Panorama", proxmox: "Proxmox VE", pdm: "Proxmox Datacenter Manager", pbs: "Proxmox Backup Server", vcenter: "VMware vCenter", xcpng: "XCP-ng",
@@ -1097,7 +1115,7 @@ const netToolMenu = (...addrs) => {
   const list = addrs.filter(Boolean);
   return list.length === 1 ? netToolItems(list[0]) : list.map((a) => [a, netToolItems(a)]);
 };
-const when = (t) => (t && !String(t).startsWith("0001") ? new Date(t).toLocaleString() : "–");
+const when = (t) => (t && !String(t).startsWith("0001") ? dateTime(t) : "–");
 // The cluster's member table: the Cluster page passes a remove handler (right-click a node ▸ Remove), the Monitor page none.
 // The Monitor page (named) has the node's name and its addresses in two columns; the cluster address is the name's tooltip.
 const membersTable = (v, onRemove, named) => {

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"indir/device"
 	"indir/internal/core"
 )
 
@@ -17,10 +18,11 @@ import (
 const mcpInventoryPath = "/api/nms/inventory"
 
 var invDeviceProps = []core.McpProp{
-	{Name: "platform", Typ: "string", Desc: "The driver: ios is SNMP for any vendor (v2c, or v3 with the options snmp_version, auth, priv); eos, nxos, iosxe, junos, aoscx, fortios, panos ... use the device's API; ping only says whether it answers (no login, no port); dns asks the server at the address a question (options question, type, expect; no login). nms_inventory lists them."},
+	{Name: "platform", Typ: "string", Desc: "The driver: ios is SNMP for any vendor (v2c, or v3 with the options snmp_version, auth, priv); eos, nxos, iosxe, junos, aoscx, fortios, panos ... use the device's API; ping only says whether it answers (no login, no port); dns asks the server at the address a question (options question, type, expect; no login); tcp connects to the ports in tcp_ports (no ping, no login). nms_inventory lists them."},
 	{Name: "address", Typ: "string", Desc: "Management address or host name."},
 	{Name: "port", Typ: "integer", Desc: "Port; 0 is the platform's default (SNMP 161, APIs 443)."},
-	{Name: "credential", Typ: "string", Desc: "The login, by name (nms_inventory lists the logins; they are made in the GUI). For SNMP v2c its token is the community. Needed by every platform but ping and dns."},
+	{Name: "credential", Typ: "string", Desc: "The login, by name (nms_inventory lists the logins; they are made in the GUI). For SNMP v2c its token is the community. Needed by every platform but ping, dns, http and tcp."},
+	{Name: "tcp_ports", Typ: "array", Desc: "TCP port numbers to connect to on the device's address every poll (the TCP tab); replaces the list. A tcp device needs at least one."},
 	{Name: "tags", Typ: "array", Desc: "Tags such as site=dc1, role=core."},
 	{Name: "options", Typ: "object", Desc: "Platform options, e.g. {\"snmp_version\":\"3\",\"auth\":\"sha256\",\"priv\":\"aes\"}; null removes one (change)."},
 	{Name: "insecure", Typ: "boolean", Desc: "Skip checking the API's certificate."},
@@ -125,8 +127,33 @@ func invPick(c *mcpCtx, keys ...string) map[string]any {
 
 var invFields = []string{"platform", "address", "port", "credential", "tags", "options", "insecure", "disabled", "poll_node", "poll_s"}
 
+// invPorts turns tcp_ports (port numbers) into the inventory's port_checks.
+func invPorts(c *mcpCtx, m map[string]any) error {
+	v, ok := c.args["tcp_ports"]
+	if !ok {
+		return nil
+	}
+	l, ok := v.([]any)
+	if !ok && v != nil {
+		return fmt.Errorf("tcp_ports is a list of port numbers")
+	}
+	out := []device.PortCheck{}
+	for _, x := range l {
+		n, ok := x.(float64)
+		if !ok || n != float64(int(n)) || n < 1 || n > 65535 {
+			return fmt.Errorf("tcp_ports: %v is not a port: 1 to 65535", x)
+		}
+		out = append(out, device.PortCheck{Proto: "tcp", Port: int(n)})
+	}
+	m["port_checks"] = out
+	return nil
+}
+
 func nmsAddRun(c *mcpCtx) (any, error) {
 	d := invPick(c, invFields...)
+	if err := invPorts(c, d); err != nil {
+		return nil, err
+	}
 	d["name"] = c.str("name")
 	if o, ok := d["options"].(map[string]any); ok {
 		for k, v := range o {
@@ -141,6 +168,9 @@ func nmsAddRun(c *mcpCtx) (any, error) {
 
 func nmsChangeRun(c *mcpCtx) (any, error) {
 	set := invPick(c, append(invFields, "new_name", "add_tags", "remove_tags", "ca_pem")...)
+	if err := invPorts(c, set); err != nil {
+		return nil, err
+	}
 	if len(set) == 0 {
 		return nil, fmt.Errorf("give at least one field to change")
 	}

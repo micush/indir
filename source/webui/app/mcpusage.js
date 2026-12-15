@@ -18,9 +18,9 @@ VIEWS.mcpusage = (() => {
   const kept = { win: "24h" };
   let status, bar, tiles, charts, tables, recent, foot, rangeBtns, win = kept.win, seq = 0, busy = 0, lastAt = 0, last = "";
   const size = (n) => (n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(1) + " KB" : n < 1073741824 ? (n / 1048576).toFixed(1) + " MB" : (n / 1073741824).toFixed(2) + " GB");
-  const at = (u) => (u ? new Date(u * 1000).toLocaleString() : "–");
+  const at = (u) => (u ? dateTime(u * 1000) : "–");
   const num = (n) => n.toLocaleString();
-  const hm = (u, long) => new Date(u * 1000).toLocaleString([], long ? { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false } : { hour: "2-digit", minute: "2-digit", hour12: false });
+  const hm = (u, long) => (long ? monthDay(u * 1000) + " " : "") + new Date(u * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
   // csv: the rows of the card's download, or null when it has none to give
   const card = (title, csv, ...kids) => h("div", { class: "card" }, h("header", { class: "bar" }, h("h2", {}, tc(title)), h("span", { class: "grow" }), csv ? csvButton(title, csv) : null), h("div", { class: "body flush" }, ...kids));
   const sumCsv = (first, rows) => () => [[first, "Calls", "Errors", "Refused", "Changes", "Data (bytes)", "Avg ms", "Last (UTC)"],

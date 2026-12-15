@@ -407,6 +407,8 @@ func (s *Service) Dashboard(ctx context.Context) DashReply {
 			vendor = "DNS check"
 		case vendor == "" && d.Platform == "http":
 			vendor = "HTTP check"
+		case vendor == "" && d.Platform == "tcp":
+			vendor = "TCP ports"
 		case vendor == "":
 			vendor = "unknown"
 		}
