@@ -646,13 +646,17 @@ func (s *Service) LastRates(ctx context.Context, dev string) map[string]IfRate {
 	if len(smp) < 2 {
 		return nil
 	}
-	a, b := smp[len(smp)-2], smp[len(smp)-1]
+	return ratesBetween(smp[len(smp)-2], smp[len(smp)-1], rates)
+}
+
+// ratesBetween is what each interface moved between two samples: the rates the Interfaces tab draws, for the latest stretch.
+func ratesBetween(a, b Sample, lr map[string]device.LinkRate) map[string]IfRate {
 	out := map[string]IfRate{}
 	for name := range b.If {
 		if _, ok := a.If[name]; !ok {
 			continue
 		}
-		ser := IfSeriesRates([]Sample{a, b}, name, 0, rates[name])
+		ser := IfSeriesRates([]Sample{a, b}, name, 0, lr[name])
 		if len(ser.T) != 1 {
 			continue
 		}
@@ -662,9 +666,8 @@ func (s *Service) LastRates(ctx context.Context, dev string) map[string]IfRate {
 			}
 			return 0
 		}
-		r := IfRate{InBps: v("in_bps"), OutBps: v("out_bps"), InPps: v("in_pps"), OutPps: v("out_pps"), InErr: v("in_err"), OutErr: v("out_err"), InDisc: v("in_disc"), OutDisc: v("out_disc"),
+		out[name] = IfRate{InBps: v("in_bps"), OutBps: v("out_bps"), InPps: v("in_pps"), OutPps: v("out_pps"), InErr: v("in_err"), OutErr: v("out_err"), InDisc: v("in_disc"), OutDisc: v("out_disc"),
 			InUtil: ser.Values["in_util"][0], OutUtil: ser.Values["out_util"][0]}
-		out[name] = r
 	}
 	return out
 }
@@ -699,11 +702,21 @@ func partOK(state string) bool {
 // power supplies, fans and sensors, its probes, its CPU and memory, and its interfaces that have a description (a port someone
 // named is one that matters; that rule is off unless switched on).
 func (s *Service) AlertStates() []AlertState {
+	nowT := time.Now()
+	if s.now != nil {
+		nowT = s.now()
+	}
+	now := nowT.Unix()
+	oldRates := int64(s.PollEvery()/time.Second)*5 + 60 // rates older than a few polls say nothing about now
 	s.mu.Lock()
 	var snaps []*Snapshot
+	rates := map[string]map[string]IfRate{}
 	for name, st := range s.devs {
 		if s.pollsLocked(name) && st.last != nil {
 			snaps = append(snaps, st.last)
+			if st.rates != nil && now-st.ratesAt <= oldRates {
+				rates[name] = st.rates
+			}
 		}
 	}
 	s.mu.Unlock()
@@ -716,6 +729,16 @@ func (s *Service) AlertStates() []AlertState {
 				out = append(out, AlertState{Rule: "node_down", Subject: p.Name, Bad: !p.Up, Message: p.Name + " (" + p.Addr + ") is not answering the other nodes"})
 			}
 		}
+	}
+	if len(snaps) > 0 { // how late the polls here start: the node has more to poll than it keeps up with
+		var late int64
+		var who string
+		for _, sn := range snaps {
+			if sn.LateS > late {
+				late, who = sn.LateS, sn.Device
+			}
+		}
+		out = append(out, AlertState{Rule: "node_poll_late", Value: float64(late), Message: fmt.Sprintf("polls on this node start late: %s began %d s after it was due", who, late)})
 	}
 	for _, sn := range snaps {
 		d := sn.Device
@@ -732,6 +755,9 @@ func (s *Service) AlertStates() []AlertState {
 			}
 			continue // what it said last time is not news
 		}
+		// some of its reads fail while others answer (the header says Partly): reported on its own, since device_down is for a device
+		// that answers nothing
+		out = append(out, AlertState{Rule: "device_partial", Subject: d, Bad: sn.Status == "warn" && len(sn.Errors) > 0, Message: d + " answers only in part: " + sn.Detail})
 		if sn.Peers != nil && !sn.peersQuiet() {
 			for _, p := range sn.Peers.Peers {
 				if p.AdminDown {
@@ -753,6 +779,25 @@ func (s *Service) AlertStates() []AlertState {
 				out = append(out, AlertState{Rule: "device_part_failed", Subject: d + " " + x.Name, Bad: !partOK(x.State),
 					Message: fmt.Sprintf("%s: %s %s is %s", d, x.Kind, x.Name, x.State)})
 			}
+			for _, x := range r.Sensors {
+				if x.Kind != "temperature" || x.Reading == nil {
+					continue
+				}
+				t := *x.Reading
+				if strings.Contains(strings.ToUpper(x.Units), "F") {
+					t = (t - 32) * 5 / 9
+				}
+				if t <= 0 || t > 200 { // a sensor that is not there says 0 or -1 or a very high number
+					continue
+				}
+				out = append(out, AlertState{Rule: "device_temp_high", Subject: d + " " + x.Name, Value: t, Message: fmt.Sprintf("%s: %s is at %.0f°C", d, x.Name, t)})
+			}
+			for _, st := range r.Storage {
+				if st.Name == "" || strings.HasPrefix(st.Name, "/snap/") || strings.HasPrefix(st.Name, "/sys") || strings.HasPrefix(st.Name, "/proc") || strings.HasPrefix(st.Name, "/dev") || strings.HasPrefix(st.Name, "/run") {
+					continue // read-only images and kernel file systems are always full
+				}
+				out = append(out, AlertState{Rule: "device_disk_high", Subject: d + " " + st.Name, Value: st.UsedPercent, Message: fmt.Sprintf("%s: %s is %.0f%% full", d, st.Name, st.UsedPercent)})
+			}
 			if r.CPU != nil {
 				out = append(out, AlertState{Rule: "device_cpu_high", Subject: d, Value: r.CPU.Level(), Message: fmt.Sprintf("%s: CPU at %.0f%%", d, r.CPU.Level())})
 			}
@@ -761,6 +806,30 @@ func (s *Service) AlertStates() []AlertState {
 			}
 		}
 		ports()
+		// the interfaces' errors and use over the last poll; only the ones that show anything are reported, a quiet port is good by
+		// not being reported
+		for name, r := range rates[d] {
+			if e := r.InErr + r.OutErr; e > 0 {
+				out = append(out, AlertState{Rule: "device_interface_errors", Subject: d + " " + name, Value: e, Message: fmt.Sprintf("%s: interface %s has %.1f errors a second", d, name, e)})
+			}
+			var u float64
+			if r.InUtil != nil {
+				u = *r.InUtil
+			}
+			if r.OutUtil != nil && *r.OutUtil > u {
+				u = *r.OutUtil
+			}
+			if u >= 50 {
+				out = append(out, AlertState{Rule: "device_interface_util", Subject: d + " " + name, Value: u, Message: fmt.Sprintf("%s: interface %s is %.0f%% used", d, name, u)})
+			}
+		}
+		// a restart: the uptime as the facts last said it, plus the time since (the facts are read again when a device comes back from
+		// being down, so a restart that took it away shows at once)
+		if f := sn.Facts; f != nil && f.UptimeS > 0 && sn.FactsAt > 0 {
+			if up := float64(f.UptimeS+now-sn.FactsAt) / 60; up < 120 {
+				out = append(out, AlertState{Rule: "device_rebooted", Subject: d, Value: up, Message: fmt.Sprintf("%s restarted %.0f minutes ago", d, up)})
+			}
+		}
 		for _, m := range sn.Members {
 			out = append(out, AlertState{Rule: "device_member_down", Subject: d + " " + m.Serial, Bad: m.Status == "offline",
 				Message: d + ": " + memberName(sn, m) + " is " + m.Status})

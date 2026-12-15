@@ -132,3 +132,15 @@ func TestAlertOpenBeforeRestartClearsWhenNoLongerReported(t *testing.T) {
 		t.Fatalf("old %+v still %+v", *g.e.alerts["old"], *g.e.alerts["still"])
 	}
 }
+
+// A rule that wants a minimum (the time since a restart) is bad under its threshold, the others over it.
+func TestValueRuleDirection(t *testing.T) {
+	re, _ := core.AlertDefByID("device_rebooted")
+	cpu, _ := core.AlertDefByID("device_cpu_high")
+	if !re.Below || cpu.Below {
+		t.Fatalf("directions: restart below=%v, cpu below=%v", re.Below, cpu.Below)
+	}
+	if !valueBad(re.Below, 3, 15) || valueBad(re.Below, 30, 15) || !valueBad(cpu.Below, 95, 90) || valueBad(cpu.Below, 50, 90) {
+		t.Error("a reading is on the wrong side of its threshold")
+	}
+}

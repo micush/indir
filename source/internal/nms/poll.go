@@ -92,6 +92,9 @@ type devState struct {
 	nextFast, nextMed, nextSlow time.Time
 	handoverAsked               bool
 	ended                       time.Time // when the last poll of it here finished (tells why the next one is late)
+	prevIf                      Sample    // the last sample that had interface counters, to work out the rates from
+	rates                       map[string]IfRate
+	ratesAt                     int64 // when the rates were worked out (unix); the alert rules ignore old ones
 }
 
 // NewService makes the poller; Start runs it.
@@ -531,7 +534,19 @@ func (s *Service) pollOne(ctx context.Context, d device.Device, c device.Credent
 	if err := s.Store.SaveSnapshot(nu); err != nil {
 		core.Warnf("nms: %s: keeping the snapshot: %v", d.Name, err)
 	}
+	var rates map[string]IfRate // what the interfaces moved since the poll before, for the alert rules (errors and use)
+	if len(smp.If) > 0 {
+		if st.prevIf.T > 0 && smp.T > st.prevIf.T {
+			rates = ratesBetween(st.prevIf, smp, s.LinkRatesOf(d.Name))
+		}
+		st.prevIf = smp
+	}
 	s.mu.Lock()
+	if nu.Status == "bad" {
+		st.rates, st.ratesAt = nil, 0
+	} else if rates != nil {
+		st.rates, st.ratesAt = rates, smp.T
+	}
 	if !slow && !med && nu.Status != "bad" { // the cost of the reads every round, not of the rarer long ones
 		s.myCost[d.Name] = nextCost(s.myCost[d.Name], float64(nu.DurationMS)/1000)
 	}

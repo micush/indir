@@ -965,8 +965,10 @@ const alertsForm = (acfg) => {
     let rules;
     try { rules = (await api("GET", "/api/alerts")).data.rules; } catch (e) { clear(rulesBox).append(h("div", { class: "hint" }, "The rules could not be read from this node: " + e.message)); return; }
     const tbody = h("tbody", {});
-    const GROUPS = [["gateways", "Gateways"], ["cfg", "Certificates and backups"], ["host", "Host"]];
+    const GROUPS = [["gateways", "Gateways"], ["cluster", "Cluster"], ["devices", "Devices"], ["cfg", "Certificates and backups"], ["host", "Host"]];
     const groupOf = (r) => (r.go === "cfg_web" || r.go === "cfg_backup" ? "cfg" : r.go || "host");
+    // a rule whose group is not listed above still gets a place (under its own name), never silently left out
+    for (const r of rules) { const g = groupOf(r); if (!GROUPS.some((x) => x[0] === g)) GROUPS.push([g, g.charAt(0).toUpperCase() + g.slice(1)]); }
     const unitSpan = (t) => h("span", { class: "arule-u" }, t);
     const cell = (...k) => h("td", {}, h("div", { class: "arule-c" }, ...k));
     const dash = () => h("td", {}, h("span", { class: "muted", "aria-label": "Not used" }, "–"));
@@ -1027,16 +1029,16 @@ const alertsForm = (acfg) => {
     return o;
   };
   // three tabs: the rules, the mail, the webhooks (every part stays in the page, so a save reads them all)
-  const TABS = [["Rules", h("div", {}, h("div", { class: "grid", style: "margin-bottom:1rem" }, h("label", { class: "f" }, "Repeat every (hours)", repeat, h("span", { class: "hint" }, "0: tell once"))), rulesBox)],
+  const TABS = [["Rules", h("div", {}, h("div", { class: "grid", style: "margin-bottom:1rem" }, h("label", { class: "f" }, h("span", {}, "Repeat every (hours)", sharedTag({ shared: true })), repeat, h("span", { class: "hint" }, "0: tell once" + (state.clustered ? ". The rules below are shared by the whole cluster, like this setting." : "")))), rulesBox)],
     ["Email", h("div", {},
-      h("div", { class: "grid" }, h("div", { class: "fsec" }, h("h3", {}, "Email"), h("div", { class: "hint" }, "Alerts are mailed over an encrypted connection by default. Leave the server empty for no mail.")),
+      h("div", { class: "grid" }, h("div", { class: "fsec" }, h("h3", {}, "Email", sharedTag({ shared: true })), h("div", { class: "hint" }, "Alerts are mailed over an encrypted connection by default. Leave the server empty for no mail." + (state.clustered ? " These settings are shared by the whole cluster: every node uses them, and each node mails the alerts it raised, so every node must be able to reach the mail server." : ""))),
         h("label", { class: "f" }, "Mail server", mail.server, h("span", { class: "hint" }, "host or host:port")), h("label", { class: "f" }, "Security", mail.security),
         h("label", { class: "f" }, "User name", mail.user), h("label", { class: "f" }, "Password", mail.pass),
         h("label", { class: "f" }, "From", mail.from), h("label", { class: "f" }, "Send for", mail.min),
         h("label", { class: "f wide" }, "To", mail.to, h("span", { class: "hint" }, "One or more addresses, separated by commas.")),
         h("label", { class: "f check wide" }, mail.skip, "Do not check the server's certificate (a self-signed one)")),
       h("div", { class: "toolbar hooks-bar" }, test, testOut))],
-    ["Webhooks", h("div", {}, h("div", { class: "grid" }, h("div", { class: "fsec" }, h("h3", {}, "Webhooks"), h("div", { class: "hint" }, "Every alert is posted to each webhook below that takes its severity, as JSON with text and content fields."))), hookBox, hookEmpty, hookBar)]];
+    ["Webhooks", h("div", {}, h("div", { class: "grid" }, h("div", { class: "fsec" }, h("h3", {}, "Webhooks", sharedTag({ shared: true })), h("div", { class: "hint" }, "Every alert is posted to each webhook below that takes its severity, as JSON with text and content fields." + (state.clustered ? " The webhooks are shared by the whole cluster; each node posts the alerts it raised." : "")))), hookBox, hookEmpty, hookBar)]];
   const panes = TABS.map(([, el]) => h("div", { role: "tabpanel" }, el));
   const buttons = TABS.map(([name], i) => h("button", { type: "button", role: "tab", class: "dtab", onclick: () => showTab(i) }, name));
   function showTab(i, focus) {

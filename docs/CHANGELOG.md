@@ -1,5 +1,52 @@
 # Changelog
 
+## [v338] - 2026-12-15 — Alert rules for interface errors and use, temperature, restarts and late polling
+
+### Added
+- **Interface errors**: errors a second on an interface (in and out together), a warning at 10 for 15 minutes. One alert per interface.
+- **Interface busy**: the link used 90% or more, in either direction, for 15 minutes. Needs the link speed (the same one the Interfaces tab uses for its percentages). One alert per interface. Quiet interfaces are not reported at all, so the number of devices and ports does not grow the engine's work.
+- **Device temperature high**: a temperature sensor of the device over 75 °C for 10 minutes. Readings in Fahrenheit are converted; a sensor that reads 0, a negative number or over 200 is taken as not there.
+- **Device restarted**: an information alert while the device's reported uptime is under 15 minutes. The uptime is read when a device comes back from being down, so a restart that made it unreachable shows at once; a restart quicker than one poll is seen when the uptime is next read.
+- **Polling running late** (a rule of the node, under Host): the polls on this node start more than 2 minutes after they were due, for 10 minutes. It means the node has more devices than it keeps up with.
+- All five are on by default and are set on Configure ▸ Alerts ▸ Rules (Devices and Host groups).
+
+### Changed
+- A value rule can now be one that wants a minimum (alerts when the reading is under the threshold); until now only the certificate rule did, with its own check.
+- The poller works out each interface's rates when it polls (the same calculation the Interfaces tab uses) and keeps the latest for the rules.
+
+### Verified
+- Tests for each reading (errors, use, Fahrenheit and missing sensors, a recent and an old uptime, late polling, a quiet interface left out), for the direction of the rules and for the rates; vet, race tests, cross-builds, syntax check of the page scripts.
+
+### Not verified
+- Against real devices: the interface counters, sensors and uptime of the test devices were not made to cross the thresholds, so the rules are tested on readings built in the tests, not on a live poll.
+- In a browser (the new rows are in the table that is already drawn).
+
+## [v337] - 2026-12-15 — Alerts settings say they are shared
+
+### Fixed
+- Configure ▸ Alerts did not say that its settings are shared by the cluster. The Rules, Email and Webhooks tabs now carry the "shared" mark and, on a cluster, a line saying that every node uses them and that each node mails or posts the alerts it raised (so every node must reach the mail server).
+
+### Verified
+- Syntax check of the page script, help and page tests.
+
+### Not verified
+- In a browser on a cluster (the mark only shows when the cluster is on).
+
+## [v336] - 2026-12-15 — Alert rules missing from the Alerts page, and two missing rules
+
+### Fixed
+- Configure ▸ Alerts ▸ Rules listed only the gateway, certificate, backup and host rules. The rules for devices (device not answering, routing session down such as BGP, BFD session down, power supply, fan or sensor failed, port not answering, SLA probe failing, service not running, named interface down, device CPU and memory, Meraki) and for the cluster (node not answering) were running with their defaults but could not be changed. They now have a Devices and a Cluster group, where severity, threshold, count and clearing can be set and each rule switched off.
+- A device that answered only in part (the header says Partly: some reads fail, others answer) raised no alert. New rule **Device answering only in part** (warning, 3 checks in a row), on by default.
+- A full disk on a device had no rule. New rule **Device disk nearly full** (warning, 90% for 10 minutes, one alert per file system; read-only images such as /snap/… and kernel file systems are left out), on by default.
+- The help for Configure ▸ Alerts lists the groups and the new rules.
+- A rule whose group the page does not know is now shown under its own name instead of being left out; a test checks that every rule of the catalog has a group on the page.
+
+### Verified
+- A test per new reading (partial device, disk, read-only image left out) and a test that every rule has a group on the page; syntax check of the page scripts, vet, race tests, cross-builds.
+
+### Not verified
+- In a browser (the change adds two groups to a table the page already draws).
+
 ## [v335] - 2026-12-15 — Neighbors in port order
 
 ### Fixed

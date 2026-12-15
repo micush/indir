@@ -72,13 +72,21 @@ func (e *AlertEngine) sampleNode(now time.Time) []alertSample {
 		for _, d := range nms.Svc.AlertStates() {
 			smp := alertSample{Rule: d.Rule, Subject: d.Subject, Message: d.Message, Bad: d.Bad, Value: d.Value}
 			if def, ok := core.AlertDefByID(d.Rule); ok && def.Kind == "value" {
-				smp.Bad = d.Value > e.threshold(d.Rule)
+				smp.Bad = valueBad(def.Below, d.Value, e.threshold(d.Rule))
 			}
 			out = append(out, smp)
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Rule < out[j].Rule })
 	return out
+}
+
+// valueBad says whether a reading is past a value rule's threshold: over it, or for a rule that wants a minimum (Below) under it.
+func valueBad(below bool, v, thr float64) bool {
+	if below {
+		return v < thr
+	}
+	return v > thr
 }
 
 // threshold is the rule's threshold in force.

@@ -13,6 +13,12 @@ var AlertDefs = []alertDef{
 	{ID: "device_down", Title: "Device not answering", Subject: "device", Kind: "updown", Sev: "critical", On: true, DefMode: "minutes", DefAfter: 2, Go: "devices"},
 	{ID: "device_session_down", Title: "Routing session down", Subject: "session", Kind: "updown", Sev: "critical", On: true, DefMode: "minutes", DefAfter: 1, Go: "devices"},
 	{ID: "device_bfd_down", Title: "BFD session down", Subject: "session", Kind: "updown", Sev: "warning", On: true, DefMode: "minutes", DefAfter: 1, Go: "devices"},
+	{ID: "device_partial", Title: "Device answering only in part", Subject: "device", Kind: "updown", Sev: "warning", On: true, DefMode: "in_a_row", DefAfter: 3, Go: "devices"},
+	{ID: "device_interface_errors", Title: "Interface errors", Subject: "interface", Kind: "value", Sev: "warning", On: true, Unit: "errors/s", Thresh: 10, ForMin: 15, Go: "devices"},
+	{ID: "device_interface_util", Title: "Interface busy", Subject: "interface", Kind: "value", Sev: "warning", On: true, Unit: "% used", Thresh: 90, ForMin: 15, Go: "devices"},
+	{ID: "device_temp_high", Title: "Device temperature high", Subject: "sensor", Kind: "value", Sev: "warning", On: true, Unit: "°C", Thresh: 75, ForMin: 10, Go: "devices"},
+	{ID: "device_rebooted", Title: "Device restarted", Subject: "device", Kind: "value", Sev: "info", On: true, Unit: "min since start", Below: true, Thresh: 15, ForMin: 0, Go: "devices"},
+	{ID: "node_poll_late", Title: "Polling running late", Subject: "", Kind: "value", Sev: "warning", On: true, Unit: "s late", Thresh: 120, ForMin: 10, Go: "host"},
 	{ID: "device_part_failed", Title: "Power supply, fan or sensor failed", Subject: "part", Kind: "updown", Sev: "critical", On: true, DefMode: "minutes", DefAfter: 2, Go: "devices"},
 	{ID: "device_member_down", Title: "Meraki device offline", Subject: "member", Kind: "updown", Sev: "critical", On: true, DefMode: "minutes", DefAfter: 2, Go: "devices"},
 	{ID: "device_member_alerting", Title: "Meraki device alerting", Subject: "member", Kind: "updown", Sev: "warning", On: true, DefMode: "minutes", DefAfter: 2, Go: "devices"},
@@ -22,6 +28,7 @@ var AlertDefs = []alertDef{
 	{ID: "device_interface_down", Title: "Named interface down", Subject: "interface", Kind: "updown", Sev: "warning", On: false, DefMode: "minutes", DefAfter: 2, Go: "devices"},
 	{ID: "device_cpu_high", Title: "Device CPU busy", Subject: "device", Kind: "value", Sev: "warning", On: true, Unit: "% CPU", Thresh: 90, ForMin: 15, Go: "devices"},
 	{ID: "device_memory_high", Title: "Device memory nearly full", Subject: "device", Kind: "value", Sev: "warning", On: true, Unit: "% memory", Thresh: 90, ForMin: 15, Go: "devices"},
+	{ID: "device_disk_high", Title: "Device disk nearly full", Subject: "filesystem", Kind: "value", Sev: "warning", On: true, Unit: "% full", Thresh: 90, ForMin: 10, Go: "devices"},
 	{ID: "disk_full", Title: "Disk nearly full", Subject: "filesystem", Kind: "value", Sev: "warning", On: true, Unit: "% full", Thresh: 90, ForMin: 10, Go: "host"},
 }
 
