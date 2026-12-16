@@ -43,25 +43,26 @@ const alertKeepMax = 1000
 
 // Alert is one alert.  Times are unix seconds; 0 = not yet / never.
 type Alert struct {
-	ID         string  `json:"id"`
-	Rule       string  `json:"rule"`
-	Title      string  `json:"title"`
-	Subject    string  `json:"subject"`
-	Node       string  `json:"node"`
-	Severity   string  `json:"severity"`
-	Message    string  `json:"message"`
-	Value      float64 `json:"value,omitempty"`
-	Opened     int64   `json:"opened"`
-	Closed     int64   `json:"closed,omitempty"`
-	Count      int     `json:"count"`                // how many times it has opened (it comes back within an hour: the same alert)
-	Recovering bool    `json:"recovering,omitempty"` // the condition is good, the clear time has not passed yet
-	Acked      bool    `json:"acked,omitempty"`
-	AckedBy    string  `json:"acked_by,omitempty"`
-	AckedAt    int64   `json:"acked_at,omitempty"`
-	Resolution string  `json:"resolution,omitempty"` // cleared, manual, rule off, auto fix
-	ResolvedBy string  `json:"resolved_by,omitempty"`
-	Notified   int64   `json:"notified,omitempty"` // when somebody was last told (webhook)
-	Silenced   int64   `json:"silenced_until,omitempty"`
+	ID         string   `json:"id"`
+	Rule       string   `json:"rule"`
+	Title      string   `json:"title"`
+	Subject    string   `json:"subject"`
+	Node       string   `json:"node"`
+	Severity   string   `json:"severity"`
+	Message    string   `json:"message"`
+	Detail     []string `json:"detail,omitempty"` // what the alert is about, one to a line (a gateway down: the devices behind it)
+	Value      float64  `json:"value,omitempty"`
+	Opened     int64    `json:"opened"`
+	Closed     int64    `json:"closed,omitempty"`
+	Count      int      `json:"count"`                // how many times it has opened (it comes back within an hour: the same alert)
+	Recovering bool     `json:"recovering,omitempty"` // the condition is good, the clear time has not passed yet
+	Acked      bool     `json:"acked,omitempty"`
+	AckedBy    string   `json:"acked_by,omitempty"`
+	AckedAt    int64    `json:"acked_at,omitempty"`
+	Resolution string   `json:"resolution,omitempty"` // cleared, manual, rule off, auto fix
+	ResolvedBy string   `json:"resolved_by,omitempty"`
+	Notified   int64    `json:"notified,omitempty"` // when somebody was last told (webhook)
+	Silenced   int64    `json:"silenced_until,omitempty"`
 }
 
 // Silence keeps the alerts that match quiet until it runs out.  An empty Rule or Subject matches any.
@@ -79,6 +80,7 @@ func (s Silence) matches(a *Alert) bool {
 }
 
 type alertSample struct {
+	Detail                 []string
 	Rule, Subject, Message string
 	Bad                    bool
 	Value                  float64
@@ -323,6 +325,9 @@ func (e *AlertEngine) feedLocked(now time.Time, key string, s alertSample, r cor
 		if s.Message != "" {
 			open.Message = s.Message
 		}
+		if s.Detail != nil {
+			open.Detail = s.Detail
+		}
 		open.Severity = r.Severity
 		return notes
 	}
@@ -388,7 +393,7 @@ func (e *AlertEngine) openLocked(now time.Time, key string, s alertSample, r cor
 	a.Count++
 	e.opened++
 	a.Opened, a.Closed = now.Unix(), 0
-	a.Severity, a.Message, a.Value = r.Severity, s.Message, s.Value
+	a.Severity, a.Message, a.Value, a.Detail = r.Severity, s.Message, s.Value, s.Detail
 	a.Recovering, a.Acked, a.AckedBy, a.AckedAt, a.Resolution, a.ResolvedBy = false, false, "", 0, "", ""
 	if !e.silencedLocked(a, now) {
 		a.Notified = now.Unix()
@@ -520,6 +525,9 @@ func (e *AlertEngine) setLastErr()          { e.mu.Lock(); e.lastErr = time.Now(
 
 func alertWebhookBody(event string, a Alert, node string) []byte {
 	text := fmt.Sprintf("[%s] %s — %s (%s)", a.Severity, a.Title, a.Message, node)
+	for _, d := range a.Detail {
+		text += "\n- " + d
+	}
 	switch event {
 	case "resolved":
 		text = "RESOLVED " + text
@@ -528,6 +536,9 @@ func alertWebhookBody(event string, a Alert, node string) []byte {
 	}
 	m := map[string]any{"event": event, "text": text, "content": text, "node": node, "severity": a.Severity, "rule": a.Rule,
 		"title": a.Title, "subject": a.Subject, "message": a.Message, "opened": a.Opened, "count": a.Count}
+	if len(a.Detail) > 0 {
+		m["detail"] = a.Detail
+	}
 	if a.Closed != 0 {
 		m["closed"] = a.Closed
 		m["duration_seconds"] = a.Closed - a.Opened

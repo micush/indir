@@ -675,6 +675,7 @@ func ratesBetween(a, b Sample, lr map[string]device.LinkRate) map[string]IfRate 
 // AlertState is one thing an alert rule looks at, for the alerts of this node (the main package's alert engine): only the
 // devices this node polls are reported, so a device's alert is raised once in the cluster, by the node that polls it.
 type AlertState struct {
+	Detail                 []string // lines about what the alert is about (a gateway down: the devices behind it)
 	Rule, Subject, Message string
 	Bad                    bool
 	Value                  float64
@@ -725,7 +726,28 @@ func (s *Service) AlertStates() []AlertState {
 	if s.cl != nil && s.cl.Enabled() {
 		// a node of the cluster that does not answer: reported by one node (the first that answers), not by every one
 		if peers, speaks := s.cl.PeerHealth(); speaks {
+			// a gateway that no node can serve is one alert, with its devices listed; the nodes it explains do not alert on their own
+			var held map[string]bool
+			up := 0
 			for _, p := range peers {
+				if p.Up {
+					up++
+				}
+			}
+			// a node that sees none of its two or more peers is more likely cut off itself than the whole rest of the cluster down:
+			// it does not call their gateways down (the nodes still alert one by one)
+			if s.sup != nil && s.members != nil && (len(peers) < 2 || up > 0) {
+				devs, _, groups := s.inventory()
+				var outs []GatewayOutage
+				outs, held = gatewayOutages(devs, groups, s.members())
+				for _, o := range outs {
+					out = append(out, o.state())
+				}
+			}
+			for _, p := range peers {
+				if held[p.Addr] || held[p.Name] {
+					continue
+				}
 				out = append(out, AlertState{Rule: "node_down", Subject: p.Name, Bad: !p.Up, Message: p.Name + " (" + p.Addr + ") is not answering the other nodes"})
 			}
 		}

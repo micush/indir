@@ -658,10 +658,14 @@ function showShell() {
   if (wanted === "config") wanted = "cfg_general"; // Configure ▸ Settings was split into one page per tab
   if (wanted === "cfg_cluster") { wanted = "cfg_general"; state.settingsTab = "cluster"; } // moved under Configure ▸ Settings
   // "#devices/<name>" is one device's page: a middle click on a device in the list opens it in a new browser tab
-  let wantedDev = "";
-  if (wanted.startsWith("devices/")) { try { wantedDev = decodeURIComponent(wanted.slice(8)); } catch (_) { /* not a name */ } wanted = "devices"; }
+  // "#devices/<name>/<tab>/<interface>" opens it on that tab, on that interface (each part is encoded, so a "/" in a name is safe)
+  let wantedDev = "", wantedTab = "", wantedIf = "";
+  if (wanted.startsWith("devices/")) {
+    try { [wantedDev, wantedTab, wantedIf] = wanted.slice(8).split("/").map((x) => decodeURIComponent(x || "")); } catch (_) { wantedDev = ""; /* not a name */ }
+    wanted = "devices";
+  }
   selectTab(TABS.some(([id]) => id === wanted) ? wanted : "dashboard");
-  if (wantedDev && state.tab === "devices" && VIEWS.devices.open) VIEWS.devices.open(wantedDev);
+  if (wantedDev && state.tab === "devices" && VIEWS.devices.open) { if (wantedTab && VIEWS.devices.openAt) VIEWS.devices.openAt(wantedDev, wantedTab, wantedIf || undefined); else VIEWS.devices.open(wantedDev); }
 }
 
 async function logout() {

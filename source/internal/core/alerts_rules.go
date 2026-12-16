@@ -4,6 +4,7 @@ package core
 
 var AlertDefs = []alertDef{
 	{ID: "listener_down", Title: "MCP listener down", Subject: "gateway", Kind: "updown", Sev: "critical", On: true, Go: "gateways"},
+	{ID: "gateway_down", Title: "Gateway down or cut off", Subject: "gateway", Kind: "updown", Sev: "critical", On: true, DefMode: "minutes", DefAfter: 1, Go: "gateways"},
 	{ID: "no_active_gateway", Title: "No active gateway", Subject: "gateway", Kind: "updown", Sev: "critical", On: true, Go: "gateways"},
 	{ID: "certificate_expiring", Title: "Certificate about to expire", Subject: "certificate", Kind: "value", Sev: "warning", On: true, Unit: "days left", Below: true, Thresh: 14, ForMin: 0, Go: "cfg_web"},
 	{ID: "backup_failed", Title: "Backup failed", Subject: "", Kind: "updown", Sev: "warning", On: true, DefMode: "minutes", DefAfter: 30, Go: "cfg_backup"},

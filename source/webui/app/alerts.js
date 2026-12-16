@@ -65,14 +65,14 @@ VIEWS.alerts = (() => {
       const flag = (a) => a.closed ? "closed" : a.silenced_until ? "silenced until " + at(a.silenced_until) : a.acked ? "acknowledged" + (a.acked_by ? " by " + a.acked_by : "") : a.recovering ? "recovering" : "";
       const detail = (a, dev) => (a.message || "").replace(new RegExp("^" + dev.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ":\\s*"), "");
       const sub = (a, dev) => h("div", { class: "asub" + (a.closed ? " paused" : ""), tabindex: "0", oncontextmenu: menu(a),
-        title: [a.title, a.message, (v.clustered ? "node " + a._node + " · " : "") + "since " + at(a.opened) + (a.closed ? ", lasted " + dur(a.closed - a.opened) : ""), a.count > 1 ? "seen ×" + a.count : "", flag(a)].filter(Boolean).join("\n") },
+        title: [a.title, a.message, ...(a.detail || []).map((x) => "  " + x), (v.clustered ? "node " + a._node + " · " : "") + "since " + at(a.opened) + (a.closed ? ", lasted " + dur(a.closed - a.opened) : ""), a.count > 1 ? "seen ×" + a.count : "", flag(a)].filter(Boolean).join("\n") },
         dot(a), h("span", { class: "agrow" }, h("span", {}, a.title), " ", h("span", { class: "muted small" }, detail(a, dev))),
         flag(a) ? h("span", { class: "small muted" }, a.closed ? "closed" : a.silenced_until ? "silenced" : a.acked ? "acknowledged" : "recovering") : null,
         h("span", { class: "small muted adur" }, a.closed ? dur(a.closed - a.opened) : dur(v.now - a.opened)));
       const devOf = (a) => (a.subject ? a.subject.split(" ")[0] : "(no device)");
       // the header's filter takes single alerts (device, title, message, node, state); what is left is grouped, and the pages count devices
       const want = parseFilter(pagerKept.q);
-      const words = (a) => [devOf(a), a.severity, a.title, a.message, v.clustered ? a._node : "", flag(a)].join(" ").toLowerCase();
+      const words = (a) => [devOf(a), a.severity, a.title, a.message, (a.detail || []).join(" "), v.clustered ? a._node : "", flag(a)].join(" ").toLowerCase();
       const groups = new Map();
       for (const a of list.filter((x) => want.match((w) => words(x).includes(w)))) { const k = devOf(a); (groups.get(k) || groups.set(k, []).get(k)).push(a); }
       const rank = (g) => g.some((a) => !a.closed && a.severity === "critical") ? 0 : g.some((a) => !a.closed) ? 1 : 2;

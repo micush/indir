@@ -35,6 +35,12 @@ func alertMailText(event string, a Alert, node string) (subject string, body mai
 	}
 	var b strings.Builder
 	b.WriteString(a.Message + "\r\n\r\n")
+	if len(a.Detail) > 0 {
+		for _, d := range a.Detail {
+			b.WriteString("  - " + noCRLF(d) + "\r\n")
+		}
+		b.WriteString("\r\n")
+	}
 	line := func(k, v string) {
 		if v != "" {
 			fmt.Fprintf(&b, "%-10s %s\r\n", k+":", v)
@@ -273,6 +279,16 @@ func alertMailHTML(event string, a Alert, node string) string {
 		row("Lasted", (time.Duration(a.Closed-a.Opened) * time.Second).String())
 		row("Resolution", a.Resolution)
 	}
+	list := ""
+	if len(a.Detail) > 0 {
+		var l strings.Builder
+		l.WriteString(`<ul style="margin:10px 0 0 0;padding-left:20px;font-size:14px">`)
+		for _, d := range a.Detail {
+			l.WriteString("<li>" + e(d) + "</li>")
+		}
+		l.WriteString("</ul>")
+		list = l.String()
+	}
 	sub := ""
 	if a.Subject != "" {
 		sub = fmt.Sprintf(`<div style="font-size:15px;color:#5f6368;margin-top:4px">%s</div>`, e(a.Subject))
@@ -285,9 +301,9 @@ func alertMailHTML(event string, a Alert, node string) string {
 <table role="presentation" width="560" cellpadding="0" cellspacing="0" style="width:100%%;max-width:560px;background:#ffffff;border-radius:8px;overflow:hidden;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif">
 <tr><td style="background:%s;padding:10px 24px;color:#ffffff;font-size:12px;font-weight:700;letter-spacing:1.5px">%s</td></tr>
 <tr><td style="padding:24px 24px 8px 24px"><div style="font-size:22px;font-weight:600;color:#202124;line-height:1.3">%s</div>%s</td></tr>
-<tr><td style="padding:8px 24px 16px 24px;font-size:15px;color:#202124;line-height:1.5">%s</td></tr>
+<tr><td style="padding:8px 24px 16px 24px;font-size:15px;color:#202124;line-height:1.5">%s%s</td></tr>
 <tr><td style="padding:0 24px 16px 24px"><table role="presentation" cellpadding="0" cellspacing="0" style="border-top:1px solid #e8eaed;width:100%%;padding-top:8px">%s</table></td></tr>
 <tr><td style="padding:12px 24px;background:#f8f9fa;color:#80868b;font-size:12px">Sent by InsightDirector on %s.</td></tr>
 </table></td></tr></table></body></html>
-`, e(a.Message), color, e(badge), e(a.Title), sub, e(a.Message), rows.String(), e(node))
+`, e(a.Message), color, e(badge), e(a.Title), sub, e(a.Message), list, rows.String(), e(node))
 }

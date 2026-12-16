@@ -144,3 +144,36 @@ func TestValueRuleDirection(t *testing.T) {
 		t.Error("a reading is on the wrong side of its threshold")
 	}
 }
+
+// An alert can carry lines about what it is about (a gateway down: its devices): they stay with the alert, go into the webhook's text
+// and detail, and into the mail.
+func TestAlertDetailLines(t *testing.T) {
+	g := newAlertRig(t, "gateway_down", core.AlertRule{})
+	g.e.sample = func(time.Time) []alertSample {
+		return []alertSample{{Rule: "gateway_down", Subject: "hq", Bad: true, Message: "gateway hq is down", Detail: []string{"d1 (10.1.0.1) is unreachable: not polled", "d2 is unreachable: not polled"}}}
+	}
+	g.step(true, 8)
+	var a Alert
+	for _, x := range g.e.View().Alerts {
+		if x.Closed == 0 {
+			a = x
+		}
+	}
+	if a.Rule != "gateway_down" || len(a.Detail) != 2 {
+		t.Fatalf("the alert: %+v", a)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(alertWebhookBody("open", a, "n1"), &m); err != nil {
+		t.Fatal(err)
+	}
+	if d, _ := m["detail"].([]any); len(d) != 2 || !strings.Contains(m["text"].(string), "\n- d1 (10.1.0.1) is unreachable") {
+		t.Errorf("webhook: %v", m)
+	}
+	_, body := alertMailText("open", a, "n1")
+	if !strings.Contains(body.Text, "gateway hq is down\r\n\r\n  - d1 (10.1.0.1) is unreachable: not polled\r\n  - d2 is unreachable: not polled\r\n") {
+		t.Errorf("mail text: %q", body.Text)
+	}
+	if !strings.Contains(body.HTML, "<li>d2 is unreachable: not polled</li>") {
+		t.Errorf("mail html has no list")
+	}
+}

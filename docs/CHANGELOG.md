@@ -1,5 +1,35 @@
 # Changelog
 
+## [v342] - 2026-12-15 — Middle-click on the busiest interfaces
+
+### Added
+- Dashboard ▸ **Busiest interfaces**: a middle click on an item opens its device, on the Interfaces tab with that interface open, in a new browser tab. A link of the form `#devices/<device>/<tab>/<interface>` now opens a device on that tab and interface (`#devices/<device>` works as before).
+
+### Verified
+- `node --check` on every script.
+
+### Not verified
+- Not clicked in a browser: the new-tab path reuses the one the Devices list has used since an earlier release.
+
+## [v341] - 2026-12-16 — One alert when a whole gateway is down
+
+### Added
+- **Gateway down or cut off** (critical; Configure ▸ Alerts ▸ Rules, group Gateways). It opens, after 1 minute by default, when no node answers for a gateway that has devices: every node of its site is down or has left the site, so the devices behind it are not polled from here. From the other nodes a gateway that is down and one that is only cut off from the network look the same, so the alert says "down or cut off"; a gateway that is only cut off keeps polling its own devices and its nodes alert for them as usual, if they can reach the mail server or webhook. It is one alert, raised by one node (the first that answers), and its mail, webhook message and log line name the gateway and its nodes and list every device that is unreachable from here because of it, with its address. A device that is on another gateway that works is not listed. It resolves, with the same list, when a node of the site is back.
+- An alert can now carry lines about what it is about (`detail`): they are in the mail (a list, plain text and HTML), in the webhook (`detail`, and appended to `text`), in the alert's tooltip on the Alerts page and in what the header filter searches. The lists are cut at 200 names with a count of the rest.
+
+### Changed
+- While a gateway is down, the **Cluster node not answering** alerts for the nodes that explain it (every gateway such a node is on is down) are not raised, so one outage is one message instead of one per node and then one per device. A node that is also on a gateway that works still alerts for itself.
+- A node that sees none of the other nodes of a cluster of three or more is more likely cut off itself than the whole rest of the cluster down: it raises no gateway alerts for the others (the "node not answering" alerts still come, one by one).
+- A node not yet heard from since this one started is taken to be up, so a restart of one node does not raise it. A gateway with devices but no node at all on its subnet is reported as down too ("no node is configured for its site"); switch the rule off for a gateway you keep for later.
+
+### Verified
+- Tests for the outage logic (a gateway with all nodes down, devices that have another gateway, disabled devices, a node not heard from yet, a node of two gateways, a gateway with no node, the list cut) and for the detail lines in the alert, the webhook and the mail.
+- On two real nodes of a scratch cluster, one of them serving a gateway with three devices: stopping it gave one "Gateway down" alert on the other node after about a minute, with the three devices listed in the webhook message and no "node not answering" alert; starting it again resolved the alert.
+
+### Not verified
+- Mail: the text and HTML are tested as built, but no mail server was used.
+- A gateway with several nodes where only some are lost, a cluster of three or more (so the rule for a node that is itself cut off is by reading only), and the Alerts page in a browser with the new tooltip.
+
 ## [v340] - 2026-12-16 — SNMP walk in the Devices menu
 
 ### Added
