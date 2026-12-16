@@ -2,6 +2,8 @@ package device
 
 import (
 	"context"
+	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -126,5 +128,57 @@ func TestJunosOptics(t *testing.T) {
 	wantOptic(t, o, "et-0/0/1 lane 1 Rx power", "ok", -2)
 	if _, ok := o["ge-0/0/9 Rx power"]; ok {
 		t.Error("a port with no transceiver has light")
+	}
+}
+
+// The answer of a real C9300L (17.18) is the model: the light of a transceiver that has none is -40.04 with limits of -40.04.
+func TestIOSXEOptics(t *testing.T) {
+	const none = `"input-power":{"avg":"-40.04","instant":"-40.04"},"output-power":{"avg":"-40.04","instant":"-40.04"},"ip-thold":{"high-alarm":"-40.04","high-warn":"-40.04","low-alarm":"-40.04","low-warn":"-40.04"},"op-thold":{"high-alarm":"-40.04","high-warn":"-40.04","low-alarm":"-40.04","low-warn":"-40.04"}`
+	d, _ := stub(t, func(r *http.Request) bool { return true }, map[string]string{
+		"/restconf/data/Cisco-IOS-XE-transceiver-oper:transceiver-oper-data/transceiver": `{"Cisco-IOS-XE-transceiver-oper:transceiver":[
+		 {"name":"TenGigabitEthernet1/1/1","present":true,"internal-temp":"6.0","int-temp-thold":{"high-alarm":"75.0","high-warn":"70.0","low-alarm":"-5.0","low-warn":"0.0"},` + none + `},
+		 {"name":"TenGigabitEthernet1/1/2","present":true,"internal-temp":"34.5","int-temp-thold":{"high-alarm":"75.0","high-warn":"70.0","low-alarm":"-5.0","low-warn":"0.0"},
+		  "input-power":{"avg":"-13.5","instant":"-13.2"},"output-power":{"avg":"-2.1","instant":"-2.0"},
+		  "ip-thold":{"high-alarm":"1.0","high-warn":"-1.0","low-alarm":"-15.9","low-warn":"-13.0"},"op-thold":{"high-alarm":"0.5","high-warn":"-1.3","low-alarm":"-7.3","low-warn":"-5.0"}},
+		 {"name":"HundredGigE1/0/1","present":true,"internal-temp":"40","xcvr-physical-channel":[
+		  {"index":1,"input-power":{"instant":"-2.5"},"output-power":{"instant":"-1.5"}},{"index":2,"input-power":{"instant":"-3.5"},"output-power":{"instant":"-1.6"}}]},
+		 {"name":"TenGigabitEthernet1/1/4","present":false}]}`,
+	})
+	d.Platform = "iosxe"
+	drv := open(t, d, Credential{Username: "admin", Password: "s3cret"})
+	r, err := drv.(Resourcer).Resources(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := opticsByName(r.Sensors)
+	wantOptic(t, o, "TenGigabitEthernet1/1/2 Rx power", "warning", -13.2) // under its low warning limit
+	wantOptic(t, o, "TenGigabitEthernet1/1/2 Tx power", "ok", -2)
+	wantOptic(t, o, "TenGigabitEthernet1/1/2 temperature", "ok", 34.5)
+	wantOptic(t, o, "TenGigabitEthernet1/1/1 temperature", "ok", 6) // no light to report, and limits that mean nothing do not raise anything
+	wantOptic(t, o, "HundredGigE1/0/1 lane 2 Rx power", "ok", -3.5)
+	wantOptic(t, o, "HundredGigE1/0/1 temperature", "ok", 40)
+	for n := range o {
+		if strings.HasPrefix(n, "TenGigabitEthernet1/1/1 ") && n != "TenGigabitEthernet1/1/1 temperature" || strings.HasPrefix(n, "TenGigabitEthernet1/1/4") {
+			t.Errorf("a reading of nothing: %s", n)
+		}
+	}
+}
+
+// An object that words its keys its own way is read by the words in them; no light at all leaves only the temperature.
+func TestScanOptic(t *testing.T) {
+	ls := scanOptic("1/1/53", map[string]any{"temperature": "46.21", "rx_power_lane1": "-2.0", "rx_power_lane2": "-9.5", "tx_power_lane1": "-1.0", "tx_power_lane2": "-1.1",
+		"rx_power_high_alarm": "2.0", "rx_power_low_alarm": "-9.0", "rx_power_low_warn": "-8.0", "vendor_name": "X", "tx_bias": "6"})
+	o := opticsByName(opticSensors(ls))
+	wantOptic(t, o, "1/1/53 lane 1 Rx power", "ok", -2)
+	wantOptic(t, o, "1/1/53 lane 2 Rx power", "critical", -9.5)
+	wantOptic(t, o, "1/1/53 lane 2 Tx power", "ok", -1.1)
+	if hasLight(scanOptic("p", map[string]any{"temperature": "46.2", "connector": "QSFP28"})) {
+		t.Error("light from nothing")
+	}
+	if got := sensorKind("Te1/1/1 Transceiver Receive Power Sensor", "dBm"); got != "optic" {
+		t.Errorf("an optic is a %s", got)
+	}
+	if got := sensorKind("Power Supply A", "watts"); got != "psu" {
+		t.Errorf("a power supply is a %s", got)
 	}
 }

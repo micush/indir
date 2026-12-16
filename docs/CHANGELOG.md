@@ -1,5 +1,22 @@
 # Changelog
 
+## [v347] - 2026-12-16 — Transceiver light on IOS-XE, and AOS-CX found by the words in its keys
+
+### Added
+- **Cisco IOS-XE**: the Optics table is read from `Cisco-IOS-XE-transceiver-oper` over RESTCONF: Rx and Tx power, the temperature and the limits the transceiver reports, for each present transceiver, one set per channel for a transceiver with lanes. Written against the real answer of a C9300L-48UXG-4X on 17.18.4.
+
+### Fixed
+- IOS-XE gave nothing in Optics because a transceiver's light is not in the environment sensors, and a sensor whose name says "power" was taken for a power supply. A sensor in dBm, or named for a transceiver, an SFP, a QSFP or an optic, is now an optic whatever else its name says.
+- AOS-CX showed only temperatures, and 0 °C for empty cages. The light is now found by the words in the keys of the module's `pm_info` (`rx`/`tx` with `power`, `temperature`, with `low`/`high` and `alarm`/`warn` for the limits; a list or one key for each lane), not by two exact names. If a port has a module but no light reading is found, **one line goes to the log (Monitor ▸ Log)** with the key names of that module (and the values of the ones about light and temperature, not its serial number), so the names can be taught if they are still not found.
+- A reading of -40 dBm or below (the floor of what a transceiver measures: no light, or no monitoring) is no reading; a temperature of 0 with no light is an empty cage. Limits that span nothing (equal or crossed, as IOS-XE gives -40.04 for all four) are ignored, so they raise nothing.
+- A transceiver's temperature is named for the transceiver, not for its first lane.
+
+### Verified
+- IOS-XE: a test with the shape of the real answer (a copper SFP with no light, one with light and limits, a QSFP with two channels, an empty cage). The two RESTCONF reads of that switch were made with GET only.
+
+### Not verified
+- AOS-CX is still unseen: the key-word read may still not find the light on your switch; the log line will say what the module calls it.
+
 ## [v346] - 2026-12-16 — Transceiver light from EOS, NX-OS, AOS-CX and Junos
 
 ### Added

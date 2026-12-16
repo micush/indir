@@ -2,12 +2,15 @@ package device
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // Transceiver light (digital optical monitoring) of the switches that give it in their own API.  Every platform ends in the same
@@ -20,6 +23,14 @@ import (
 type opticLimits struct{ LoAl, LoWn, HiWn, HiAl *float64 }
 
 func (l opticLimits) state(v float64) string {
+	// a pair of limits that do not span anything (equal, or crossed: IOS-XE gives -40.04 for all four of a transceiver that has none)
+	// says nothing
+	if l.LoAl != nil && l.HiAl != nil && *l.LoAl >= *l.HiAl {
+		l.LoAl, l.HiAl = nil, nil
+	}
+	if l.LoWn != nil && l.HiWn != nil && *l.LoWn >= *l.HiWn {
+		l.LoWn, l.HiWn = nil, nil
+	}
 	switch {
 	case l.LoAl != nil && v <= *l.LoAl, l.HiAl != nil && v >= *l.HiAl:
 		return "critical"
@@ -89,12 +100,30 @@ func (o opticLane) sensors() []Sensor {
 	}
 	add := func(what, units string, v *float64, l opticLimits) {
 		if v != nil {
-			out = append(out, Sensor{Name: o.Name + " " + what, Kind: "optic", Units: units, Reading: v, State: worse(l.state(*v), o.Flag)})
+			name := o.Name
+			if what == "temperature" { // the transceiver's, not a lane's
+				if i := strings.LastIndex(name, " lane "); i > 0 {
+					name = name[:i]
+				}
+			}
+			out = append(out, Sensor{Name: name + " " + what, Kind: "optic", Units: units, Reading: v, State: worse(l.state(*v), o.Flag)})
 		}
 	}
-	add("Rx power", "dBm", o.Rx, o.RxL)
-	add("Tx power", "dBm", o.Tx, o.TxL)
-	add("temperature", "°C", o.Temp, o.TmpL)
+	// -40 dBm and below is the floor of what a transceiver can measure: no light (or no monitoring), not a reading
+	rx, tx := o.Rx, o.Tx
+	if rx != nil && *rx <= -40 {
+		rx = nil
+	}
+	if tx != nil && *tx <= -40 {
+		tx = nil
+	}
+	temp := o.Temp
+	if temp != nil && *temp == 0 && rx == nil && tx == nil { // an empty cage
+		temp = nil
+	}
+	add("Rx power", "dBm", rx, o.RxL)
+	add("Tx power", "dBm", tx, o.TxL)
+	add("temperature", "°C", temp, o.TmpL)
 	return out
 }
 
@@ -259,24 +288,11 @@ func (a *aoscx) optics(ctx context.Context) []Sensor {
 		if pm == nil {
 			continue
 		}
-		lim := func(base string) func(int) opticLimits {
-			get := func(k ...string) []*float64 {
-				for _, x := range k {
-					if v, ok := pm[base+"_"+x]; ok {
-						return opticSeries(v)
-					}
-				}
-				return nil
-			}
-			lo, lw, hw, ha := get("low_alarm"), get("low_warning", "low_warn"), get("high_warning", "high_warn"), get("high_alarm")
-			if lo == nil && lw == nil && hw == nil && ha == nil {
-				return nil
-			}
-			return func(i int) opticLimits {
-				return opticLimits{LoAl: at(lo, i), LoWn: at(lw, i), HiWn: at(hw, i), HiAl: at(ha, i)}
-			}
+		ls := scanOptic(name, pm)
+		if !hasLight(ls) {
+			noteNoLight("aoscx", name, pm)
 		}
-		lanes = append(lanes, lanesOf(name, pm["rx_power"], pm["tx_power"], pm["temperature"], lim("rx_power"), lim("tx_power"), lim("temperature"))...)
+		lanes = append(lanes, ls...)
 	}
 	return opticSensors(lanes)
 }
@@ -346,4 +362,169 @@ func junCelsius2(m map[string]any) (float64, bool) {
 		}
 	}
 	return junNum(jv(m, "module-temperature"))
+}
+
+// ---- a device that words its transceiver keys its own way: found by the words in them ----
+
+var (
+	optHiRE  = regexp.MustCompile(`(^|[^a-z])(high|hi|upper|max)([^a-z]|$)`)
+	optLoRE  = regexp.MustCompile(`(^|[^a-z])(low|lo|lower|min)([^a-z]|$)`)
+	optNoRE  = regexp.MustCompile(`status|flag|state|bias|volt|vcc|current|supported|type|los|fault`)
+	optLimRE = regexp.MustCompile(`alarm|warn|thresh|limit`)
+)
+
+// scanOptic reads one transceiver out of an object whose keys name the light: rx_power, tx_power, temperature, with
+// rx_power_low_alarm and the like as the limits; one value or a list or map of lanes for each.
+func scanOptic(port string, m map[string]any) []opticLane {
+	type kind struct {
+		val                    []any
+		loAl, loWn, hiWn, hiAl any
+	}
+	ks := map[string]*kind{"rx": {}, "tx": {}, "temp": {}}
+	for _, k := range sortedKeys(m) {
+		l := strings.ToLower(k)
+		if optNoRE.MatchString(l) && !optLimRE.MatchString(l) {
+			continue
+		}
+		base := ""
+		switch {
+		case strings.Contains(l, "rx") && strings.Contains(l, "pow"):
+			base = "rx"
+		case strings.Contains(l, "tx") && strings.Contains(l, "pow"):
+			base = "tx"
+		case strings.Contains(l, "temp"):
+			base = "temp"
+		default:
+			continue
+		}
+		x := ks[base]
+		if !optLimRE.MatchString(l) {
+			x.val = append(x.val, m[k])
+			continue
+		}
+		alarm := strings.Contains(l, "alarm")
+		switch {
+		case optHiRE.MatchString(l) && alarm:
+			x.hiAl = m[k]
+		case optHiRE.MatchString(l):
+			x.hiWn = m[k]
+		case optLoRE.MatchString(l) && alarm:
+			x.loAl = m[k]
+		case optLoRE.MatchString(l):
+			x.loWn = m[k]
+		}
+	}
+	val := func(b string) any {
+		switch v := ks[b].val; len(v) {
+		case 0:
+			return nil
+		case 1:
+			return v[0]
+		default:
+			return v // several keys (one for each lane): the lanes in key order
+		}
+	}
+	lim := func(b string) func(int) opticLimits {
+		x := ks[b]
+		if x.loAl == nil && x.loWn == nil && x.hiWn == nil && x.hiAl == nil {
+			return nil
+		}
+		la, lw, hw, ha := opticSeries(x.loAl), opticSeries(x.loWn), opticSeries(x.hiWn), opticSeries(x.hiAl)
+		return func(i int) opticLimits {
+			return opticLimits{LoAl: at(la, i), LoWn: at(lw, i), HiWn: at(hw, i), HiAl: at(ha, i)}
+		}
+	}
+	return lanesOf(port, val("rx"), val("tx"), val("temp"), lim("rx"), lim("tx"), lim("temp"))
+}
+
+func hasLight(ls []opticLane) bool {
+	for _, l := range ls {
+		if l.Rx != nil || l.Tx != nil {
+			return true
+		}
+	}
+	return false
+}
+
+var (
+	noLightMu   sync.Mutex
+	noLightSeen = map[string]bool{}
+)
+
+// noteNoLight says once in the log that a transceiver object has no light reading we could find, with the names of its keys (and
+// the values of the ones about light and temperature, not the serial number and the like), so the names can be taught.
+func noteNoLight(driver, port string, m map[string]any) {
+	noLightMu.Lock()
+	defer noLightMu.Unlock()
+	if noLightSeen[driver] {
+		return
+	}
+	noLightSeen[driver] = true
+	var parts []string
+	for _, k := range sortedKeys(m) {
+		l := strings.ToLower(k)
+		if strings.Contains(l, "pow") || strings.Contains(l, "temp") || strings.Contains(l, "rx") || strings.Contains(l, "tx") || strings.Contains(l, "lane") || strings.Contains(l, "dom") || strings.Contains(l, "diag") {
+			b, _ := json.Marshal(m[k])
+			if len(b) > 120 {
+				b = append(b[:120], "..."...)
+			}
+			parts = append(parts, k+"="+string(b))
+		} else {
+			parts = append(parts, k)
+		}
+	}
+	slog.Warn(fmt.Sprintf("%s: port %s has a transceiver but no light reading was found in its keys: %s", driver, port, strings.Join(parts, ", ")))
+}
+
+// ---- Cisco IOS-XE: Cisco-IOS-XE-transceiver-oper ----
+
+func (x *iosxe) optics(ctx context.Context) []Sensor {
+	v, err := x.get(ctx, "Cisco-IOS-XE-transceiver-oper:transceiver-oper-data/transceiver")
+	if err != nil || v == nil {
+		return nil
+	}
+	pair := func(m any) any { // {"instant": "-3.1", "avg": "-3.2", ...}
+		r, _ := m.(map[string]any)
+		return firstNonNil(r["instant"], r["avg"])
+	}
+	thold := func(m any) opticLimits {
+		r, _ := m.(map[string]any)
+		return opticLimits{LoAl: optPtr(r["low-alarm"]), LoWn: optPtr(r["low-warn"]), HiWn: optPtr(r["high-warn"]), HiAl: optPtr(r["high-alarm"])}
+	}
+	var lanes []opticLane
+	for _, r := range rows(v) {
+		name := str(r["name"])
+		if p, ok := r["present"].(bool); name == "" || ok && !p {
+			continue
+		}
+		rl, tl, ml := thold(r["ip-thold"]), thold(r["op-thold"]), thold(r["int-temp-thold"])
+		// a transceiver with lanes gives its light for each channel; one without gives it on the transceiver itself
+		var chans []opticLane
+		for _, c := range rows(r["xcvr-physical-channel"]) {
+			rx, tx := optPtr(pair(c["input-power"])), optPtr(pair(c["output-power"]))
+			if rx != nil || tx != nil {
+				chans = append(chans, opticLane{Rx: rx, Tx: tx, RxL: rl, TxL: tl})
+			}
+		}
+		if len(chans) > 1 {
+			for i := range chans {
+				chans[i].Name = laneName(name, i, len(chans))
+			}
+			chans[0].Temp, chans[0].TmpL = optPtr(r["internal-temp"]), ml
+			lanes = append(lanes, chans...)
+			continue
+		}
+		lanes = append(lanes, opticLane{Name: name, Rx: optPtr(pair(r["input-power"])), Tx: optPtr(pair(r["output-power"])), Temp: optPtr(r["internal-temp"]),
+			RxL: rl, TxL: tl, TmpL: ml})
+	}
+	return opticSensors(lanes)
+}
+
+func firstNonNil(v ...any) any {
+	for _, x := range v {
+		if x != nil {
+			return x
+		}
+	}
+	return nil
 }

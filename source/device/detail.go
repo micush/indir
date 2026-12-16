@@ -420,6 +420,8 @@ func pct(used, total int64) float64 {
 func sensorKind(name, units string) string {
 	n := strings.ToLower(name + " " + units)
 	switch {
+	case strings.Contains(n, "dbm") || strings.Contains(n, "transceiver") || strings.Contains(n, "sfp") || strings.Contains(n, "qsfp") || strings.Contains(n, "optic"):
+		return "optic" // the light of a transceiver is not a power supply because its name says "power"
 	case strings.Contains(n, "fan"):
 		return "fan"
 	case strings.Contains(n, "psu") || strings.Contains(n, "power") || strings.Contains(n, " ps") || strings.HasPrefix(n, "ps"):

@@ -332,6 +332,7 @@ func (x *iosxe) Resources(ctx context.Context) (Resources, error) {
 		}
 		out.Sensors = append(out.Sensors, s)
 	}
+	out.Sensors = append(out.Sensors, x.optics(ctx)...)
 	return out, nil
 }
 
