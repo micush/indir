@@ -1,5 +1,16 @@
 # Changelog
 
+## [v348] - 2026-12-16 — Optical power moves to the interface charts
+
+### Changed
+- The **Optics** table and the "Receive power, the weakest" chart are gone from the Health tab. A transceiver's light is now charted with its interface: click an interface on the Interfaces tab and its charts (traffic, link use, errors, discards) gain **Optical power** (Rx and Tx in dBm over the time range, a line for each lane of a multi-lane transceiver) and **Transceiver temperature**, when the port's transceiver reports them. The readings, the history behind the charts and the alert **Transceiver light out of range** are as they were.
+
+### Verified
+- `node --check`; the Go checks are unchanged by this release.
+
+### Not verified
+- Not seen in a browser. A transceiver whose sensor name does not start with its port's name (Juniper over SNMP names it by the interface label) has no chart.
+
 ## [v347] - 2026-12-16 — Transceiver light on IOS-XE, and AOS-CX found by the words in its keys
 
 ### Added
