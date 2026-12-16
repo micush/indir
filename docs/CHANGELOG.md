@@ -1,5 +1,17 @@
 # Changelog
 
+## [v344] - 2026-12-15 — Each device rule counts its own readings
+
+### Fixed
+- v343 counted a device's polls, but several parts of a device are read less often than it is polled (the routing sessions, the resources behind fans, power supplies, temperatures, disk, CPU and memory, the interfaces, the services, the members of a cloud organization, the port checks). A poll that carried an older reading along counted it again. Every rule about a device now counts its own reading once, by the time that reading was taken (the SLA probes, the device answering and answering only in part are read on every poll). So "3 in a row" is three readings that came back bad one after another, and "2 good" is two that came back good.
+- The rules that take no reading from a device (the node, the cluster, the gateways, the host) still count each look the alert engine takes, every 15 seconds.
+
+### Verified
+- Tests: a session read at one time and carried along by a later poll reports the time of its own reading; the SLA probe and the device itself report the poll's.
+
+### Not verified
+- Not run against a live device.
+
 ## [v343] - 2026-12-15 — Alert rules count polls, not looks
 
 ### Fixed

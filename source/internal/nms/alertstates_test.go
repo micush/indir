@@ -112,3 +112,18 @@ func TestAlertStatesCarryThePollTime(t *testing.T) {
 		}
 	}
 }
+
+// A part that a poll does not read again keeps the time of its own reading: the rule counts it once.
+func TestAlertStatesCarryTheTimeOfTheirOwnReading(t *testing.T) {
+	s := &Service{devs: map[string]*devState{}, owner: map[string]string{"r": "n1"}, selfID: "n1"}
+	s.devs["r"] = &devState{last: &Snapshot{Device: "r", Status: "ok", At: 9000,
+		Peers: &device.PeerReport{Peers: []device.Peer{{Protocol: "bgp", Address: "10.0.0.1", State: "Idle"}}}, PeersAt: 8700,
+		Probes: []device.Probe{{ID: "p1", State: "fail"}}, ProbesAt: 9000}}
+	got := map[string]int64{}
+	for _, a := range s.AlertStates() {
+		got[a.Rule] = a.At
+	}
+	if got["device_session_down"] != 8700 || got["device_probe_failing"] != 9000 || got["device_down"] != 9000 {
+		t.Errorf("poll times: %v", got)
+	}
+}

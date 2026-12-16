@@ -700,6 +700,33 @@ func partOK(state string) bool {
 	return partGood[k]
 }
 
+// readAt is when the part of the snapshot a rule reads was last read: a part that a poll does not read again (the sessions, the
+// resources and so on are read less often than the device is polled) keeps the time of its own reading, so that a rule counts
+// that reading once, not once for every poll that carries it along.
+func (sn *Snapshot) readAt(rule string) int64 {
+	at := sn.At
+	switch rule {
+	case "device_probe_failing":
+		at = sn.ProbesAt
+	case "device_port_closed":
+		at = sn.PortChecksAt
+	case "device_interface_down":
+		at = sn.PortsAt
+	case "device_session_down", "device_bfd_down":
+		at = sn.PeersAt
+	case "device_part_failed", "device_temp_high", "device_disk_high", "device_cpu_high", "device_memory_high":
+		at = sn.ResAt
+	case "device_service_down":
+		at = sn.ServicesAt
+	case "device_member_down", "device_member_alerting":
+		at = sn.MembersAt
+	}
+	if at == 0 {
+		return sn.At
+	}
+	return at
+}
+
 // AlertStates are the alert rules' readings of the devices this node polls: whether each answers, its routing sessions, its
 // power supplies, fans and sensors, its probes, its CPU and memory, and its interfaces that have a description (a port someone
 // named is one that matters; that rule is off unless switched on).
@@ -768,7 +795,7 @@ func (s *Service) AlertStates() []AlertState {
 	stamp := func() { // what a device's poll gave carries the time of that poll
 		if prev != nil {
 			for i := from; i < len(out); i++ {
-				out[i].At = prev.At
+				out[i].At = prev.readAt(out[i].Rule)
 			}
 		}
 	}
