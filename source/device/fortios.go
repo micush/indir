@@ -296,6 +296,7 @@ func (f *fortios) firewallIn(ctx context.Context) (Firewall, error) {
 func (f *fortios) Resources(ctx context.Context) (Resources, error) {
 	d, err := gather([]part{
 		{"resource_usage", "/api/v2/monitor/system/resource/usage"},
+		{"performance", "/api/v2/monitor/system/performance/status"},
 		{"sensors", "/api/v2/monitor/system/sensor-info"},
 	}, func(p string) (any, error) { return f.results(ctx, p) })
 	out := Resources{Details: d}
@@ -326,6 +327,15 @@ func (f *fortios) Resources(ctx context.Context) (Resources, error) {
 		if c, ok := cur(u["disk"]); ok {
 			out.Storage = []Storage{{Name: "disk", UsedPercent: c}}
 		}
+	}
+	// monitor/system/resource/usage gives a CPU figure that runs far below what the GUI and SNMP show (56% against 96% on a FG100F
+	// with every core 3-5% idle), so the load is 100 minus the idle of monitor/system/performance/status, the counters `get system
+	// performance status` and the GUI read.  resource/usage stays the answer where a release has no performance/status.
+	if c, ok := fortiBusy(d.Protocols["performance"]); ok {
+		if out.CPU == nil {
+			out.CPU = &CPU{}
+		}
+		out.CPU.Now = c
 	}
 	for _, r := range rows(d.Protocols["sensors"]) {
 		name := str(r["name"])
@@ -838,4 +848,42 @@ func (f *fortios) Wireless(ctx context.Context) (Wireless, error) {
 		return Wireless{}, err
 	}
 	return Wireless(mergeRouting(per, names)), err
+}
+
+// fortiBusy is the CPU load from monitor/system/performance/status: 100 minus the overall idle percentage (the sum of user, system,
+// nice and iowait when the answer gives no idle), else the same over the cores' average.
+func fortiBusy(v any) (float64, bool) {
+	m, _ := v.(map[string]any)
+	cpu, _ := m["cpu"].(map[string]any)
+	if cpu == nil {
+		return 0, false
+	}
+	busy := func(c map[string]any) (float64, bool) {
+		if _, has := c["idle"]; has {
+			b := 100 - flt(c["idle"])
+			if b < 0 {
+				b = 0
+			}
+			return round1(b), true
+		}
+		if _, has := c["user"]; has {
+			return round1(flt(c["user"]) + flt(c["system"]) + flt(c["nice"]) + flt(c["iowait"])), true
+		}
+		return 0, false
+	}
+	if b, ok := busy(cpu); ok {
+		return b, true
+	}
+	var sum float64
+	var n int
+	for _, c := range rows(cpu["cores"]) {
+		if b, ok := busy(c); ok {
+			sum += b
+			n++
+		}
+	}
+	if n == 0 {
+		return 0, false
+	}
+	return round1(sum / float64(n)), true
 }

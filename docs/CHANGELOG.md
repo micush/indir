@@ -1,5 +1,20 @@
 # Changelog
 
+## [v350] - 2026-12-16 — Real FortiGate CPU, and transceiver light from CISCO-ENTITY-SENSOR-MIB
+
+### Fixed
+- **FortiGate CPU read about 40 points low.** `Resources()` (`source/device/fortios.go`) took the CPU from `monitor/system/resource/usage`, which on `nptxinetutm01` (FG100F, FortiOS 7.4.11) said 56-64% while the FortiGate's own GUI and Observium (SNMP) said 96%. The device's raw per-core counters (`monitor/system/performance/status`) showed every core 2-5% idle (user 75, system 21), so the GUI and Observium were right. The CPU is now 100 minus the overall idle of `performance/status` (or the cores' average when no overall figure is given); `resource/usage` is still the answer on a release that has no `performance/status`, which then shows under `details.unavailable`. Memory and disk still come from `resource/usage`. `CPU.Level()`, which the graphs and alert rules use, builds on this figure, so a FortiGate's numbers and alerts will rise to the real load.
+- **Transceiver light missing on Cisco IOS and IOS-XE devices read over SNMP.** The poller read only ENTITY-SENSOR-MIB (`1.3.6.1.2.1.99`), which these switches leave empty; they keep their sensors, the transceivers' light among them, in CISCO-ENTITY-SENSOR-MIB `entSensorValueTable` (`1.3.6.1.4.1.9.9.91.1.1.1.1`, same type, scale, precision and status numbers). `entitySensors` (`snmpnms.go`) now falls back to that table when the standard one answers nothing, and the v349 naming and threshold code applies to what it finds. AOS-CX and RESTCONF IOS-XE were not affected: they read the switch's own API.
+
+### Verified
+- Read-only, against live devices (not through this code): `nptxinetutm01`'s `performance/status` (per-core idle 2-5%) and `resource/usage` (56-64%) side by side with the FortiGate's GUI, which shows 96%; and on `nptxoobswi108` (WS-C2960XR, platform ios, SNMP) a walk of `1.3.6.1.2.1.99.1.1.1.1` (empty) and of `1.3.6.1.4.1.9.9.91.1.1.1.1.1` and `.4` (five sensors: type 8, 4, 5, 14, 14, with values 377, 328, 58, -22, -20: an SFP's temperature, voltage, current, Tx and Rx power).
+- New tests: `TestFortiOSCPUFromPerformanceStatus` (overall idle, cores' average, no `performance/status`) and `TestSNMPCiscoEntitySensorOptics` (an agent that has only the Cisco table: Rx, Tx and temperature come out as optic sensors).
+
+### Not verified
+- **The Go checks were not run for this release.** The session had no Go toolchain and no network, so `gofmt -l .`, `go build`, `go vet ./...`, `go test -race -count=1 ./...`, `CGO_ENABLED=0 go vet` and `go test`, and the cross-compiles for linux/amd64, arm64, arm, 386 and riscv64 were not run, and neither were the two new tests. Run them before deploying.
+- Not polled through indir on a real FortiGate or switch yet: the live reads above were made with the netdir tools, not with this build. Whether the 2960S units answer CISCO-ENTITY-SENSOR-MIB the same way as the 2960XR was not checked, nor a transceiver in alarm.
+- Why `resource/usage` runs so far below the real load is not known.
+
 ## [v349] - 2026-12-16 — Transceiver light for devices read over SNMP
 
 ### Fixed

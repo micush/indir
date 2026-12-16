@@ -239,3 +239,32 @@ func TestCheckAPIPathMCP(t *testing.T) {
 		}
 	}
 }
+
+// the FortiGate's resource/usage CPU (56%) is far below its real load; the load is 100 minus the idle of performance/status
+func TestFortiOSCPUFromPerformanceStatus(t *testing.T) {
+	perf := `{"status":"success","results":{"cpu":{"idle":4,"iowait":0,"nice":0,"system":21,"user":75,"cores":[{"idle":5,"system":19,"user":76},{"idle":3,"system":27,"user":70}]},"mem":{"total":8}}}`
+	for _, c := range []struct {
+		name string
+		perf string
+		want float64
+	}{
+		{"idle given", perf, 96},
+		{"no overall idle: the cores' average", `{"status":"success","results":{"cpu":{"cores":[{"idle":5,"user":76,"system":19},{"idle":3,"user":70,"system":27}]}}}`, 96},
+		{"no performance/status: resource/usage as before", "", 14},
+	} {
+		routes := map[string]string{
+			"/api/v2/monitor/system/resource/usage": `{"status":"success","results":{"cpu":[{"current":14}],"mem":[{"current":41}],"disk":[{"current":6}]}}`,
+			"/api/v2/monitor/system/sensor-info":    `{"status":"success","results":[]}`,
+		}
+		if c.perf != "" {
+			routes["/api/v2/monitor/system/performance/status"] = c.perf
+		}
+		d, _ := stub(t, nil, routes)
+		d.Platform = "fortios"
+		drv := open(t, d, Credential{Token: "t"})
+		r, err := drv.(Resourcer).Resources(context.Background())
+		if err != nil || r.CPU == nil || r.CPU.Now != c.want || r.Memory[0].UsedPercent != 41 {
+			t.Errorf("%s: %v %+v (want cpu %v)", c.name, err, r.CPU, c.want)
+		}
+	}
+}

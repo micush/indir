@@ -122,6 +122,13 @@ const (
 	oSensPrec  = "1.3.6.1.2.1.99.1.1.1.3"
 	oSensValue = "1.3.6.1.2.1.99.1.1.1.4"
 	oSensOper  = "1.3.6.1.2.1.99.1.1.1.5"
+	// CISCO-ENTITY-SENSOR-MIB entSensorValueTable (indexed by entPhysicalIndex): what IOS and IOS-XE switches give their transceiver
+	// light (DOM) in; they leave ENTITY-SENSOR-MIB's entPhySensorTable empty.  Same type, scale and status numbers.
+	oCSensType  = "1.3.6.1.4.1.9.9.91.1.1.1.1.1"
+	oCSensScale = "1.3.6.1.4.1.9.9.91.1.1.1.1.2"
+	oCSensPrec  = "1.3.6.1.4.1.9.9.91.1.1.1.1.3"
+	oCSensValue = "1.3.6.1.4.1.9.9.91.1.1.1.1.4"
+	oCSensOper  = "1.3.6.1.4.1.9.9.91.1.1.1.1.5"
 	// CISCO-ENVMON-MIB
 	oEnvTempDescr = "1.3.6.1.4.1.9.9.13.1.3.1.2"
 	oEnvTempValue = "1.3.6.1.4.1.9.9.13.1.3.1.3"
@@ -303,12 +310,19 @@ func hasCiscoPools(m []Memory) bool {
 
 // entitySensors reads ENTITY-SENSOR-MIB: each sensor's name is the entPhysicalName of the same index.
 func (i *ios) entitySensors(ctx context.Context) []Sensor {
-	types, _ := i.c.column(ctx, oSensType)
+	// RFC 3433 first; a Cisco IOS or IOS-XE switch answers nothing there and keeps its sensors (the transceivers' light among them)
+	// in CISCO-ENTITY-SENSOR-MIB, whose columns and numbers are the same.
+	oType, oScale, oPrec, oValue, oOper := oSensType, oSensScale, oSensPrec, oSensValue, oSensOper
+	types, _ := i.c.column(ctx, oType)
+	if len(types) == 0 {
+		oType, oScale, oPrec, oValue, oOper = oCSensType, oCSensScale, oCSensPrec, oCSensValue, oCSensOper
+		types, _ = i.c.column(ctx, oType)
+	}
 	if len(types) == 0 {
 		return nil
 	}
 	col := func(o string) map[string]snmpVar { m, _ := i.c.column(ctx, o); return m }
-	scale, prec, val, oper, names, descr, class := col(oSensScale), col(oSensPrec), col(oSensValue), col(oSensOper), col(oEntName), col(oEntDescr), col(oEntClass)
+	scale, prec, val, oper, names, descr, class := col(oScale), col(oPrec), col(oValue), col(oOper), col(oEntName), col(oEntDescr), col(oEntClass)
 	var out []Sensor
 	var optic []int // the positions of the transceiver sensors, and their indexes
 	var optKeys []string

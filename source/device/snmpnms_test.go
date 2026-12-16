@@ -158,3 +158,38 @@ func TestSNMPSystemMemory(t *testing.T) {
 		t.Errorf("device memory %.1f%%, want 48%%", v)
 	}
 }
+
+// a Catalyst answers nothing in ENTITY-SENSOR-MIB and keeps its transceiver's light in CISCO-ENTITY-SENSOR-MIB
+func TestSNMPCiscoEntitySensorOptics(t *testing.T) {
+	m := iosMIB()
+	m = append(m,
+		vInt(oEntClass+".1063", 8), vStr(oEntName+".1063", "GigabitEthernet1/0/49 Module Temperature Sensor"),
+		vInt(oEntClass+".1066", 8), vStr(oEntName+".1066", "GigabitEthernet1/0/49 Transmit Power Sensor"),
+		vInt(oEntClass+".1067", 8), vStr(oEntName+".1067", "GigabitEthernet1/0/49 Receive Power Sensor"),
+		vInt(oCSensType+".1063", 8), vInt(oCSensScale+".1063", 9), vInt(oCSensPrec+".1063", 1), vInt(oCSensValue+".1063", 377), vInt(oCSensOper+".1063", 1),
+		vInt(oCSensType+".1066", 14), vInt(oCSensScale+".1066", 9), vInt(oCSensPrec+".1066", 1), vInt(oCSensValue+".1066", -22), vInt(oCSensOper+".1066", 1),
+		vInt(oCSensType+".1067", 14), vInt(oCSensScale+".1067", 9), vInt(oCSensPrec+".1067", 1), vInt(oCSensValue+".1067", -20), vInt(oCSensOper+".1067", 1),
+	)
+	sort.Slice(m, func(i, j int) bool { return oidLess(m[i].OID, m[j].OID) })
+	a := &testAgent{mib: m, comm: "ro-comm-7q2x"}
+	drv, err := Open(iosDevice(startAgent(t, a)), Credential{Name: "x", Token: "ro-comm-7q2x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { drv.Close(context.Background()) })
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	t.Cleanup(cancel)
+	r, err := drv.(Resourcer).Resources(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	by := map[string]Sensor{}
+	for _, s := range r.Sensors {
+		by[s.Name] = s
+	}
+	for name, want := range map[string]float64{"GigabitEthernet1/0/49 Rx power": -2, "GigabitEthernet1/0/49 Tx power": -2.2, "GigabitEthernet1/0/49 temperature": 37.7} {
+		if s := by[name]; s.Kind != "optic" || s.Reading == nil || *s.Reading != want {
+			t.Errorf("%s: %+v (all: %+v)", name, s, r.Sensors)
+		}
+	}
+}
