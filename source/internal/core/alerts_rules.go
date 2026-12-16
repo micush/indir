@@ -20,6 +20,7 @@ var AlertDefs = []alertDef{
 	{ID: "device_temp_high", Title: "Device temperature high", Subject: "sensor", Kind: "value", Sev: "warning", On: true, Unit: "°C", Thresh: 75, ForMin: 10, Go: "devices"},
 	{ID: "device_rebooted", Title: "Device restarted", Subject: "device", Kind: "value", Sev: "info", On: true, Unit: "min since start", Below: true, Thresh: 15, ForMin: 0, Go: "devices"},
 	{ID: "node_poll_late", Title: "Polling running late", Subject: "", Kind: "value", Sev: "warning", On: true, Unit: "s late", Thresh: 120, ForMin: 10, Go: "host"},
+	{ID: "device_optic", Title: "Transceiver light out of range", Subject: "transceiver", Kind: "updown", Sev: "warning", On: true, DefMode: "minutes", DefAfter: 5, Go: "devices"},
 	{ID: "device_part_failed", Title: "Power supply, fan or sensor failed", Subject: "part", Kind: "updown", Sev: "critical", On: true, DefMode: "minutes", DefAfter: 2, Go: "devices"},
 	{ID: "device_member_down", Title: "Meraki device offline", Subject: "member", Kind: "updown", Sev: "critical", On: true, DefMode: "minutes", DefAfter: 2, Go: "devices"},
 	{ID: "device_member_alerting", Title: "Meraki device alerting", Subject: "member", Kind: "updown", Sev: "warning", On: true, DefMode: "minutes", DefAfter: 2, Go: "devices"},

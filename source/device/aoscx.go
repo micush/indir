@@ -900,6 +900,7 @@ func (a *aoscx) resourcesFull(ctx context.Context, key string) (Resources, error
 			out.Sensors = append(out.Sensors, sn)
 		}
 	}
+	out.Sensors = append(out.Sensors, a.optics(ctx)...)
 	if cpuSub != "" {
 		cxResCaches.Lock()
 		cxResCaches.m[key] = &cxResCache{at: time.Now(), sub: cpuSub, base: cpuBase, res: out}

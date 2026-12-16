@@ -1,5 +1,23 @@
 # Changelog
 
+## [v346] - 2026-12-16 — Transceiver light from EOS, NX-OS, AOS-CX and Junos
+
+### Added
+- **Optics** (Health tab): the light of the transceivers, Rx and Tx power in dBm and the module temperature, with a state from the limits the transceiver itself reports (past an alarm limit: critical; past a warning limit: warning), now read from the devices' own APIs, not only from SNMP:
+  - **Arista EOS**: `show interfaces transceiver` and, for the limits, `show interfaces transceiver dom thresholds`.
+  - **Cisco NX-OS**: `show interface transceiver details`.
+  - **Aruba AOS-CX**: the `pm_info` of each interface.
+  - **Juniper (REST)**: `get-interface-optics-diagnostics-information`, with the lane values of a multi-lane transceiver and the alarm flags.
+  The Optics table and the chart of the weakest receivers were there already (for SNMP: Cisco and Arista entity sensors, Juniper DOM); these drivers now fill them. A transceiver with lanes gives one set per lane ("Ethernet1 lane 2 Rx power"). A read that fails or that the device does not know leaves the rest of the health as it was.
+- **Transceiver light out of range** (a warning; Configure ▸ Alerts ▸ Rules, group Devices; on; opens after 5 minutes by default): a transceiver reading past a limit of the transceiver itself. A port that is down or switched off is not reported (it has no light), so the alert closes when the link drops; the link-down rules cover that. A transceiver that gives no limits never raises it. Optic readings are no longer reported by **Power supply, fan or sensor failed** (the Juniper SNMP ones were).
+
+### Verified
+- Tests for each driver against a stand-in answer, for the number parsing and the limits, and for the alert readings.
+
+### Not verified
+- **None of the four reads has been run on a real switch.** They are written to the documented output of each platform (names of the fields and the commands), and tolerate a missing field, a value as text or with its unit, and a list of lanes. If a release words an answer differently the table stays empty for it, and the Details of the device (the raw answers) show what it said: tell me and I fix the names.
+- The AOS-CX limit names (`rx_power_low_alarm`, `rx_power_low_warning` and the like) are the least certain; without them the state is "ok" and the light is still shown.
+
 ## [v345] - 2026-12-16 — A node that did not answer goes in the log, not on the page
 
 ### Changed

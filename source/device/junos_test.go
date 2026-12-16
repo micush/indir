@@ -100,6 +100,17 @@ func junStub(t *testing.T, st *junState) Device {
 					{"filesystem-name": jd("/dev/md0"), "mounted-on": jd("/"), "used-percent": jd("8")}}}}})
 			case "/rpc/get-route-information":
 				send(J{"route-information": []J{{"route-table": []J{{"table-name": jd("inet.0"), "snmp-community": jd("SECRETCOMM")}}}}})
+			case "/rpc/get-interface-optics-diagnostics-information":
+				send(J{"interface-information": []J{{"physical-interface": []J{
+					{"name": jd("xe-0/0/0"), "optics-diagnostics": []J{{"laser-output-power-dbm": jd("-2.10"), "rx-signal-avg-optical-power-dbm": jd("-3.40"),
+						"module-temperature":                     []J{{"data": "38 degrees C / 100 degrees F", "attributes": J{"junos:celsius": "38"}}},
+						"laser-rx-power-low-alarm-threshold-dbm": jd("-14.00"), "laser-rx-power-low-warn-threshold-dbm": jd("-12.00"),
+						"laser-rx-power-high-warn-threshold-dbm": jd("0.00"), "laser-rx-power-high-alarm-threshold-dbm": jd("1.00"),
+						"laser-rx-power-low-alarm": jd("off"), "laser-rx-power-low-warn": jd("off")}}},
+					{"name": jd("et-0/0/1"), "optics-diagnostics": []J{{"optics-diagnostics-lane-values": []J{
+						{"lane-index": jd("0"), "laser-output-power-dbm": jd("-1.0"), "laser-rx-optical-power-dbm": jd("-2.0")},
+						{"lane-index": jd("1"), "laser-output-power-dbm": jd("-1.1"), "laser-rx-optical-power-dbm": jd("-30.0"), "laser-rx-power-low-alarm": jd("on")}}}}},
+					{"name": jd("ge-0/0/9")}}}}})
 			default:
 				w.WriteHeader(404)
 				send(J{"rpc-reply": []J{{"rpc-error": []J{{"error-severity": jd("error"), "error-message": jd("syntax error, unknown rpc")}}}}})

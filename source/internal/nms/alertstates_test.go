@@ -127,3 +127,37 @@ func TestAlertStatesCarryTheTimeOfTheirOwnReading(t *testing.T) {
 		t.Errorf("poll times: %v", got)
 	}
 }
+
+// A transceiver past a limit of its own is reported by its own rule, not as a failed part; a port that is down has no light to report.
+func TestAlertStatesTransceiverLight(t *testing.T) {
+	s := &Service{devs: map[string]*devState{}, owner: map[string]string{"sw": "n1"}, selfID: "n1"}
+	up, down := true, false
+	r := func(v float64) *float64 { return &v }
+	s.devs["sw"] = &devState{last: &Snapshot{Device: "sw", Status: "ok", At: 5000, ResAt: 4900,
+		Ports: []device.Port{{Interface: device.Interface{Name: "Ethernet1", AdminUp: &up, OperUp: &up}}, {Interface: device.Interface{Name: "Ethernet2", AdminUp: &up, OperUp: &down}},
+			{Interface: device.Interface{Name: "1/1/3", AdminUp: &up, OperUp: &up}}},
+		Resources: &device.Resources{Sensors: []device.Sensor{
+			{Name: "Ethernet1 Rx power", Kind: "optic", Units: "dBm", Reading: r(-22), State: "critical"},
+			{Name: "Ethernet1 Tx power", Kind: "optic", Units: "dBm", Reading: r(-2), State: "ok"},
+			{Name: "Ethernet2 Rx power", Kind: "optic", Units: "dBm", Reading: r(-40), State: "critical"},
+			{Name: "1/1/3 lane 2 Rx power", Kind: "optic", Units: "dBm", Reading: r(-12), State: "warning"},
+		}}}}
+	bad := map[string]bool{}
+	for _, a := range s.AlertStates() {
+		if a.Rule == "device_part_failed" {
+			t.Errorf("an optic was reported as a failed part: %+v", a)
+		}
+		if a.Rule == "device_optic" {
+			bad[a.Subject] = a.Bad
+			if a.At != 4900 {
+				t.Errorf("the reading time is %d", a.At)
+			}
+		}
+	}
+	if len(bad) != 3 || !bad["sw Ethernet1 Rx power"] || bad["sw Ethernet1 Tx power"] || !bad["sw 1/1/3 lane 2 Rx power"] {
+		t.Errorf("states: %v", bad)
+	}
+	if _, ok := bad["sw Ethernet2 Rx power"]; ok {
+		t.Error("a port that is down was reported")
+	}
+}

@@ -429,6 +429,7 @@ func (e *eos) Resources(ctx context.Context) (Resources, error) {
 			out.Sensors = append(out.Sensors, s)
 		}
 	}
+	out.Sensors = append(out.Sensors, e.optics(ctx)...)
 	return out, nil
 }
 

@@ -167,6 +167,7 @@ func (j *junos) Resources(ctx context.Context) (Resources, error) {
 			r.Storage = append(r.Storage, Storage{Name: mount, UsedPercent: pct})
 		}
 	}
+	r.Sensors = append(r.Sensors, j.optics(ctx)...)
 	if len(r.Details.Unavailable) == 0 {
 		r.Details.Unavailable = nil
 	}

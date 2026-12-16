@@ -700,6 +700,17 @@ func partOK(state string) bool {
 	return partGood[k]
 }
 
+// opticPortName is the port a transceiver sensor is about: "Ethernet1 Rx power" and "1/1/2 lane 3 temperature" are about "Ethernet1" and "1/1/2".
+func opticPortName(sensor string) string {
+	for _, suf := range []string{" Rx power", " Tx power", " temperature"} {
+		sensor = strings.TrimSuffix(sensor, suf)
+	}
+	if i := strings.LastIndex(sensor, " lane "); i > 0 {
+		sensor = sensor[:i]
+	}
+	return sensor
+}
+
 // readAt is when the part of the snapshot a rule reads was last read: a part that a poll does not read again (the sessions, the
 // resources and so on are read less often than the device is polled) keeps the time of its own reading, so that a rule counts
 // that reading once, not once for every poll that carries it along.
@@ -714,7 +725,7 @@ func (sn *Snapshot) readAt(rule string) int64 {
 		at = sn.PortsAt
 	case "device_session_down", "device_bfd_down":
 		at = sn.PeersAt
-	case "device_part_failed", "device_temp_high", "device_disk_high", "device_cpu_high", "device_memory_high":
+	case "device_part_failed", "device_optic", "device_temp_high", "device_disk_high", "device_cpu_high", "device_memory_high":
 		at = sn.ResAt
 	case "device_service_down":
 		at = sn.ServicesAt
@@ -833,8 +844,28 @@ func (s *Service) AlertStates() []AlertState {
 			}
 		}
 		if r := sn.Resources; r != nil {
+			// a transceiver's light and temperature against the limits the transceiver itself reports; a port that is down, or switched off,
+			// has no light to speak of, so it is not reported
+			byName := map[string]*device.Port{}
+			for i := range sn.Ports {
+				byName[sn.Ports[i].Name] = &sn.Ports[i]
+			}
 			for _, x := range r.Sensors {
-				if x.Kind == "temperature" && x.State == "" {
+				if x.Kind != "optic" || x.State == "" {
+					continue
+				}
+				if p := byName[opticPortName(x.Name)]; p != nil && (p.OperUp != nil && !*p.OperUp || p.AdminUp != nil && !*p.AdminUp) {
+					continue
+				}
+				val := ""
+				if x.Reading != nil {
+					val = fmt.Sprintf(" at %.1f %s", *x.Reading, x.Units)
+				}
+				out = append(out, AlertState{Rule: "device_optic", Subject: d + " " + x.Name, Bad: x.State != "ok",
+					Message: fmt.Sprintf("%s: %s%s is past a limit of the transceiver (%s)", d, x.Name, val, x.State)})
+			}
+			for _, x := range r.Sensors {
+				if x.Kind == "optic" || x.Kind == "temperature" && x.State == "" {
 					continue
 				}
 				out = append(out, AlertState{Rule: "device_part_failed", Subject: d + " " + x.Name, Bad: !partOK(x.State),
