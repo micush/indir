@@ -161,3 +161,14 @@ func TestAlertStatesTransceiverLight(t *testing.T) {
 		t.Error("a port that is down was reported")
 	}
 }
+
+func TestIfKeySpellings(t *testing.T) {
+	for _, p := range [][2]string{{"TenGigabitEthernet1/1/1", "Te1/1/1"}, {"GigabitEthernet1/0/2", "Gi1/0/2"}, {"HundredGigE1/0/1", "Hu1/0/1"}, {"Ethernet1/1", "Eth1/1"}, {"xe-0/0/0", "xe-0/0/0"}} {
+		if ifKey(p[0]) != ifKey(p[1]) {
+			t.Errorf("%s and %s are one port: %q %q", p[0], p[1], ifKey(p[0]), ifKey(p[1]))
+		}
+	}
+	if ifKey("Gi1/0/1") == ifKey("Te1/0/1") {
+		t.Error("two ports")
+	}
+}

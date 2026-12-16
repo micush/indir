@@ -310,6 +310,8 @@ func (i *ios) entitySensors(ctx context.Context) []Sensor {
 	col := func(o string) map[string]snmpVar { m, _ := i.c.column(ctx, o); return m }
 	scale, prec, val, oper, names, descr, class := col(oSensScale), col(oSensPrec), col(oSensValue), col(oSensOper), col(oEntName), col(oEntDescr), col(oEntClass)
 	var out []Sensor
+	var optic []int // the positions of the transceiver sensors, and their indexes
+	var optKeys []string
 	for _, k := range snmpKeys(types) {
 		t := types[k].Int
 		name := names[k].Text()
@@ -328,9 +330,92 @@ func (i *ios) entitySensors(ctx context.Context) []Sensor {
 			s.Reading = f64(round3(v))
 		}
 		s.Kind = snmpSensorKind(name, t, class[k].Int)
+		if s.Kind == "optic" {
+			if n, ok := opticSensorName(name, t == 14 || s.Units == "dBm"); ok {
+				s.Name = n
+			}
+			optic = append(optic, len(out))
+			optKeys = append(optKeys, k)
+		}
 		out = append(out, s)
 	}
+	i.opticThresholds(ctx, out, optic, optKeys)
 	return out
+}
+
+// CISCO-ENTITY-SENSOR-MIB entSensorThresholdTable, indexed by sensor and threshold: how serious the threshold is (10 minor, 20 major,
+// 30 critical) and whether the reading is past it now.
+const (
+	oThrSeverity   = "1.3.6.1.4.1.9.9.91.1.2.1.1.2"
+	oThrEvaluation = "1.3.6.1.4.1.9.9.91.1.2.1.1.5"
+)
+
+// opticThresholds gives a transceiver sensor its state from the thresholds the device itself holds for it: past a critical or
+// major one: critical; past a minor one: warning.  A device without the table leaves the state as the sensor's own status.
+func (i *ios) opticThresholds(ctx context.Context, out []Sensor, optic []int, keys []string) {
+	if len(optic) == 0 {
+		return
+	}
+	sev, _ := i.c.column(ctx, oThrSeverity)
+	eval, _ := i.c.column(ctx, oThrEvaluation)
+	if len(sev) == 0 || len(eval) == 0 {
+		return
+	}
+	for n, p := range optic {
+		worst := int64(0)
+		for tk, e := range eval {
+			if e.Int == 1 && strings.HasPrefix(tk, keys[n]+".") && sev[tk].Int > worst {
+				worst = sev[tk].Int
+			}
+		}
+		switch {
+		case worst >= 20:
+			out[p].State = "critical"
+		case worst >= 10:
+			out[p].State = "warning"
+		}
+	}
+}
+
+var (
+	optPortCut = regexp.MustCompile(`(?i)\s+(lane\b|module\b|transceiver\b|receive\b|received\b|transmit\b|transmitted\b|rx\b|tx\b|supply\b|bias\b|temperature\b|optical\b|laser\b|input\b|output\b|dom\b|sfp\b|qsfp\b)`)
+	optLaneRE  = regexp.MustCompile(`(?i)\blane\s*(\d+)`)
+	optRxRE    = regexp.MustCompile(`(?i)\b(rx|receive|received|input)\b`)
+	optTxRE    = regexp.MustCompile(`(?i)\b(tx|transmit|transmitted|output)\b`)
+)
+
+// opticSensorName names a transceiver sensor as the other drivers do: "<port> Rx power", "<port> lane 2 Tx power", "<port> temperature".
+// IOS-XE says "TenGigabitEthernet1/1/1 Receive Power Sensor", NX-OS "Ethernet1/1 Lane 1 Transceiver Receive Power Sensor".  A name with no
+// port in front of the words (or a sensor that is neither light nor temperature: voltage, bias current) is left as it is.
+func opticSensorName(name string, dbm bool) (string, bool) {
+	loc := optPortCut.FindStringIndex(name)
+	if loc == nil {
+		return name, false
+	}
+	port := strings.TrimSpace(name[:loc[0]])
+	if port == "" || !strings.ContainsAny(port, "0123456789") {
+		return name, false
+	}
+	rest := name[loc[0]:]
+	lane := ""
+	if m := optLaneRE.FindStringSubmatch(rest); m != nil {
+		lane = " lane " + m[1]
+	}
+	l := strings.ToLower(rest)
+	switch {
+	case strings.Contains(l, "volt") || strings.Contains(l, "bias") || strings.Contains(l, "current"):
+		return name, false
+	case strings.Contains(l, "temp"):
+		return port + " temperature", true
+	case strings.Contains(l, "pow") || dbm:
+		if optRxRE.MatchString(rest) {
+			return port + lane + " Rx power", true
+		}
+		if optTxRE.MatchString(rest) {
+			return port + lane + " Tx power", true
+		}
+	}
+	return name, false
 }
 
 // envmonSensors reads CISCO-ENVMON-MIB: temperatures (with readings), fans and power supplies (states).
@@ -379,9 +464,18 @@ func sensorScale(s int64) float64 {
 
 var opticNameRE = regexp.MustCompile(`(?i)transceiver|optic|\b(?:sfp|xfp|qsfp|osfp|cfp|dom)\b|sfp\+|qsfp|\blane\b|rx power|tx power|receive power|transmit power|laser`)
 
+// a name that starts with an interface (Te1/1/1, Ethernet1/1, xe-0/0/0) and goes on to its module's temperature or bias current: the
+// transceiver's own sensors, not the chassis'
+var (
+	optIfNameRE = regexp.MustCompile(`^[A-Za-z][A-Za-z-]*\d+(/\d+)+\b`)
+	optSelfRE   = regexp.MustCompile(`(?i)module temperature|bias current|supply voltage`)
+)
+
 func snmpSensorKind(name string, t, class int64) string {
 	n := strings.ToLower(name)
 	switch {
+	case t != 12 && optIfNameRE.MatchString(name) && optSelfRE.MatchString(name):
+		return "optic"
 	case t != 12 && (t == 14 || opticNameRE.MatchString(name)): // the light of a transceiver and its own temperature and current: the Optics list, not the chassis temperatures
 		return "optic"
 	case t == 8 || strings.Contains(n, "temp"):

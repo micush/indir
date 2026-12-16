@@ -804,6 +804,9 @@ VIEWS.devices = (() => {
   let tabSeq = 0;
   // the port a transceiver sensor is about: "Ethernet1 Rx power" and "1/1/2 lane 3 Rx power" are about "Ethernet1" and "1/1/2"
   const opticPortOf = (n) => String(n).replace(/ (Rx power|Tx power|temperature)$/, "").replace(/ lane \d+$/, "");
+  // an interface's name in one spelling: "TenGigabitEthernet1/1/1" (SNMP, ifDescr) and "Te1/1/1" (ifName) are one port
+  const IFLONG = [["tengigabitethernet", "te"], ["tengige", "te"], ["twentyfivegige", "twe"], ["fortygigabitethernet", "fo"], ["fortygige", "fo"], ["hundredgigabitethernet", "hu"], ["hundredgige", "hu"], ["twogigabitethernet", "tw"], ["gigabitethernet", "gi"], ["fastethernet", "fa"], ["ethernet", "eth"]];
+  const ifKey = (n) => { const l = String(n).trim().toLowerCase(); const p = IFLONG.find((x) => l.startsWith(x[0])); return p ? p[1] + l.slice(p[0].length) : l; };
   async function series(kind, key) {
     const r = await api("GET", "/api/nms/series?device=" + encodeURIComponent(dev) + "&kind=" + kind + (key ? "&key=" + encodeURIComponent(key) : "") + "&" + NMS.rangeQuery(kept.range));
     const miss = (r.data.node_errors || []).map((e) => e.node);
@@ -1156,14 +1159,14 @@ VIEWS.devices = (() => {
         const inB = g.col("in_bps"), outB = g.col("out_bps"), inU = g.col("in_util"), outU = g.col("out_util"), inE = g.col("in_err"), outE = g.col("out_err"), inD = g.col("in_disc"), outD = g.col("out_disc");
         const perSec = (title, a, b) => () => QCHARTS.lineChart(title, g.d, [{ label: "In", cls: "t5", values: a, text: (i) => NMS.perSec(a[i]) }, { label: "Out", cls: "t6", values: b, text: (i) => NMS.perSec(b[i]) }], { unit: "per second", floor: 1, axis: (v) => NMS.num(v, 2) });
         // a transceiver's light (and temperature) in the port's own charts: the sensors named for this port, and their history
-        const optic = ((sn.resources && sn.resources.sensors) || []).filter((x) => x.kind === "optic" && x.reading != null && opticPortOf(x.name) === kept.ifSel);
+        const optic = ((sn.resources && sn.resources.sensors) || []).filter((x) => x.kind === "optic" && x.reading != null && ifKey(opticPortOf(x.name)) === ifKey(kept.ifSel));
         let gs2 = null;
         if (optic.length) { try { gs2 = NMS.grid(await series("sensors"), pollS); } catch (_) { gs2 = null; } if (!fresh()) return; }
         const lights = optic.filter((x) => x.units === "dBm").sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })), optT = optic.find((x) => x.units !== "dBm");
         const LCLS = ["t5", "t6", "t1", "t2", "t3", "t4", "t7", "t8"];
         const lightChart = () => QCHARTS.lineChart("Optical power", gs2.d, lights.slice(0, 8).map((x, k) => {
           const v = gs2.col(x.name, (y) => Math.max(0, y + 60));   // the chart draws from 0 and takes no negative value: dBm is drawn 60 up
-          return { label: x.name.slice(kept.ifSel.length + 1).replace(/ power$/, ""), cls: LCLS[k], values: v, text: (i) => (v[i] == null || v[i] < 0 ? "–" : NMS.num(v[i] - 60, 2) + " dBm") };
+          return { label: x.name.slice(opticPortOf(x.name).length + 1).replace(/ power$/, ""), cls: LCLS[k], values: v, text: (i) => (v[i] == null || v[i] < 0 ? "–" : NMS.num(v[i] - 60, 2) + " dBm") };
         }), { unit: "dBm", floor: 60, axis: (v) => NMS.num(v - 60, 0) });
         const optTempChart = () => { const v = gs2.col(optT.name); return QCHARTS.lineChart("Transceiver temperature", gs2.d, [{ label: "Temperature", cls: "t3", values: v, text: (i) => (v[i] == null || v[i] < 0 ? "–" : NMS.num(v[i], 1) + " °C") }], { unit: "°C", floor: 10, axis: (y) => NMS.num(y, 0) }); };
         const makers = [

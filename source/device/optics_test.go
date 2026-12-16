@@ -182,3 +182,27 @@ func TestScanOptic(t *testing.T) {
 		t.Errorf("a power supply is a %s", got)
 	}
 }
+
+func TestSNMPOpticNames(t *testing.T) {
+	for in, want := range map[string]string{
+		"TenGigabitEthernet1/1/1 Receive Power Sensor":          "TenGigabitEthernet1/1/1 Rx power",
+		"TenGigabitEthernet1/1/1 Transmit Power Sensor":         "TenGigabitEthernet1/1/1 Tx power",
+		"TenGigabitEthernet1/1/1 Module Temperature Sensor":     "TenGigabitEthernet1/1/1 temperature",
+		"Ethernet1/49 Lane 2 Transceiver Receive Power Sensor":  "Ethernet1/49 lane 2 Rx power",
+		"Ethernet1/49 Lane 3 Transceiver Transmit Power Sensor": "Ethernet1/49 lane 3 Tx power",
+		"Te1/1/2 Tx Power": "Te1/1/2 Tx power",
+	} {
+		if got, ok := opticSensorName(in, true); !ok || got != want {
+			t.Errorf("%q: %q %v (want %q)", in, got, ok, want)
+		}
+	}
+	for _, in := range []string{"TenGigabitEthernet1/1/1 Supply Voltage Sensor", "Transceiver Receive Power", "Switch 1 Module Temperature Sensor"} {
+		if got, ok := opticSensorName(in, true); ok && in != "Switch 1 Module Temperature Sensor" {
+			t.Errorf("%q was renamed to %q", in, got)
+		}
+	}
+	if snmpSensorKind("Switch 1 Module Temperature Sensor", 8, 8) == "optic" || snmpSensorKind("TenGigabitEthernet1/1/1 Module Temperature Sensor", 8, 8) != "optic" ||
+		snmpSensorKind("TenGigabitEthernet1/1/1 Bias Current Sensor", 5, 8) != "optic" {
+		t.Error("the chassis' temperature is not a transceiver's")
+	}
+}

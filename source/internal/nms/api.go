@@ -700,6 +700,20 @@ func partOK(state string) bool {
 	return partGood[k]
 }
 
+var ifLong = []struct{ long, short string }{{"tengigabitethernet", "te"}, {"tengige", "te"}, {"twentyfivegige", "twe"}, {"fortygigabitethernet", "fo"}, {"fortygige", "fo"},
+	{"hundredgigabitethernet", "hu"}, {"hundredgige", "hu"}, {"twogigabitethernet", "tw"}, {"gigabitethernet", "gi"}, {"fastethernet", "fa"}, {"ethernet", "eth"}}
+
+// ifKey is an interface's name in one spelling, so that "TenGigabitEthernet1/1/1" and "Te1/1/1" are the same port.
+func ifKey(n string) string {
+	n = strings.ToLower(strings.TrimSpace(n))
+	for _, p := range ifLong {
+		if strings.HasPrefix(n, p.long) {
+			return p.short + n[len(p.long):]
+		}
+	}
+	return n
+}
+
 // opticPortName is the port a transceiver sensor is about: "Ethernet1 Rx power" and "1/1/2 lane 3 temperature" are about "Ethernet1" and "1/1/2".
 func opticPortName(sensor string) string {
 	for _, suf := range []string{" Rx power", " Tx power", " temperature"} {
@@ -848,20 +862,20 @@ func (s *Service) AlertStates() []AlertState {
 			// has no light to speak of, so it is not reported
 			byName := map[string]*device.Port{}
 			for i := range sn.Ports {
-				byName[sn.Ports[i].Name] = &sn.Ports[i]
+				byName[ifKey(sn.Ports[i].Name)] = &sn.Ports[i]
 			}
 			for _, x := range r.Sensors {
 				if x.Kind != "optic" || x.State == "" {
 					continue
 				}
-				if p := byName[opticPortName(x.Name)]; p != nil && (p.OperUp != nil && !*p.OperUp || p.AdminUp != nil && !*p.AdminUp) {
+				if p := byName[ifKey(opticPortName(x.Name))]; p != nil && (p.OperUp != nil && !*p.OperUp || p.AdminUp != nil && !*p.AdminUp) {
 					continue
 				}
 				val := ""
 				if x.Reading != nil {
 					val = fmt.Sprintf(" at %.1f %s", *x.Reading, x.Units)
 				}
-				out = append(out, AlertState{Rule: "device_optic", Subject: d + " " + x.Name, Bad: x.State != "ok",
+				out = append(out, AlertState{Rule: "device_optic", Subject: d + " " + x.Name, Bad: x.State == "critical" || x.State == "warning" || x.State == "failed", // "unavailable" is a sensor with nothing to say, not one that is bad
 					Message: fmt.Sprintf("%s: %s%s is past a limit of the transceiver (%s)", d, x.Name, val, x.State)})
 			}
 			for _, x := range r.Sensors {

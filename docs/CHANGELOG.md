@@ -1,5 +1,19 @@
 # Changelog
 
+## [v349] - 2026-12-16 — Transceiver light for devices read over SNMP
+
+### Fixed
+- A device polled over SNMP (platform ios: IOS-XE, IOS, NX-OS and Arista by SNMP, any vendor with the entity sensor MIB) had no optical power chart, because its transceiver sensors are named in the device's own words ("TenGigabitEthernet1/1/1 Receive Power Sensor", "Ethernet1/49 Lane 2 Transceiver Transmit Power Sensor") and the interface charts looked for "<port> Rx power". They are now named like those of the other drivers: "<port> Rx power", "<port> Tx power", "<port> temperature" and a lane where there is one. A transceiver's module temperature and bias current, named for its interface, are its own sensors and no longer the chassis'.
+- The chart finds the port whatever its spelling: "Te1/1/1" and "TenGigabitEthernet1/1/1", "Gi", "Fo", "Hu", "Eth" and the like are one port. The same goes for the alert's rule that a port that is down is not reported.
+- The state of an SNMP transceiver comes from the thresholds the device holds for it (CISCO-ENTITY-SENSOR-MIB: past a critical or major one: critical, past a minor one: warning), and no longer only from the sensor's own status.
+- **Transceiver light out of range** no longer opens for a sensor whose status is "unavailable" (nothing to say), only for critical, warning or failed.
+
+### Verified
+- Tests for the naming of the sensors, the classification, and the spellings of an interface.
+
+### Not verified
+- **Not run on a real IOS-XE switch over SNMP.** The names are those IOS-XE and NX-OS are known to use; a device that words them differently is left unchanged (no chart for it). The threshold table is Cisco's; other vendors keep the sensor's status.
+
 ## [v348] - 2026-12-16 — Optical power moves to the interface charts
 
 ### Changed
