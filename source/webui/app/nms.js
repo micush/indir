@@ -521,8 +521,12 @@ VIEWS.devices = (() => {
     f.login.addEventListener("change", showLogin);
     f.platform.addEventListener("change", showLogin);
     f.platform.addEventListener("change", showBk);
+    let platWas = f.platform.value;
     f.platform.addEventListener("change", () => {
-      if (!f.port.value.trim() || adding) f.port.value = portDef(f.platform.value);
+      // the port follows the platform while it is empty or still the default of the platform the form had before; a port typed stays
+      const curPort = f.port.value.trim();
+      if (!curPort || curPort === portDef(platWas)) f.port.value = portDef(f.platform.value);
+      platWas = f.platform.value;
       // a cloud service has its own address (Meraki: api.meraki.com): filled in unless you typed another
       const cur = f.address.value.trim();
       if (!cur || Object.values(SERVICE_ADDR).includes(cur)) f.address.value = SERVICE_ADDR[f.platform.value] || "";

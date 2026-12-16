@@ -408,7 +408,12 @@ function rowTable(spec, lines) {
         inp = h("select", { "aria-label": c.name }, opts.map((o) => h("option", { value: o }, PLATFORM_LABEL[o] || o)));
         if (!row.v[i]) row.v[i] = c.opts[0];
         inp.value = row.v[i];
-        inp.addEventListener("change", () => { row.v[i] = inp.value; mark(tr, row); });
+        inp.addEventListener("change", () => {
+          const was = row.v[i];
+          row.v[i] = inp.value;
+          if (spec.onPick) spec.onPick(row, i, was, tr);
+          mark(tr, row);
+        });
       } else if (c.tags) {
         inp = tagPicker((row.v[i] || "").split(/[\s,]+/), (l) => { row.v[i] = l.join(" "); mark(tr, row); }, () => (c.tagsNow ? c.tagsNow() : spec.tagsNow ? spec.tagsNow() : []), c.name);
       } else {
@@ -580,6 +585,15 @@ const ROW_TABLES = {
   // Paused (disabled) belongs to the row, not to the name: a renamed device stays paused.
   devices: {
     key: "devices", empty: "No devices.", wide: true,
+    // a new platform brings its own port, unless one was typed: the Port cell follows while it is empty or the default of the platform before
+    onPick: (row, i, was, tr) => {
+      if (i !== 1) return;
+      const cur = (row.v[3] || "").trim();
+      if (cur && cur !== portDef(was) && cur !== "443") return;   // 443 is what a cell with no port shows, not a port someone chose
+      row.v[3] = portDef(row.v[1]);
+      const box = tr.children[4] && tr.children[4].querySelector("input");   // the first cell is the row's grip
+      if (box) box.value = row.v[3];
+    },
     keep: true, multi: true, isOff: (d) => !!d.disabled, offWords: ["Pause", "Resume"], offAs: (x) => ({ ...x, disabled: true }),
     cols: [{ name: "Name", ph: "core-sw1" }, { name: "Platform", opts: PLATFORMS }, { name: "Address", ph: "10.0.0.2" }, { name: "Port", ph: "443; TCP ports: 22,80", def: "443" },
       { name: "Login", ph: "a login's name", list: "device-logins" }, { name: "Gateways", tags: true, tagsNow: () => devChoices.gateways.map(gwWord) }, { name: "Poll from", ph: "any node", list: "poll-nodes" }, { name: "Tags", ph: "site=dc1 role=core", tags: true }, { name: "Certificate", opts: ["skip check", "check"] }, { name: "Options", ph: "snmp_version=3 auth=sha256 priv=aes" }, { name: "Poll every (s)", ph: "cluster" }, { name: "Time limit (s)", ph: "cluster" }],

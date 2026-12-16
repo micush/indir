@@ -1,5 +1,13 @@
 # Changelog
 
+## [v339] - 2026-12-16 — The port follows the platform
+
+### Fixed
+- Changing a device's platform (to SNMP, say) left the old port in the box, in Configure ▸ Devices and in the Edit device dialog of the Devices page. The port now follows the platform (SNMP 161, Linux 22, WinRM 5986 and so on) while it is empty or still the default of the platform before, or the 443 an empty cell shows; a port you typed stays. The Add device dialog and the topology dialog already behaved this way, and the Edit dialog now does too.
+
+### Verified
+- In a real browser against a scratch daemon: the Configure ▸ Devices table (ping to Linux 22, to SNMP 161, a typed 1161 kept across a platform change, WinRM 5986) and the Edit device dialog (ping, Linux 22, SNMP 161, typed port kept).
+
 ## [v338] - 2026-12-15 — Alert rules for interface errors and use, temperature, restarts and late polling
 
 ### Added
