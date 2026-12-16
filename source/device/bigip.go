@@ -422,20 +422,21 @@ func f5Memory(v any) []Memory {
 	return out
 }
 
-// f5HA: this unit's failover state, "active" or "passive" (BIG-IP says ACTIVE, STANDBY, FORCED OFFLINE, ...).
+// f5HA: this unit's failover state, "active" or "passive" (BIG-IP says ACTIVE, STANDBY, OFFLINE or FORCED OFFLINE); "" when the
+// answer has none of these.  Any other status in it ("ok") is not a failover state.
 func f5HA(v any) string {
 	st := ""
 	f5Walk(v, func(_ string, f map[string]any) {
-		if s := strings.ToLower(strings.TrimSpace(str(f["status"]))); s != "" && st == "" {
+		if st != "" {
+			return
+		}
+		switch s := strings.ToLower(strings.TrimSpace(str(f["status"]))); s {
+		case "active", "offline", "forced offline":
 			st = s
+		case "standby":
+			st = "passive"
 		}
 	})
-	switch {
-	case st == "active":
-		return "active"
-	case st == "standby":
-		return "passive"
-	}
 	return st
 }
 

@@ -53,7 +53,8 @@ func Changes(old, nu *Snapshot) []Event {
 	if old.ResAt > 0 && nu.ResAt > old.ResAt && old.Resources != nil && nu.Resources != nil {
 		out = append(out, sensorChanges(old, nu)...)
 	}
-	if old.Resources != nil && nu.Resources != nil && old.Resources.HA != "" && nu.Resources.HA != "" && old.Resources.HA != nu.Resources.HA {
+	// "ok" is no HA state: an earlier version could read it off a BIG-IP in place of active or passive, and snapshots it kept have it
+	if old.Resources != nil && nu.Resources != nil && haState(old.Resources.HA) != "" && haState(nu.Resources.HA) != "" && old.Resources.HA != nu.Resources.HA {
 		out = append(out, Event{T: nu.At, Device: nu.Device, Node: nu.Node, Kind: "ha", Subject: nu.Device, From: old.Resources.HA, To: nu.Resources.HA,
 			Severity: "warn", Text: "HA state: " + old.Resources.HA + " → " + nu.Resources.HA})
 	}
@@ -86,6 +87,20 @@ func Changes(old, nu *Snapshot) []Event {
 	return out
 }
 
+func haState(s string) string {
+	if s == "ok" {
+		return ""
+	}
+	return s
+}
+
+// sortedAddrs is a port's addresses in one order: a device may hand the same ones over in another order each time.
+func sortedAddrs(a []string) []string {
+	out := append([]string(nil), a...)
+	sort.Strings(out)
+	return out
+}
+
 func operWord(p device.Port) string {
 	switch {
 	case p.AdminUp != nil && !*p.AdminUp:
@@ -115,7 +130,8 @@ func portChanges(old, nu *Snapshot) []Event {
 		if !ok {
 			continue // a new interface (a module put in, a VLAN made) is not an outage
 		}
-		if was, now := strings.Join(o.Addresses, ", "), strings.Join(p.Addresses, ", "); was != now && !(!hadV6 && onlyAddsV6(o.Addresses, p.Addresses)) {
+		oa, na := sortedAddrs(o.Addresses), sortedAddrs(p.Addresses)
+		if was, now := strings.Join(oa, ", "), strings.Join(na, ", "); was != now && !(!hadV6 && onlyAddsV6(oa, na)) {
 			out = append(out, Event{T: nu.At, Device: nu.Device, Node: nu.Node, Kind: "interface", Subject: p.Name, From: was, To: now, Severity: "info",
 				Text: "Interface " + p.Name + " addresses " + addrWords(was) + " → " + addrWords(now)})
 		}

@@ -1,5 +1,22 @@
 # Changelog
 
+## [v353] - 2026-12-16 — Fewer false events: address order, and a BIG-IP's HA state "ok"
+
+### Fixed
+- An interface whose addresses came back in another order was reported as changed. The addresses are now compared (and shown)
+  in one order.
+- A BIG-IP could report "HA state: ok → active". The driver took any `status` in the failover answer as the state; it now takes
+  only active, standby, offline and forced offline. A change from or to the "ok" already kept in a snapshot is not an event.
+
+Events recorded before this release stay in the list until they age out.
+
+### Verified
+New tests for both (each failed before the fix). `gofmt -l .` clean, `go vet ./...` and tests (`-race`, and again with
+`CGO_ENABLED=0`), the five cross-compiles, `node --check`.
+
+### Not verified
+On a real BIG-IP: where its answer says "ok" was not seen; the test uses a made-up answer.
+
 ## [v352] - 2026-12-16 — Operate ▸ History: a right-click menu instead of the row of buttons
 
 ### Changed
