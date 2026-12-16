@@ -89,3 +89,26 @@ func TestRatesBetweenFeedsTheRules(t *testing.T) {
 		t.Errorf("no error rate was worked out: %+v", r)
 	}
 }
+
+// What a device's poll gives carries the time of that poll, so that a rule counts the poll once; a node's own readings carry none.
+func TestAlertStatesCarryThePollTime(t *testing.T) {
+	s := &Service{devs: map[string]*devState{}, owner: map[string]string{"a": "n1", "b": "n1"}, selfID: "n1"}
+	s.devs["a"] = &devState{last: &Snapshot{Device: "a", Status: "bad", Detail: "timeout", At: 1111}}
+	s.devs["b"] = &devState{last: &Snapshot{Device: "b", Status: "ok", At: 2222, LateS: 130}}
+	for _, a := range s.AlertStates() {
+		switch {
+		case a.Rule == "node_poll_late":
+			if a.At != 0 {
+				t.Errorf("%s has a poll time", a.Rule)
+			}
+		case strings.HasSuffix(a.Subject, "a") && a.Subject == "a", a.Subject == "b":
+			want := int64(1111)
+			if a.Subject == "b" {
+				want = 2222
+			}
+			if a.At != want {
+				t.Errorf("%s %s: At %d, want %d", a.Rule, a.Subject, a.At, want)
+			}
+		}
+	}
+}

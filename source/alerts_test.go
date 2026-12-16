@@ -177,3 +177,36 @@ func TestAlertDetailLines(t *testing.T) {
 		t.Errorf("mail html has no list")
 	}
 }
+
+// A device that is polled once a minute is checked by the engine every 15 seconds, but a rule that counts "in a row" counts
+// polls: one poll seen on four checks is still one.
+func TestAlertCountsPollsNotChecks(t *testing.T) {
+	g := newAlertRig(t, "device_down", core.AlertRule{Mode: "in_a_row", After: 3})
+	poll := int64(1000)
+	g.e.sample = func(time.Time) []alertSample {
+		return []alertSample{{Rule: "device_down", Subject: "d1", Bad: g.bad, Message: "msg", At: poll}}
+	}
+	for p := 1; p <= 2; p++ { // two polls, each seen on four checks
+		poll += 60
+		g.step(true, 4)
+	}
+	if g.open() != 0 {
+		t.Fatal("opened after two failed polls with the rule at three in a row")
+	}
+	poll += 60
+	g.step(true, 4)
+	if g.open() != 1 {
+		t.Fatal("not open after three failed polls")
+	}
+	// two good polls close it (clear is 2 checks by default: polls, here)
+	poll += 60
+	g.step(false, 4)
+	if g.open() != 1 {
+		t.Fatal("closed after one good poll")
+	}
+	poll += 60
+	g.step(false, 4)
+	if g.open() != 0 {
+		t.Fatal("not closed after two good polls")
+	}
+}

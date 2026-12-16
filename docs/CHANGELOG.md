@@ -1,5 +1,16 @@
 # Changelog
 
+## [v343] - 2026-12-15 — Alert rules count polls, not looks
+
+### Fixed
+- A device rule set to "checks in a row" or "checks of the last N" (Device not answering and every other rule about a device that opens that way) counted every look the alert engine takes, every 15 seconds, not every poll. A device polled once a minute that failed one poll was seen as bad four times before the next poll, so "3 in a row" opened after 45 seconds, from one failed poll, and the same for "M of N" and for how many good checks close an alert. A poll is now counted once, however many times the engine sees it, for every rule about a device. "Minutes" modes were already in wall time. Rules of the node and the cluster (no poll behind them) count each look as before.
+
+### Verified
+- Tests: three polls each seen four times open a "3 in a row" rule only on the third and close it on the second good poll; a device's readings carry the time of its poll.
+
+### Not verified
+- Not run against a live device: with the default of 2 minutes down the rule was never affected, only the "in a row" and "M of N" modes.
+
 ## [v342] - 2026-12-15 — Middle-click on the busiest interfaces
 
 ### Added

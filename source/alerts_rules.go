@@ -70,7 +70,7 @@ func (e *AlertEngine) sampleNode(now time.Time) []alertSample {
 	}
 	if nms.Svc != nil { // the devices this node polls
 		for _, d := range nms.Svc.AlertStates() {
-			smp := alertSample{Rule: d.Rule, Subject: d.Subject, Message: d.Message, Bad: d.Bad, Value: d.Value, Detail: d.Detail}
+			smp := alertSample{Rule: d.Rule, Subject: d.Subject, Message: d.Message, Bad: d.Bad, Value: d.Value, Detail: d.Detail, At: d.At}
 			if def, ok := core.AlertDefByID(d.Rule); ok && def.Kind == "value" {
 				smp.Bad = valueBad(def.Below, d.Value, e.threshold(d.Rule))
 			}

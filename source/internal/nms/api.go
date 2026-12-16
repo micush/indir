@@ -679,6 +679,7 @@ type AlertState struct {
 	Rule, Subject, Message string
 	Bad                    bool
 	Value                  float64
+	At                     int64 // when the poll it was read from ran; 0 for what is not read from a poll.  A rule counts a poll once, however many checks see it
 }
 
 // partGood are the states that mean a power supply, fan or sensor is fine, or that its slot is empty, written as partOK
@@ -762,7 +763,18 @@ func (s *Service) AlertStates() []AlertState {
 		}
 		out = append(out, AlertState{Rule: "node_poll_late", Value: float64(late), Message: fmt.Sprintf("polls on this node start late: %s began %d s after it was due", who, late)})
 	}
+	from := len(out)
+	var prev *Snapshot
+	stamp := func() { // what a device's poll gave carries the time of that poll
+		if prev != nil {
+			for i := from; i < len(out); i++ {
+				out[i].At = prev.At
+			}
+		}
+	}
 	for _, sn := range snaps {
+		stamp()
+		from, prev = len(out), sn
 		d := sn.Device
 		out = append(out, AlertState{Rule: "device_down", Subject: d, Bad: sn.Status == "bad", Message: d + " is not answering: " + sn.Detail})
 		ports := func() {
@@ -873,5 +885,6 @@ func (s *Service) AlertStates() []AlertState {
 				Message: fmt.Sprintf("%s: interface %s (%s) is down", d, p.Name, p.Description)})
 		}
 	}
+	stamp()
 	return out
 }

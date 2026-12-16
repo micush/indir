@@ -84,9 +84,11 @@ type alertSample struct {
 	Rule, Subject, Message string
 	Bad                    bool
 	Value                  float64
+	At                     int64 // the poll it was read from (0: not from a poll): counted once however many checks see it
 }
 
 type alertTrack struct {
+	lastAt              int64
 	hist                []bool
 	badRun, goodRun     int
 	badSince, goodSince time.Time
@@ -292,23 +294,30 @@ func (e *AlertEngine) feedLocked(now time.Time, key string, s alertSample, r cor
 		t = &alertTrack{}
 		e.tracks[key] = t
 	}
-	t.hist = append(t.hist, s.Bad)
-	if len(t.hist) > core.AlertHistLen {
-		t.hist = t.hist[len(t.hist)-core.AlertHistLen:]
+	// A device is polled every minute or so and checked here every 15 seconds: the same poll seen again is not another reading, so
+	// "in a row" and "M of N" count polls, as the rule says.  (Minutes are wall time and need no such care.)
+	if repeat := s.At != 0 && s.At == t.lastAt; !repeat {
+		t.lastAt = s.At
+		t.hist = append(t.hist, s.Bad)
+		if len(t.hist) > core.AlertHistLen {
+			t.hist = t.hist[len(t.hist)-core.AlertHistLen:]
+		}
+		if s.Bad {
+			if t.badRun == 0 {
+				t.badSince = now
+			}
+			t.badRun++
+			t.goodRun, t.goodSince = 0, time.Time{}
+		} else {
+			if t.goodRun == 0 {
+				t.goodSince = now
+			}
+			t.goodRun++
+			t.badRun, t.badSince = 0, time.Time{}
+		}
 	}
 	if s.Bad {
-		if t.badRun == 0 {
-			t.badSince = now
-		}
-		t.badRun++
-		t.goodRun, t.goodSince = 0, time.Time{}
 		t.value, t.message = s.Value, s.Message
-	} else {
-		if t.goodRun == 0 {
-			t.goodSince = now
-		}
-		t.goodRun++
-		t.badRun, t.badSince = 0, time.Time{}
 	}
 	open := e.openAlertLocked(key)
 	if open == nil {
