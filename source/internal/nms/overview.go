@@ -116,5 +116,6 @@ func (s *Service) overview(ctx context.Context) ([]queryReply, []NodeError) {
 	}
 	s.pvMu.Unlock()
 	sort.Slice(errs, func(i, j int) bool { return errs[i].Node < errs[j].Node })
+	logMissing("the overview", errs)
 	return reps, errs
 }

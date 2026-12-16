@@ -1,5 +1,17 @@
 # Changelog
 
+## [v345] - 2026-12-16 — A node that did not answer goes in the log, not on the page
+
+### Changed
+- The yellow "Not every node answered (…)" banners on Configure ▸ Devices, the device charts and the figures page are gone. The same fact is now a line in the node's log (Monitor ▸ Log): "nms: node <address> did not answer (<reason>): what it polled is missing from …", once for each node and reason, and again every 10 minutes while it goes on (the pages ask every few seconds). The charts still leave out the stretches that node polled.
+- The search page and the network map still show their short note in their own bar.
+
+### Verified
+- `node --check` on every script; Go tests.
+
+### Not verified
+- Not seen in a running cluster.
+
 ## [v344] - 2026-12-15 — Each device rule counts its own readings
 
 ### Fixed

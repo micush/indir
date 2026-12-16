@@ -1232,8 +1232,6 @@ VIEWS.devices = (() => {
         if (!fresh()) return;
         useChart(memChart, "Memory use", ms, mems.map((m) => m.name || "memory"), since);
         if (disks.length) useChart(diskChart, "Storage use", ds, disks.map((d) => d.name), since);
-        const miss = [...new Set([hs, ss, ms, ds].flatMap((x) => (x && x.missing) || []))];
-        if (miss.length) charts.append(h("div", { class: "msg warn" }, "Not every node answered (" + miss.map(nodeName).join(", ") + "): the stretches they polled are missing from these charts."));
         const g = NMS.grid(hs, pollS);
         if (g && ["cpu", "mem"].some((k) => g.col(k).some((v) => v >= 0))) {
           const cpu = g.col("cpu"), mem = g.col("mem");
@@ -1834,7 +1832,6 @@ VIEWS.devices = (() => {
         list = r.data; listAt = Date.now(); nodes = r.data.nodes || {}; pollS = r.data.poll_s || pollS;
         loadGws();
         clear(bad);
-        if ((r.data.node_errors || []).length) bad.append(h("div", { class: "msg warn" }, "Not every node answered (" + r.data.node_errors.map((e) => e.node).join(", ") + "): what they polled is missing."));
         const sc = document.querySelector(".content"), keepTop = sc ? sc.scrollTop : 0, keepWin = window.scrollY;
         if (document.activeElement && document.activeElement.classList.contains("policy-filter")) {
           const pos = document.activeElement.selectionStart; drawList(); const f = body.querySelector(".policy-filter"); if (f) { f.focus(); f.setSelectionRange(pos, pos); }
@@ -2036,7 +2033,6 @@ VIEWS.billing = (() => {
       if (my !== seq) return;
       list = r.data;
       clear(bad);
-      if ((r.data.node_errors || []).length) bad.append(h("div", { class: "msg warn" }, "Not every node answered (" + r.data.node_errors.map((e) => e.node).join(", ") + "): what they kept is missing from these figures."));
       render();
       lastAt = Date.now();
       if (kept.bill) loadDetail();

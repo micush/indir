@@ -274,6 +274,7 @@ func (s *Service) fan(ctx context.Context, m queryMsg, to time.Duration) ([]quer
 	wg.Wait()
 	reps = append(reps, local)
 	sort.Slice(errs, func(i, j int) bool { return errs[i].Node < errs[j].Node })
+	logMissing("the answers of the cluster", errs)
 	return reps, errs
 }
 
@@ -344,6 +345,7 @@ func (s *Service) fanSome(ctx context.Context, m queryMsg, to, grace time.Durati
 		}
 	}
 	sort.Slice(errs, func(i, j int) bool { return errs[i].Node < errs[j].Node })
+	logMissing("the answers of the cluster", errs)
 	return reps, errs
 }
 
