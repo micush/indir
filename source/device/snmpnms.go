@@ -394,6 +394,7 @@ func (i *ios) opticThresholds(ctx context.Context, out []Sensor, optic []int, ke
 var (
 	optPortCut = regexp.MustCompile(`(?i)\s+(lane\b|module\b|transceiver\b|receive\b|received\b|transmit\b|transmitted\b|rx\b|tx\b|supply\b|bias\b|temperature\b|optical\b|laser\b|input\b|output\b|dom\b|sfp\b|qsfp\b)`)
 	optLaneRE  = regexp.MustCompile(`(?i)\blane\s*(\d+)`)
+	optNumRE   = regexp.MustCompile(`(?i)^\s*transceiver\s+(\d+)\b`)
 	optRxRE    = regexp.MustCompile(`(?i)\b(rx|receive|received|input)\b`)
 	optTxRE    = regexp.MustCompile(`(?i)\b(tx|transmit|transmitted|output)\b`)
 )
@@ -411,6 +412,10 @@ func opticSensorName(name string, dbm bool) (string, bool) {
 		return name, false
 	}
 	rest := name[loc[0]:]
+	// "subslot 0/0 transceiver 1": a slot's transceivers are told apart by their number
+	if m := optNumRE.FindStringSubmatch(rest); m != nil {
+		port += " transceiver " + m[1]
+	}
 	lane := ""
 	if m := optLaneRE.FindStringSubmatch(rest); m != nil {
 		lane = " lane " + m[1]

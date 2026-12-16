@@ -1,5 +1,22 @@
 # Changelog
 
+## [v354] - 2026-12-16 — Transceiver sensors of a router no longer share names, or repeat "critical → ok"
+
+### Fixed
+- A device polled over SNMP that numbers a slot's transceivers ("subslot 0/0 transceiver 1 Tx Power Sensor", as IOS-XE routers
+  do) had the number cut off, so every port of the slot was "subslot 0/0 Tx power". The sensors are now
+  "subslot 0/0 transceiver 1 Tx power". Their charts and alerts start again under the new names.
+- With two sensors of one name, one of them bad, "critical → ok" was recorded at every poll. Sensors that share a name now
+  count as one, in the worst of their states.
+
+### Verified
+New tests for both (each failed before the fix). `gofmt -l .` clean, `go vet ./...` and tests (`-race`, and again with
+`CGO_ENABLED=0`), the five cross-compiles.
+
+### Not verified
+On a real router: the sensor names are those Cisco devices are reported to use. The new names match no interface name, so
+their light is not charted with the interface, and the alert does not skip a port that is down (neither did the old names).
+
 ## [v353] - 2026-12-16 — Fewer false events: address order, and a BIG-IP's HA state "ok"
 
 ### Fixed

@@ -202,14 +202,43 @@ func badState(s string) bool {
 	return true
 }
 
-func sensorChanges(old, nu *Snapshot) []Event {
-	was := map[string]device.Sensor{}
-	for _, s := range old.Resources.Sensors {
-		was[s.Kind+"|"+s.Name] = s
+// byName is a device's sensors with one for each kind and name, in the order first met.  Where several share a name they count
+// as one, in the worst of their states: nothing tells them apart, so comparing one with another would report changes that
+// did not happen.
+func byName(sensors []device.Sensor) ([]string, map[string]device.Sensor) {
+	rank := func(state string) int {
+		switch {
+		case state == "warning":
+			return 2
+		case badState(state):
+			return 3
+		case state != "":
+			return 1
+		}
+		return 0
 	}
+	var keys []string
+	m := map[string]device.Sensor{}
+	for _, s := range sensors {
+		k := s.Kind + "|" + s.Name
+		o, ok := m[k]
+		if !ok {
+			keys = append(keys, k)
+		}
+		if !ok || rank(s.State) > rank(o.State) {
+			m[k] = s
+		}
+	}
+	return keys, m
+}
+
+func sensorChanges(old, nu *Snapshot) []Event {
+	_, was := byName(old.Resources.Sensors)
+	keys, now := byName(nu.Resources.Sensors)
 	var out []Event
-	for _, s := range nu.Resources.Sensors {
-		o, ok := was[s.Kind+"|"+s.Name]
+	for _, k := range keys {
+		s := now[k]
+		o, ok := was[k]
 		if !ok || o.State == s.State || (o.State == "" && s.State == "") {
 			continue
 		}
