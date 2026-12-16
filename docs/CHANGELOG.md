@@ -1,5 +1,40 @@
 # Changelog
 
+## [v352] - 2026-12-16 — Operate ▸ History: a right-click menu instead of the row of buttons
+
+### Changed
+- The eight buttons above the History list are gone. Right-click a version: View, Diff vs live, Diff vs previous, Compare ticked
+  (when two are ticked), Download, Restore, Snapshot now, Upload. Right-click elsewhere in the list: Compare ticked, Snapshot now,
+  Upload. The help page says so.
+
+### Verified
+`gofmt -l .` clean, `go vet ./...` and `go test -race -count=1 ./...`, both again with `CGO_ENABLED=0` (vet and tests), the five
+cross-compiles, `node --check`. One real daemon in headless Chromium, dark and light: the menu on a version, the header, an empty
+filter result and the oldest version; View, both Diffs, Compare ticked, Download, Snapshot now, Upload (a changed file applied
+and was recorded), Restore (accepted by the server); the menu from the keyboard; the filter box keeps the browser's own menu.
+
+### Not verified
+That Restore of a different configuration changes it (the restored versions equalled the live one). Touch screens. A multi-node
+cluster. The PAM refusals were not repeated (no sign-in code changed).
+
+## [v351] - 2026-12-16 — Operate ▸ History has a filter and pages
+
+### Changed
+- Operate ▸ History has the same filter box, page buttons and page size (50 by default) as the other long lists. The filter looks
+  at the time, who, what changed and the note. Ticked versions stay ticked across pages and filters, so two far apart can
+  still be compared. A highlighted version that the filter or a page change hides is no longer highlighted, so View, Diff, Restore
+  and Download never act on a version that is not on the screen.
+
+### Verified
+`gofmt -l .` clean, `go build`, `go vet ./...`, `go test -race -count=1 ./...`, the five cross-compiles, `CGO_ENABLED=0 go vet`,
+`node --check` on the scripts, `CGO_ENABLED=0 go test ./...`. One real daemon with over 130 versions in headless Chromium, dark and light: paging, page size,
+filter, no match, ticks across pages, Compare ticked, Snapshot now. Real PAM: a group member signs in; a wrong password and a
+user outside the group are refused with the same message.
+
+### Not verified
+The root refusal in the PAM check (the attempt was throttled after the two failures before it). Restore,
+Download, Upload, View and the two Diff buttons were not clicked. A multi-node cluster.
+
 ## [v350] - 2026-12-16 — Real FortiGate CPU, and transceiver light from CISCO-ENTITY-SENSOR-MIB
 
 ### Fixed
