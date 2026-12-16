@@ -37,6 +37,7 @@ type queryMsg struct {
 	Query  string    `json:"query,omitempty"`   // search: what was typed
 	Bill   string    `json:"bill,omitempty"`    // billing: one bill (empty: all of them)
 	Fleet  *FleetReq `json:"fleet,omitempty"`   // fleet: the question (fleet.go)
+	OID    string    `json:"oid,omitempty"`     // snmpwalk: the subtree to read
 }
 
 type queryReply struct {
@@ -53,7 +54,8 @@ type queryReply struct {
 	Map     []MapData              `json:"map,omitempty"`   // map: what a drawing needs of each device (netmap.go)
 	Roll    map[string][]RollPoint `json:"roll,omitempty"`  // billing: the five-minute rollups of every billed interface, by bill|interface
 	Svcs    []device.Service       `json:"svcs,omitempty"`  // services: every service of the host, listed by the node that polls it
-	Err     string                 `json:"err,omitempty"`   // services: why it could not be listed
+	Err     string                 `json:"err,omitempty"`   // services and snmpwalk: why it could not be done
+	Text    string                 `json:"text,omitempty"`  // snmpwalk: the variables, one to a line
 	node    string
 }
 
@@ -163,6 +165,18 @@ func (s *Service) answer(m queryMsg) queryReply {
 				r.Err = err.Error()
 			}
 			r.Svcs = l
+		}
+	case "snmpwalk":
+		s.mu.Lock()
+		mine := s.devs[m.Device] != nil && s.pollsLocked(m.Device)
+		s.mu.Unlock()
+		if mine {
+			r.Done = true
+			t, err := s.walkOID(m.Device, m.OID)
+			if err != nil {
+				r.Err = err.Error()
+			}
+			r.Text = t
 		}
 	case "recheck":
 		// the node that polls the device polls it again at the next round (2 s), the slow reads too
@@ -393,6 +407,45 @@ func (s *Service) listServices(dev string) ([]device.Service, error) {
 		return sv.AllServices(ctx)
 	}
 	return nil, fmt.Errorf("no device %q", dev)
+}
+
+// SNMPWalkMax is the most variables a walk of the Devices menu reads (the driver's own limit).
+const SNMPWalkMax = 500
+
+// walkOID reads a subtree of an SNMP device with the device's own login, as the poller would: the text is one "OID = value" a line.
+func (s *Service) walkOID(dev, oid string) (string, error) {
+	devs, creds, _ := s.inventory()
+	for _, d := range devs {
+		if d.Name != dev {
+			continue
+		}
+		if d.Platform != "ios" {
+			return "", fmt.Errorf("an SNMP walk is for devices of the platform SNMP (any vendor); %s is %s", dev, d.Platform)
+		}
+		drv, err := s.open(d, creds[d.Credential])
+		if err != nil {
+			return "", err
+		}
+		defer drv.Close(context.Background())
+		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		defer cancel()
+		return drv.Show(ctx, "show oid "+oid)
+	}
+	return "", fmt.Errorf("no device %q", dev)
+}
+
+// SNMPWalk reads a subtree of a device, asked of the node that polls it.
+func (s *Service) SNMPWalk(ctx context.Context, dev, oid string) (string, error) {
+	reps, _ := s.fan(ctx, queryMsg{Op: "snmpwalk", Device: dev, OID: oid}, 50*time.Second)
+	for _, r := range reps {
+		if r.Done {
+			if r.Err != "" {
+				return "", errors.New(r.Err)
+			}
+			return r.Text, nil
+		}
+	}
+	return "", errors.New("no node polls " + dev + " now (it is paused, or not in the inventory)")
 }
 
 // ServicesOf lists the services of a device, asked of the node that polls it.

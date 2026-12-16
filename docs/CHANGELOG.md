@@ -1,5 +1,17 @@
 # Changelog
 
+## [v340] - 2026-12-16 — SNMP walk in the Devices menu
+
+### Added
+- Right-click a device of the platform SNMP (any vendor) on the Devices page, under Whois: **SNMP walk**. It opens a box with an OID (numbers separated by dots, starting at 1.3.6.1.2.1.1) and reads the variables under it, 500 at most, with a note when there are more. The read is done with the device's own login (v2c community or v3 user) by the node that polls the device, so it works from wherever you are signed in. The same limits as the SNMP platform's other readings apply: SNMP users, communities and the configuration-copy MIBs are not read, and values are redacted as elsewhere. Names of MIB objects are not looked up; numbers only. Copy puts the output on the clipboard.
+- New read-only route `GET /api/nms/snmpwalk?name=&oid=`.
+
+### Verified
+- In a real browser against a scratch daemon and a scratch snmpd: the entry shows for an SNMP device and not for a ping device; the system group, the interface names, a refused OID (the SNMP user MIBs) and a name instead of numbers each gave the right output or message.
+
+### Not verified
+- SNMP v3 devices, and a walk on a device that another node of the cluster polls (the query goes by the same route the Services list uses, but only one node was run).
+
 ## [v339] - 2026-12-16 — The port follows the platform
 
 ### Fixed

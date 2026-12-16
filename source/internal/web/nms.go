@@ -482,6 +482,35 @@ func (w *WebServer) handleNMSBackup(rw http.ResponseWriter, r *http.Request, s *
 	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"message": msg}})
 }
 
+// handleNMSSNMPWalk reads a subtree of an SNMP device (name=, oid=) with the device's login, on the node that polls it (the Devices menu's SNMP walk).
+func (w *WebServer) handleNMSSNMPWalk(rw http.ResponseWriter, r *http.Request, s *Session) {
+	if !w.nmsGate(rw) {
+		return
+	}
+	name, oid := r.URL.Query().Get("name"), strings.TrimSpace(r.URL.Query().Get("oid"))
+	if name == "" {
+		core.JsonError(rw, http.StatusBadRequest, "name= is the device")
+		return
+	}
+	if oid == "" {
+		oid = "1.3.6.1.2.1.1"
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 55*time.Second)
+	defer cancel()
+	text, err := nms.Svc.SNMPWalk(ctx, name, oid)
+	if err != nil {
+		core.JsonError(rw, http.StatusBadGateway, err.Error())
+		return
+	}
+	n := 0
+	for _, l := range strings.Split(text, "\n") {
+		if strings.TrimSpace(l) != "" {
+			n++
+		}
+	}
+	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"oid": oid, "text": text, "count": n, "truncated": n >= nms.SNMPWalkMax}})
+}
+
 // handleNMSServices lists every service of a Linux or Windows device, for choosing the ones to watch (the option services).
 func (w *WebServer) handleNMSServices(rw http.ResponseWriter, r *http.Request, s *Session) {
 	if !w.nmsGate(rw) {

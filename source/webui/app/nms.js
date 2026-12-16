@@ -249,7 +249,7 @@ VIEWS.devices = (() => {
   try { kept.view = localStorage.getItem("indir.devices.view") || "cards"; } catch (_) { kept.view = "cards"; }
   // right-click on a device of the list: Edit, Recheck and the network tools
   // the network tools, then Add, Edit, Delete, Recheck (a read-only session has no Add, Edit or Delete)
-  const devMenu = (r) => rowMenu([...(r.address ? [...netToolMenu(r.address), "-"] : []), ...(canEdit() ? [["Add", () => deviceDialog(null)], ["Duplicate", () => deviceDialog(null, r.name)], ["Edit", () => editDevice(r.name)], [r.disabled ? "Resume" : "Pause", () => setPaused(r.name, !r.disabled)], ["Delete", () => deleteDevice(r.name), "danger"]] : []), ...(canEdit() && IMPORT_FROM.has(r.platform) ? [["Import devices", () => importDevices(r.name, load)]] : []), ...(canEdit() ? [["Backup", () => NMS.backupNow(r.name)]] : []), ["Recheck", () => NMS.recheck(r.name)]]);
+  const devMenu = (r) => rowMenu([...(r.address ? [...netToolMenu(r.address), ...(r.platform === "ios" ? [["SNMP walk", () => snmpWalkDialog(r.name)]] : []), "-"] : []), ...(canEdit() ? [["Add", () => deviceDialog(null)], ["Duplicate", () => deviceDialog(null, r.name)], ["Edit", () => editDevice(r.name)], [r.disabled ? "Resume" : "Pause", () => setPaused(r.name, !r.disabled)], ["Delete", () => deleteDevice(r.name), "danger"]] : []), ...(canEdit() && IMPORT_FROM.has(r.platform) ? [["Import devices", () => importDevices(r.name, load)]] : []), ...(canEdit() ? [["Backup", () => NMS.backupNow(r.name)]] : []), ["Recheck", () => NMS.recheck(r.name)]]);
   const countRows = () => { if (countEl) countEl.textContent = (pickOrder.length === shownAll ? shownAll + " devices" : pickOrder.length + " of " + shownAll) + (picked.size > 1 ? " · " + picked.size + " selected" : ""); };
   const paintPicked = () => { for (const el of body.querySelectorAll("[data-device]")) el.classList.toggle("picked", picked.has(el.dataset.device)); countRows(); };
   const unpick = () => { picked.clear(); anchor = null; paintPicked(); };
@@ -469,6 +469,31 @@ VIEWS.devices = (() => {
   const setPaused = async (name, off) => {
     try { await invChange(name, { disabled: off }); NMS.flash((off ? "Paused " : "Resumed ") + name + ".", false); load(); } catch (e) { NMS.flash(e.message, true); }
   };
+  // Right-click a device of the platform SNMP ▸ SNMP walk: the variables under an OID, read with the device's own login by the node
+  // that polls it (500 at most).  Numbers only: the MIB names are not known here.
+  function snmpWalkDialog(name) {
+    const oid = h("input", { type: "text", value: "1.3.6.1.2.1.1", autocomplete: "off", spellcheck: "false", "aria-label": "OID", class: "mono" });
+    const out = h("pre", { class: "mono nettool-out" }, "");
+    const go = h("button", { type: "button", class: "btn primary" }, "Walk");
+    let busy = false, last = "";
+    const run = async () => {
+      if (busy) return;
+      busy = true; go.disabled = true; out.textContent = "walking...";
+      try {
+        const r = (await api("GET", "/api/nms/snmpwalk?name=" + encodeURIComponent(name) + "&oid=" + encodeURIComponent(oid.value.trim()))).data;
+        last = r.text || "";
+        out.textContent = (last || "nothing under " + r.oid) + (r.truncated ? "\n... the first " + r.count + " variables: give a longer OID to read the rest" : "");
+      } catch (e) { last = ""; out.textContent = "Error: " + e.message; }
+      busy = false; go.disabled = false;
+    };
+    go.addEventListener("click", run);
+    oid.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); run(); } });
+    const d = dialog("SNMP walk " + name, (close) => [
+      h("label", { class: "f" }, "OID", oid, h("span", { class: "hint" }, "Numbers separated by dots, for example 1.3.6.1.2.1.2.2 (interfaces); names are not looked up.")),
+      out, h("div", { class: "toolbar nettool-bar" }, go, copyBtn(() => last), h("span", { class: "grow" }), h("button", { class: "btn", type: "button", onclick: () => close() }, "Close"))]);
+    d.classList.add("nettool", "nettool-wide");
+    run();
+  }
   // Add and Edit: the fields of Configure ▸ Devices that matter (not a new login: that is Configure ▸ Devices).  name null: a new device
   async function deviceDialog(name, copyOf) {
     let inv;
