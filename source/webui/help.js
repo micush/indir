@@ -600,7 +600,7 @@ const INDIR_HELP = {
     title: "Users: Local",
     body: [
       "The accounts that may sign in to this web console with a user name and password. They are the members of the console's group (`indir`, unless **Login groups** on Configure ▸ Web GUI says otherwise; the first of its groups that is local). They are ordinary operating-system accounts, so a password set here is the one PAM checks.",
-      "In a cluster every change here is made on **every node**. The password hash is sent, not the password. If a node could not be reached the message says which, and the change can be repeated when it is back.",
+      "In a cluster every change here is made on **every node**. The password hash is sent, not the password. If a node could not be reached the log says which, and the change can be repeated when it is back.",
       ["h", "What you can do here"],
       ["ul", ["Add an account, or put an existing account on the machine into the console's group.", "Change a password or an expiry date.", "Disable an account (it keeps existing but cannot sign in here), or delete it.", "Give someone read-only access."]],
       ["h", "Step by step: add a person"],
@@ -946,7 +946,8 @@ const INDIR_HELP = {
   log: {
     title: "Monitor: Log",
     body: [
-      "The daemon's log on the node this page is acting on (use the **Node** menu to pick another member, or **Cluster** for every node's lines together in time order, each with its node's name; a node that does not answer in a few seconds is named above the log and left out). It is the same text that goes to the system journal, and it is also kept in a file in the state directory (`indir.log`, rotated at 100 MB with the two previous files kept), so it survives a restart.",
+      "The daemon's log on the node this page is acting on (use the **Node** menu to pick another member, or **Cluster** for every node's lines together in time order, each with its node's name; a node that does not answer in a few seconds is left out, and named in the log). It is the same text that goes to the system journal, and it is also kept in a file in the state directory (`indir.log`, rotated at 100 MB with the two previous files kept), so it survives a restart.",
+      "A page's warnings and errors are written here, as `web PAGE page (USER)`, instead of on the page.",
       ["h", "What you can do here"],
       ["ul", ["Search the log for a word, an address or a name.", "Show only warnings and errors.", "Follow the log live.", "Download what you see, or a full **tshoot** bundle for support."]],
       ["h", "Step by step: find what happened to one server"],

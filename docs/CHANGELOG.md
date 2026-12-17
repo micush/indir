@@ -1,5 +1,26 @@
 # Changelog
 
+## [v363] - 2026-12-17 — Page warnings and errors go to the log, not between cards
+
+### Changed
+- **No page draws a warning or an error between its cards.** They are written to the node's log (Monitor ▸ Log) as
+  `web <page> page (<user>): …`, warnings as warnings, the same message once in ten minutes. This covers failed loads and
+  actions, form checks made on the page itself, unreachable nodes, collector errors, cluster conflicts and sync failures,
+  the missing Go toolchain and the expired certificate. **A button that fails now shows nothing on the page.**
+- Errors in a dialog, inside a card or beside a control, and the pop-up notices on the device pages, are as before.
+
+### Added
+- `POST /api/log/note`, which the pages use (signed in, CSRF token; read-only accounts may; at most 60 lines a minute).
+
+### Verified
+- gofmt, build, vet, race tests, vet and tests with cgo off, five cross-compiles, `node --check`.
+- Tests of the new call: refused without a session or the token, one clean line in the log, repeats and floods held back.
+- Chromium on a live daemon with real PAM: all 32 pages as they are and with every API call failing; nothing drawn
+  between cards, and the failures in the log.
+
+### Not verified
+- With a real cluster (conflicts, unreachable nodes) or real collectors failing.
+
 ## [v362] - 2026-12-17 — Alerts list ports in numerical order
 
 ### Fixed

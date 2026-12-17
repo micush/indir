@@ -13,9 +13,9 @@ VIEWS.cluster = (() => {
   function draw(v) { const real = dyn; dyn = h("div", {}); try { build(v); } finally { morph(real, dyn); dyn = real; } }
   // built into a detached copy and morphed in: the page keeps its elements (and so its scroll boxes) from one poll to the next
   function build(v) {
-    if (v.conflict) dyn.append(h("div", { class: "notice bad", role: "alert" }, "Conflict: " + v.conflict));
-    for (const w of v.warnings) dyn.append(h("div", { class: "notice bad", role: "alert" }, w));
-    if (v.last_sync_error) dyn.append(h("div", { class: "notice bad", role: "alert" }, "Last sync failed: " + v.last_sync_error));
+    if (v.conflict) toLog("Conflict: " + v.conflict);
+    for (const w of v.warnings) toLog(w, true);
+    if (v.last_sync_error) toLog("Last sync failed: " + v.last_sync_error);
     dyn.append(KIT.clusterTop(v));
     dyn.append(h("div", { class: "card" },
       h("header", {}, h("h2", {}, tc("Members"))),

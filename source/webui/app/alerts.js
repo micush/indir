@@ -10,7 +10,7 @@ const ALERT_FIX = {};
 // ── Scheduler  (CLI: --schedule, --schedule-history, --schedule-set, --schedule-del, --schedule-run) ──
 // ── Monitor ▸ Alerts  (CLI: none yet) ───────────────────────────────────────
 VIEWS.alerts = (() => {
-  let status, box, note, last = "", showClosed = false, flt = "all";
+  let status, box, last = "", showClosed = false, flt = "all";
   // the list's card stays in place between drawings: the filter and pages in its header (pg) keep the focus and what is typed
   let card, cardTitle, cardBody, pg, latest = null;
   const pagerKept = {};
@@ -20,9 +20,8 @@ VIEWS.alerts = (() => {
   const alertOf = {};   // id → alert, to find the node that holds it
   const dur = (s) => { s = Math.max(0, Math.round(s)); const d = Math.floor(s / 86400), hh = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
     return d ? d + "d " + hh + "h" : hh ? hh + "h " + m + "m" : m ? m + "m" : s + "s"; };
-  const say2 = (t) => { note.textContent = t; setTimeout(() => { if (note.textContent === t) note.textContent = ""; }, 6000); };
   async function call(path, body, done) {
-    try { const r = await alertAction(alertOf[body.id] || {}, path, body); if (r.data && r.data.message) say2(r.data.message); clear(status); await VIEWS.alerts.poll(true); refreshAlertMark(); if (done) done(); } catch (e) { fail(status)(e); }
+    try { const r = await alertAction(alertOf[body.id] || {}, path, body); if (r.data && r.data.message) toLog(r.data.message, true); clear(status); await VIEWS.alerts.poll(true); refreshAlertMark(); if (done) done(); } catch (e) { fail(status)(e); }
   }
   const copy = async (text) => { try { await navigator.clipboard.writeText(text); } catch (_) { /* no permission */ } };
   function draw(v) {
@@ -77,7 +76,7 @@ VIEWS.alerts = (() => {
       for (const a of list.filter((x) => want.match((w) => hasWord(words(x), w)))) { const k = devOf(a); (groups.get(k) || groups.set(k, []).get(k)).push(a); }
       const rank = (g) => g.some((a) => !a.closed && a.severity === "critical") ? 0 : g.some((a) => !a.closed) ? 1 : 2;
       const names = [...groups.keys()].sort((x, y) => rank(groups.get(x)) - rank(groups.get(y)) || x.localeCompare(y, undefined, { numeric: true }));
-      const bulk = (g, path, body) => async () => { try { for (const a of g.filter((x) => !x.closed)) await alertAction(a, path, { id: a.id, ...body }); await VIEWS.alerts.poll(true); refreshAlertMark(); } catch (e) { say2(e.message); } };
+      const bulk = (g, path, body) => async () => { try { for (const a of g.filter((x) => !x.closed)) await alertAction(a, path, { id: a.id, ...body }); await VIEWS.alerts.poll(true); refreshAlertMark(); } catch (e) { toLog(e.message); } };
       const groupMenu = (g) => rowMenu([["Acknowledge all", bulk(g, "ack", { ack: true })],
         ["Silence all", [["15 minutes", 15], ["1 hour", 60], ["4 hours", 240], ["1 day", 1440], ["7 days", 10080]].map(([l, m]) => [l, bulk(g, "silence", { minutes: m })])],
         ["Mark all resolved", bulk(g, "resolve", {})]]);
@@ -111,7 +110,7 @@ VIEWS.alerts = (() => {
           { tone: "warn", icon: "warn", label: "Warnings", value: nWarn, sub: nWarn ? "not acknowledged" : "none open" },
           { tone: "t1", icon: "ok", label: "Acknowledged", value: open.filter((x) => x.acked).length, sub: "someone is on it" },
           { tone: "t7", icon: "clock", label: "Silenced", value: open.filter((x) => x.silenced_until).length + " / " + v.silences.length, sub: "alerts / silence rules" }])));
-      if (v.down && v.down.length) box.append(h("div", { class: "hint bad", role: "status" }, "Not heard from: " + v.down.map((d) => d.node).join(", ") + ". Their alerts are not in the list."));
+      if (v.down && v.down.length) toLog("Alerts not heard from: " + v.down.map((d) => d.node + " (" + d.error + ")").join(", "), true);
       cardTitle.textContent = tc(v.clustered ? "Alerts of the cluster" : "Alerts of " + v.node);
       const shown = pg.slice(names, (dev) => groups.get(dev).map(words).join(" "));
       fill(cardBody,
@@ -123,11 +122,11 @@ VIEWS.alerts = (() => {
   }
   return {
     async mount(main) {
-      status = h("div", { "aria-live": "polite" }); note = h("div", { class: "hint", "aria-live": "polite" }); box = h("div", {}); last = "";
+      status = h("div", { "aria-live": "polite" }); box = h("div", {}); last = "";
       pg = DATAVIEW.pager(() => { if (latest) draw(latest); }, 50, pagerKept);
       cardTitle = h("h2", {}); cardBody = h("div", { class: "body" });
       card = h("div", { class: "card alertcard", hidden: true }, h("header", { class: "bar" }, cardTitle, h("span", { class: "grow" }), pg.el), cardBody);
-      main.append(status, note, box, card);
+      main.append(status, box, card);
       try { draw(await alertsAll()); } catch (e) { fail(status)(e); }
     },
     async poll(force) { if (force) last = ""; draw(await alertsAll()); },

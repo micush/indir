@@ -320,7 +320,7 @@ const lldpWords = (st) => !st.installed ? "lldpd is not installed on this node"
 // Everything follows the node picked in the top bar (relayed through the node
 // you are logged in to) except the login itself.  The picker's own list of
 // nodes is asked of the login node explicitly (api(..., true)).
-const LOCAL_API = /^\/api\/(login|logout|session|proxy|tshoot\/download)(\/|\?|$)/;
+const LOCAL_API = /^\/api\/(login|logout|session|proxy|log\/note|tshoot\/download)(\/|\?|$)/;
 // The Node menu's "Cluster" entry: Monitor ▸ Node shows every node's numbers added together (the node you are logged in to
 // asks the others), Monitor ▸ Capture captures on every node, and Monitor ▸ Log shows every node's lines together.  Only those pages offer it, and only their requests change;
 // anything else a page asks goes to this node as before.
@@ -640,7 +640,6 @@ function showShell() {
   root.append(h("div", { class: "shell" }, nav,
     h("div", { class: "content" },
       h("div", { id: "topbar", class: "topbar hidden" }),
-      h("div", { id: "banner", class: "banner" }),
       h("main", { id: "main" }))));
   state.target = null;
   state.nodes = [];
@@ -704,7 +703,7 @@ function selectTab(id) {
   stopPolling();
   const main = clear(document.getElementById("main"));
   const view = VIEWS[id];
-  view.mount(main);
+  Promise.resolve(view.mount(main)).catch((e) => { if (e) toLog(e.message); });
   if (document.getElementById("help-panel") && document.getElementById("help-panel").classList.contains("open")) fillHelp();
   if (view.poll) {
     startPolling(view.poll);
@@ -946,7 +945,7 @@ function oneAtATime(fn) {
   };
 }
 function startPolling(fn) {
-  const tick = oneAtATime(async () => { try { await fn(); } catch (_) { /* shown by view */ } });
+  const tick = oneAtATime(async () => { try { await fn(); } catch (e) { if (e && e.status) toLog(e.message); } });   // what the view did not report itself
   tick();
   state.timer = setInterval(tick, POLL_MS);
 }
@@ -1166,7 +1165,34 @@ const membersTable = (v, onRemove, named) => {
     h("thead", {}, h("tr", {}, (named ? ["Node name", "Node IP"] : ["Node"]).concat(["Role", "Reachable", "Epoch", "Running", "Source", "Last seen"].concat(anyErr ? [""] : [])).map((t, i) => h("th", { class: i >= (named ? 4 : 3) && i <= (named ? 6 : 5) ? "num" : "" }, t)))),
     h("tbody", {}, rows)));
 };
-const say = (el, kind, ...msg) => kind !== "bad" ? clear(el) : clear(el).append(h("div", { class: "notice " + kind, role: kind === "bad" ? "alert" : "status" }, ...msg));
+// A page's warning or error goes to the log (Monitor ▸ Log), never onto the page between its cards.  The node writes a message
+// once in ten minutes however often a page asks; what could not be handed over is tried again.
+const unlogged = [], loggedAt = new Map();
+let unloggedTimer = 0;
+function toLog(msg, warn) {
+  const text = String(msg || "").slice(0, 500), key = state.tab + "|" + text;
+  if (!text || text === "unauthenticated" || Date.now() - (loggedAt.get(key) || 0) < 60000) return;
+  loggedAt.set(key, Date.now());
+  unlogged.push({ page: state.tab, level: warn ? "warn" : "error", text });
+  if (unlogged.length > 20) unlogged.shift();
+  sendUnlogged();
+}
+async function sendUnlogged() {
+  clearTimeout(unloggedTimer);
+  while (unlogged.length && state.session) {
+    const note = unlogged.shift();
+    try { await api("POST", "/api/log/note", note, true); }
+    catch (e) {
+      if (!e.status && e.message !== "unauthenticated") { unlogged.unshift(note); unloggedTimer = setTimeout(sendUnlogged, 15000); }   // the node is not reachable
+      return;
+    }
+  }
+}
+// say: what went wrong ("bad") or is amiss ("warn") is logged; success is not announced.  Either way the old message place is emptied.
+function say(el, kind, ...msg) {
+  clear(el);
+  if (kind === "bad" || kind === "warn") toLog(msg.map((m) => (m && m.textContent !== undefined ? m.textContent : m)).join(" "), kind === "warn");
+}
 const fail = (el) => (e) => { if (e.message !== "unauthenticated") say(el, "bad", e.message); };
 const kv = (rows) => h("dl", { class: "kv" }, rows.filter(Boolean).map(([k, v]) => [h("dt", {}, k), h("dd", {}, v)]));
 const section = (title, ...kids) => h("div", { class: "card" }, h("header", {}, h("h2", {}, tc(title))), h("div", { class: "body" }, ...kids));
@@ -1235,14 +1261,11 @@ function csvButton(title, rows) {
   const file = "indir-" + title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") + ".csv";
   return h("button", { type: "button", class: "btn small csv", title: "Download as CSV", "aria-label": "Download " + title + " as CSV", onclick: () => saveCsv(file, rows()) }, svg);
 }
-// Expiry warning under the tabs (certificate state is cheap to check once per login).
+// An expired certificate is logged (its state is cheap to check once per login).
 async function certBanner() {
-  const slot = document.getElementById("banner");
-  if (!slot) return;
   try {
     const c = (await api("GET", "/api/tls")).data;
-    clear(slot);
-    if (c.expired) slot.append(h("div", { class: "notice bad", role: "alert" }, "The GUI certificate has expired. Install a new one under Configure ▸ Web GUI."));
+    if (c.expired) toLog("The GUI certificate has expired. Install a new one under Configure ▸ Web GUI.");
   } catch (_) { /* not critical */ }
 }
 const QCHARTS = {};   // the Node page's line chart, which the device pages draw their charts with

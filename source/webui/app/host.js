@@ -2,12 +2,10 @@
 // InsightDirector web GUI: the host page.
 
 // ── shared helpers for the management pages ───────────────────────────────
-// Nothing is said when every node answered (the Node menu says "Cluster"); when one could not, which and why, since the
-// numbers are then missing its share
+// A node that could not answer is logged, with why: the numbers are then missing its share
 const clusterNote = (c) => {
   const lost = c && c.nodes ? c.nodes.filter((n) => !n.ok) : [];
-  if (!lost.length) return [];
-  return [h("div", { class: "notice bad", role: "alert" }, "Not included in these numbers: " + lost.map((n) => n.name + " (" + n.error + ")").join(", "))];
+  if (lost.length) toLog("Not included in the cluster's numbers: " + lost.map((n) => n.name + " (" + n.error + ")").join(", "), true);
 };
 VIEWS.host = (() => {
   const SVGNS = "http://www.w3.org/2000/svg";
@@ -37,7 +35,7 @@ VIEWS.host = (() => {
     return step >= 3600 || long ? monthDay(d) + " " + hm : hm;
   };
 
-  let status, bar, upEl, cnote, tiles, charts, tables, neigh, foot, rangeBtns, fromIn, toIn, customRow;
+  let status, bar, upEl, tiles, charts, tables, neigh, foot, rangeBtns, fromIn, toIn, customRow;
   let range = "1h", lastAt = 0, seq = 0;
 
   // One line chart: series = [{ label, cls, values, text(i) }]; values below 0 are gaps.  With o.pick ({ sel }, kept by the caller so a
@@ -153,7 +151,7 @@ VIEWS.host = (() => {
         ...ifList.map((i) => [i.name, i.up ? "up" : "down", i.counted ? "yes" : "no", i.speed || "", csvNum(i.rx_bps), csvNum(i.tx_bps), i.util_pct >= 0 ? csvNum(i.util_pct) : ""])]) : null), h("div", { class: "body flush" }, ifRows.length
         ? h("div", { class: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Interface"), h("th", {}, "State"), h("th", { class: "num" }, "Speed"), h("th", { class: "num" }, "In"), h("th", { class: "num" }, "Out"), h("th", { class: "num" }, "Link use"))), h("tbody", {}, ifRows)))
         : h("div", { class: "empty" }, "No interfaces found."))));
-    clear(cnote).append(...clusterNote(d.cluster));   // which nodes are added together, when the Node menu says Cluster
+    clusterNote(d.cluster);
     foot.hidden = true;
   }
 
@@ -225,8 +223,7 @@ VIEWS.host = (() => {
       tables = h("div", { class: "hosttables" });
       neigh = h("div", {});
       foot = h("p", { class: "hint" });
-      cnote = h("div", {});
-      main.append(status, bar, cnote, tiles, charts, tables, neigh, foot);
+      main.append(status, bar, tiles, charts, tables, neigh, foot);
       setRange(range);
     },
     async poll() {

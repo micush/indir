@@ -1515,8 +1515,8 @@ const makeConfigView = (only) => {
   let holder, status, collect = null, refreshSNMP = () => {}, refreshSyslog = () => {}, refreshDNSReg = () => {}, refreshLLDP = () => {};
   const tab = only;
 
-  // Action results ("Saved", "Restored" …) are not announced; only errors, warnings and hints are.
-  const say = (kind, ...msg) => kind !== "bad" ? clear(status) : clear(status).append(h("div", { class: "notice " + kind, role: kind === "bad" ? "alert" : "status" }, ...msg));
+  // Action results ("Saved", "Restored" …) are not announced; errors and warnings go to the log.
+  const say = (kind, ...msg) => { clear(status); if (kind === "bad" || kind === "warn") toLog(msg.join(" "), kind === "warn"); };
 
   function renderForm(cfg) {
     const logs = fieldset(LOG_FIELDS, cfg);

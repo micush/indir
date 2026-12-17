@@ -1109,9 +1109,9 @@ VIEWS.devices = (() => {
     const what = flows ? "exporter" : "sender", ids = [...(rep.addresses || []), ...(flows ? [] : rep.names || [])];
     return rep.parts.flatMap((p) => {
       const head = rep.parts.length > 1 || rep.scope === "gateway" ? [h("h3", { class: "dv-head" }, p.collector)] : [];
-      const err = p.error ? [h("div", { class: "notice " + (p.data ? "warn" : "bad") }, p.collector + ": " + p.error)] : [];
+      if (p.error) toLog(p.collector + ": " + p.error, !!p.data);
       if (!p.data) {
-        if (p.error) return [...head, ...err];
+        if (p.error) return head;
         return [...head, card(flows ? "Flows" : "Logs", h("div", { class: "empty" },
           p.collector + " has no " + what + " that is this device. Looked for " + (ids.length ? ids.join(", ") : "its address (none known yet)") + "." +
           (p.hidden ? " " + p.hidden + " " + what + (p.hidden > 1 ? "s'" : "'s") + " address is hidden by the privacy level of the MCP key indir uses there: give that key the privacy level none." : "")))];
@@ -1957,7 +1957,7 @@ VIEWS.logs = (() => {
       const out = [];
       if (r.none) out.push(h("div", { class: "card" }, h("div", { class: "body" }, h("div", { class: "empty" }, r.none))));
       for (const p of r.parts || []) {
-        if (p.error) out.push(h("div", { class: "notice " + (p.data ? "warn" : "bad") }, p.error));
+        if (p.error) toLog(p.error, !!p.data);
         if (p.data) out.push(...VIEWS.devices.logPart(p, filterBox()));
       }
       if (!out.some((x) => x.classList && x.classList.contains("hostcharts")) && kept.q) out.unshift(h("div", { class: "toolbar nmslogbar" }, filterBox()));   // nothing matched: the filter must still be changeable

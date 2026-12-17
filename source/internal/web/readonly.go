@@ -49,7 +49,7 @@ func (w *WebServer) ro(s *Session) bool {
 func readOnlyDenied(r *http.Request) bool {
 	p := r.URL.Path
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		return p != "/api/logout"
+		return p != "/api/logout" && p != "/api/log/note" // a page reporting what went wrong changes nothing
 	}
 	return p == "/api/versions/get" || p == "/api/versions/diff" || p == "/api/versions/download"
 }

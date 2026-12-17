@@ -261,9 +261,6 @@ pre.help { margin: 0; padding: 1rem; overflow-x: auto; white-space: pre; line-he
 }
 
 /* ── v5: versions, certificate, cluster, updates ── */
-.banner:empty { display: none; }
-.banner { max-width: 1500px; margin: 1rem auto 0; padding: 0 1.25rem; }
-.banner .notice { margin-bottom: .5rem; }
 .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1rem; }
 .actions:not(td) { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; margin-top: .75rem; }
 .kv { display: grid; grid-template-columns: max-content 1fr; gap: .3rem 1rem; margin: 0; }

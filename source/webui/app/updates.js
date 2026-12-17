@@ -22,7 +22,7 @@ VIEWS.updates = (() => {
   function draw(v) { const real = dyn; dyn = h("div", {}); try { build(v); } finally { morph(real, dyn); dyn = real; } }
   // built into a detached copy and morphed in: the page keeps its elements (and so its scroll boxes) from one poll to the next
   function build(v) {
-    if (!v.toolchain) dyn.append(h("div", { class: "notice bad", role: "alert" }, "No Go toolchain (≥ 1.24) was found on this node, so it cannot build updates itself. Re-run install.sh, which keeps one under /usr/local/share/indir/go."));
+    if (!v.toolchain) toLog("No Go toolchain (≥ 1.24) was found on this node, so it cannot build updates itself. Re-run install.sh, which keeps one under /usr/local/share/indir/go.");
     const newer = v.source_version && Number(v.source_version) > Number(v.running);
     fill(stats, KIT.tiles([
       { tone: newer ? "warn" : "ok", icon: "up", label: "Running", value: "v" + v.running, sub: newer ? "v" + v.source_version + " is staged" : "the newest staged" },

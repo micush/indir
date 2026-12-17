@@ -63,7 +63,7 @@ VIEWS.log = (() => {
       if (!ok.length) throw new Error((got[0] && got[0].err) || "no node answered");
       if (Date.now() > tsHold) clear(status);   // not while the troubleshooting bundle is saying something
       const down = got.filter((x) => !x.v);
-      if (down.length) status.append(h("div", { class: "notice warn", role: "status" }, "No log from " + down.map((x) => nodeLabel(x.n) + " (" + x.err + ")").join(", ") + "."));
+      if (down.length) toLog("No log from " + down.map((x) => nodeLabel(x.n) + " (" + x.err + ")").join(", "), true);
       let r;
       if (!many) r = ok[0].v;
       else {
