@@ -336,17 +336,25 @@ func (i *ios) entitySensors(ctx context.Context) []Sensor {
 			name = "sensor " + k
 		}
 		s := Sensor{Name: name, Units: sensorUnits[t], State: sensorOper[oper[k].Int]}
+		v := float64(val[k].Int) * sensorScale(scale[k].Int)
+		for p := prec[k].Int; p > 0; p-- {
+			v /= 10
+		}
 		if t != 12 && t != 1 && t != 2 { // truthvalue, other, unknown: no reading
-			v := float64(val[k].Int) * sensorScale(scale[k].Int)
-			for p := prec[k].Int; p > 0; p-- {
-				v /= 10
-			}
 			s.Reading = f64(round3(v))
 		}
 		s.Kind = snmpSensorKind(name, t, class[k].Int)
 		if s.Kind == "optic" {
 			if n, ok := opticSensorName(name, t == 14 || s.Units == "dBm"); ok {
 				s.Name = n
+			} else if n, ok := opticElectricName(name, s.Units); ok {
+				s.Name = n
+				switch {
+				case strings.HasSuffix(n, " voltage"):
+					s.Units = "V"
+				case strings.HasSuffix(n, " Tx bias"): // in mA, as the other drivers give it, and rounded only then
+					s.Units, s.Reading = "mA", f64(round3(v*1000))
+				}
 			}
 			optic = append(optic, len(out))
 			optKeys = append(optKeys, k)
@@ -354,6 +362,36 @@ func (i *ios) entitySensors(ctx context.Context) []Sensor {
 		out = append(out, s)
 	}
 	i.opticThresholds(ctx, out, optic, optKeys)
+	return dropAbsentLanes(out)
+}
+
+var opticLanePowerRE = regexp.MustCompile(`^(.+) lane \d+ (Rx|Tx) power$`)
+
+// dropAbsentLanes leaves out the lanes a port does not have.  An SFP in a QSFP adapter on a Catalyst has the port's own Tx and Rx power
+// and also four lanes of each, all at -40 dBm: where the port has a reading of its own for a direction and no lane of that direction
+// shows light, the lanes say nothing and are left out.  Without a reading of the port's own, or with any lane lit, every lane stays.
+func dropAbsentLanes(in []Sensor) []Sensor {
+	const dark = -40
+	whole, lit := map[string]bool{}, map[string]bool{} // by "<port> Rx power": the port has its own reading; a lane of it shows light
+	for _, s := range in {
+		if s.Kind != "optic" {
+			continue
+		}
+		if m := opticLanePowerRE.FindStringSubmatch(s.Name); m == nil {
+			whole[s.Name] = true
+		} else if s.Reading != nil && *s.Reading > dark {
+			lit[m[1]+" "+m[2]+" power"] = true
+		}
+	}
+	out := in[:0]
+	for _, s := range in {
+		if m := opticLanePowerRE.FindStringSubmatch(s.Name); m != nil && s.Kind == "optic" {
+			if k := m[1] + " " + m[2] + " power"; whole[k] && !lit[k] {
+				continue
+			}
+		}
+		out = append(out, s)
+	}
 	return out
 }
 
@@ -433,6 +471,34 @@ func opticSensorName(name string, dbm bool) (string, bool) {
 		if optTxRE.MatchString(rest) {
 			return port + lane + " Tx power", true
 		}
+	}
+	return name, false
+}
+
+// opticElectricName names a transceiver's supply voltage and laser bias current "<port> voltage" and "<port> Tx bias", as the other
+// drivers do, so that they are charted with the port.
+func opticElectricName(name, units string) (string, bool) {
+	loc := optPortCut.FindStringIndex(name)
+	if loc == nil {
+		return name, false
+	}
+	port := strings.TrimSpace(name[:loc[0]])
+	if port == "" || !strings.ContainsAny(port, "0123456789") {
+		return name, false
+	}
+	rest := name[loc[0]:]
+	if m := optNumRE.FindStringSubmatch(rest); m != nil {
+		port += " transceiver " + m[1]
+	}
+	l := strings.ToLower(rest)
+	switch {
+	case strings.HasPrefix(units, "V") && strings.Contains(l, "volt"):
+		return port + " voltage", true
+	case units == "A" && strings.Contains(l, "bias"):
+		if m := optLaneRE.FindStringSubmatch(rest); m != nil {
+			port += " lane " + m[1]
+		}
+		return port + " Tx bias", true
 	}
 	return name, false
 }

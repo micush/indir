@@ -1,5 +1,24 @@
 # Changelog
 
+## [v358] - 2026-12-16 — Cisco over SNMP: transceiver voltage and bias are charted, empty lanes dropped
+
+### Fixed
+- An SFP in a QSFP adapter on a Catalyst 9500 publishes its own Tx and Rx power and four lanes of each at -40 dBm. The
+  lanes filled the eight lines of the optical power chart, which cut off the real Tx and Rx. Lanes with no light are now
+  left out when the port has a reading of its own for that direction.
+- Transceiver supply voltage and bias current from Cisco entity sensors kept the sensor's long name and were not charted.
+  They are now "<port> voltage" and "<port> Tx bias" (in mA; before, rounded to a thousandth of an ampere).
+- A transceiver reading that matches no interface was shown nowhere on the device's page. The Health tab now lists it.
+
+### Verified
+New test from a Catalyst 9500-32C's SNMP walk, failing on v357. A daemon polling a fake switch built from that walk, in
+Chromium light and dark: all eight charts for Hu1/0/1 and the unmatched reading on the Health tab. PAM login check.
+`gofmt -l .` clean, `go vet ./...` and tests (`-race`, and again with `CGO_ENABLED=0`), the five cross-compiles.
+
+### Not verified
+On the real switch. The walk had no scale or precision columns, so the fake switch used the usual ones; the values then
+agreed with the switch's `show interfaces transceiver` to within rounding.
+
 ## [v357] - 2026-12-16 — Aruba AOS-CX: next hops are read in short batches
 
 ### Fixed

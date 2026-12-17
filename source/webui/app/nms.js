@@ -1204,7 +1204,9 @@ VIEWS.devices = (() => {
       if (!res) { clear(el).append(card("Health", h("div", { class: "empty" }, unsupported("resources") ? "This platform's driver does not read the device's health." : "Not read yet."))); return; }
       const charts = h("div", { class: "hostcharts" });
       const allSens = res.sensors || [];
-      const sens = allSens.filter((s) => s.kind !== "optic");   // a transceiver's light and temperature are charted with its interface (Interfaces tab)
+      // a transceiver's readings are charted with its interface (Interfaces tab); one that names no interface is listed here, not lost
+      const portKeys = new Set((sn.ports || []).map((p) => ifKey(p.name)));
+      const sens = allSens.filter((s) => s.kind !== "optic" || !portKeys.has(ifKey(opticPortOf(s.name))));
       const order = { ups: 0, battery: 1, psu: 2, fan: 3, temperature: 4 };
       sens.sort((a, b) => (order[a.kind] ?? 9) - (order[b.kind] ?? 9) || a.name.localeCompare(b.name, undefined, { numeric: true }));
       const why = DATAVIEW.notReported(res.details && res.details.unavailable);
