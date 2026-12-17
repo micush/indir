@@ -19,6 +19,7 @@ import (
 type ConfigPart struct {
 	Collector string `json:"collector"`
 	Address   string `json:"address,omitempty"`
+	GUI       string `json:"gui,omitempty"`    // its web interface, https://HOST[:PORT]: the tab's right-click menu opens it
 	Backup    string `json:"backup,omitempty"` // the device's name in cfgdir
 	Data      any    `json:"data,omitempty"`   // backup_versions' answer
 	Error     string `json:"error,omitempty"`
@@ -140,6 +141,7 @@ func (s *Service) configsOf(ctx context.Context, d device.Device, c device.Crede
 		return part
 	}
 	defer done()
+	part.GUI = collectorGUINode(cctx, rd, d) // for the menu item that opens it
 	if part.Backup, err = s.backupOf(cctx, rd, name); err == nil {
 		part.Data, err = rd.Read(cctx, "backup_versions", map[string]any{"device": part.Backup})
 	}

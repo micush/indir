@@ -2,7 +2,9 @@ package nms
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
+	"net"
 	"net/netip"
 	"regexp"
 	"sort"
@@ -341,14 +343,15 @@ func (s *Service) collectOne(ctx context.Context, d device.Device, c device.Cred
 	ask func(ctx context.Context, rd device.CollectorReader, d device.Device, addrs []netip.Addr, names []string) CollectorPart) CollectorPart {
 	cctx, cancel := context.WithTimeout(ctx, collectorTimeout)
 	defer cancel()
-	part := CollectorPart{Collector: d.Name, Address: d.Address, GUI: collectorGUI(d), Matched: []string{}}
+	part := CollectorPart{Collector: d.Name, Address: d.Address, Matched: []string{}}
 	rd, done, err := s.openCollector(d, c)
 	if err != nil {
 		part.Error = err.Error()
+		part.GUI, _ = guiPick(cctx, []string{d.Address}, guiPorts[d.Platform]) // its pages may answer though its API did not
 		return part
 	}
 	p := ask(cctx, rd, d, addrs, names)
-	part.GUI = collectorGUINode(cctx, rd, d, part.GUI)
+	part.GUI = collectorGUINode(cctx, rd, d)
 	done()
 	p.Collector, p.Address, p.GUI = part.Collector, part.Address, part.GUI
 	if p.Matched == nil {
@@ -867,7 +870,7 @@ func (s *Service) nameLogDevices(msgs map[string]any) {
 	}
 }
 
-// collectorGUI is the address of a collector's web interface (its API's address and port: they are the same server).
+// collectorGUI is https://host[:port] for a collector's web interface, "" when the address is not a bare name or IP address.
 func collectorGUI(d device.Device) string {
 	a := strings.TrimSpace(d.Address)
 	if a == "" || strings.ContainsAny(a, "/?# \t\r\n\\@") {
@@ -885,9 +888,12 @@ func collectorGUI(d device.Device) string {
 	return "https://" + host
 }
 
-// The collector's web interface is not on the address its API (the MCP endpoint, port 443) is reached at: it is on each node's own
-// address, one port below the cluster port list_nodes gives (FlowDirector 19996, LogDirector 11154).  collectorGUINode finds the primary
-// node there, and falls back to the device's own host at the product's usual GUI port.  The answer is kept for ten minutes.
+// The collector's web interface is not on the port its API (the MCP endpoint, 443) is reached at: it is one port below the cluster
+// port list_nodes gives (FlowDirector 19996, LogDirector 11154, ConfigDirector 11111).  The link is made to an IP address, not to a
+// name: a node calls itself by its host name, which need not resolve.  The address the collector has here comes first, then the
+// nodes' (the primary's before the others', then their addresses on the gateways); the first one that answers on that port is used.  (An address of one of its gateways
+// does not serve the web interface, so asking is the only way to know.)  The answer is kept for ten minutes, or one when nothing
+// answered.
 var (
 	guiMu    sync.Mutex
 	guiCache = map[string]guiEntry{}
@@ -898,76 +904,167 @@ type guiEntry struct {
 	at  time.Time
 }
 
-func collectorGUINode(ctx context.Context, rd device.CollectorReader, d device.Device, fallback string) string {
+const guiTTL = 10 * time.Minute
+
+var guiPorts = map[string]int{"flow": 19996, "log": 11154, "cfg": 11111, "flowdir": 19996, "logdir": 11154, "cfgdir": 11111} // by kind and by platform
+
+// guiLookup and guiAnswers are the network the choice depends on (tests replace them).
+var (
+	guiLookup = func(ctx context.Context, host string) ([]netip.Addr, error) {
+		return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	}
+	// guiAnswers: a TLS handshake completes there.  Nothing is sent, so the certificate is not checked.
+	guiAnswers = func(ctx context.Context, hostport string) bool {
+		ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		c, err := (&tls.Dialer{Config: &tls.Config{InsecureSkipVerify: true}}).DialContext(ctx, "tcp", hostport)
+		if err != nil {
+			return false
+		}
+		c.Close()
+		return true
+	}
+)
+
+func collectorGUINode(ctx context.Context, rd device.CollectorReader, d device.Device) string {
 	key := d.Name + "|" + d.Address
 	guiMu.Lock()
-	if e, ok := guiCache[key]; ok && time.Since(e.at) < 10*time.Minute {
+	if e, ok := guiCache[key]; ok && time.Since(e.at) < guiTTL {
 		guiMu.Unlock()
 		return e.url
 	}
 	guiMu.Unlock()
-	url := ""
+	var nodes []string
+	port := 0
 	if v, err := rd.Read(ctx, "list_nodes", nil); err == nil {
-		url = guiFromNodes(v, d.Address)
+		nodes, port = guiNodes(v, d.Address)
 	}
-	if url == "" {
-		url = guiFallback(d, rd.Kind(), fallback)
+	if port == 0 {
+		port = guiPorts[rd.Kind()]
+	}
+	url, answered := guiPick(ctx, append([]string{d.Address}, nodes...), port)
+	if !answered { // the nodes' names do not resolve, or lead nowhere: their own addresses on the gateways they serve
+		if v, err := rd.Read(ctx, "get_topology", nil); err == nil {
+			if u, ok := guiPick(ctx, guiMembers(v), port); ok {
+				url, answered = u, true
+			} else if url == "" {
+				url = u
+			}
+		}
+	}
+	at := time.Now()
+	if !answered {
+		at = at.Add(time.Minute - guiTTL)
 	}
 	guiMu.Lock()
-	guiCache[key] = guiEntry{url, time.Now()}
+	guiCache[key] = guiEntry{url, at}
 	guiMu.Unlock()
 	return url
 }
 
-// guiFromNodes reads list_nodes ([{addr "host:clusterport", primary, reachable}] or {nodes: [...]}) and gives https://HOST:GUIPORT for the
-// primary node (else the first reachable one).  A short host name takes the domain of the device's own address, as a browser needs it.
-func guiFromNodes(v any, devAddr string) string {
+// guiMembers reads get_topology ([{members [{ip}]}] or {gateways: [...]}): the nodes' own addresses (not the gateways').
+func guiMembers(v any) (ips []string) {
+	if m, ok := v.(map[string]any); ok {
+		v = m["gateways"]
+	}
+	list, _ := v.([]any)
+	for _, x := range list {
+		g, _ := x.(map[string]any)
+		members, _ := g["members"].([]any)
+		for _, m := range members {
+			n, _ := m.(map[string]any)
+			s, _ := n["ip"].(string)
+			if ip, err := netip.ParseAddr(s); err == nil && !ip.IsLinkLocalUnicast() {
+				ips = append(ips, s)
+			}
+		}
+	}
+	return ips
+}
+
+// guiPick gives https://IP:port for the first of hosts that answers there, else for the first that has an IP address.
+func guiPick(ctx context.Context, hosts []string, port int) (url string, answered bool) {
+	if port == 0 {
+		return "", false
+	}
+	tried := map[netip.Addr]bool{}
+	for _, h := range hosts {
+		ip, ok := guiIP(ctx, strings.TrimSpace(h))
+		if !ok || tried[ip] {
+			continue
+		}
+		tried[ip] = true
+		u := collectorGUI(device.Device{Address: ip.String(), Port: port})
+		if guiAnswers(ctx, netip.AddrPortFrom(ip, uint16(port)).String()) {
+			return u, true
+		}
+		if url == "" {
+			url = u
+		}
+	}
+	return url, false
+}
+
+// guiIP is host as an IP address (IPv4 before IPv6 when a name has both).
+func guiIP(ctx context.Context, host string) (netip.Addr, bool) {
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return ip.Unmap(), ip.Zone() == ""
+	}
+	if host == "" || strings.ContainsAny(host, "/?#:@\\ \t\r\n") {
+		return netip.Addr{}, false
+	}
+	ips, err := guiLookup(ctx, host)
+	if err != nil || len(ips) == 0 {
+		return netip.Addr{}, false
+	}
+	for _, ip := range ips {
+		if ip.Unmap().Is4() {
+			return ip.Unmap(), true
+		}
+	}
+	return ips[0], true
+}
+
+// guiNodes reads list_nodes ([{addr "host:clusterport", primary, reachable}] or {nodes: [...]}): the hosts of the nodes that can be
+// reached, the primary first, and the port of their web interface.  A short host name is also tried with the domain of the device's
+// own address.
+func guiNodes(v any, devAddr string) (hosts []string, port int) {
 	if m, ok := v.(map[string]any); ok {
 		v = m["nodes"]
 	}
 	list, _ := v.([]any)
-	pick := ""
+	domain := ""
+	if j := strings.Index(devAddr, "."); j > 0 {
+		if _, err := netip.ParseAddr(devAddr); err != nil {
+			domain = devAddr[j:]
+		}
+	}
 	for _, x := range list {
 		n, _ := x.(map[string]any)
 		addr, _ := n["addr"].(string)
-		if addr == "" {
-			continue
-		}
 		if r, has := n["reachable"].(bool); has && !r {
 			continue
 		}
+		host, p, err := net.SplitHostPort(addr)
+		if err != nil || host == "" {
+			continue
+		}
+		c, err := strconv.Atoi(p)
+		if err != nil || c < 2 || c > 65535 {
+			continue
+		}
+		add := []string{host}
+		if domain != "" && !strings.ContainsAny(host, ".:") {
+			add = []string{host + domain, host}
+		}
 		if pr, _ := n["primary"].(bool); pr {
-			pick = addr
-			break
+			hosts, port = append(add, hosts...), c-1
+			continue
 		}
-		if pick == "" {
-			pick = addr
-		}
-	}
-	i := strings.LastIndex(pick, ":")
-	if i <= 0 {
-		return ""
-	}
-	host, port := pick[:i], pick[i+1:]
-	n, err := strconv.Atoi(port)
-	if err != nil || n < 2 || n > 65535 {
-		return ""
-	}
-	if !strings.Contains(host, ".") && !strings.Contains(host, ":") {
-		if j := strings.Index(devAddr, "."); j > 0 {
-			if _, perr := netip.ParseAddr(devAddr); perr != nil {
-				host += devAddr[j:]
-			}
+		hosts = append(hosts, add...)
+		if port == 0 {
+			port = c - 1
 		}
 	}
-	return collectorGUI(device.Device{Address: host, Port: n - 1})
-}
-
-// guiFallback: the device's own host at the product's usual GUI port.
-func guiFallback(d device.Device, kind, base string) string {
-	port := map[string]int{"flow": 19996, "log": 11154}[kind]
-	if port == 0 {
-		return base
-	}
-	return collectorGUI(device.Device{Address: d.Address, Port: port})
+	return hosts, port
 }

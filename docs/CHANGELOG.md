@@ -1,5 +1,29 @@
 # Changelog
 
+## [v359] - 2026-12-16 — The configuration comparison stays; ConfigDirector in its menu; collector links by IP address
+
+### Fixed
+- **Device ▸ Configs lost the comparison (or the configuration) you had open** at the 30-second refresh, and one that took
+  longer than that never appeared. The refresh now leaves that tab as it is (it is read again when you open it again). The
+  result is also scrolled into view.
+- **Links to FlowDirector and LogDirector used the node's host name**, which need not resolve. They now use an IP address:
+  the address the collector has here if it serves the web pages, else a node's (from `list_nodes`, then from the gateway
+  members of `get_topology`). indir finds out which by a TLS handshake on the web port; nothing is sent.
+
+### Added
+- **ConfigDirector** in the right-click menu of a Configs row opens that device there. Opening the device needs
+  ConfigDirector v63; an older one opens its file browser.
+
+### Verified
+- gofmt, build, vet, race tests, vet and tests with cgo off, five cross-compiles, `node --check`.
+- Chromium, light and dark, with the API's answers faked: the comparison survives refreshes, a slow one arrives, the menu
+  opens `https://…/#backups/<device>`. Real PAM: member signs in; wrong password, a user outside the group and root are refused.
+- Tests of the address choice, and of the probe against a TLS and a plain listener.
+
+### Not verified
+- Against your FlowDirector, LogDirector and ConfigDirector: the address indir picks is one that answers indir's server,
+  which need not be what your browser can reach.
+
 ## [v358] - 2026-12-16 — Cisco over SNMP: transceiver voltage and bias are charted, empty lanes dropped
 
 ### Fixed

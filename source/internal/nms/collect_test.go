@@ -3,6 +3,10 @@ package nms
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -17,6 +21,12 @@ type fakeCollector struct {
 	mu    *sync.Mutex
 	calls *[]string
 	args  *[]map[string]any
+}
+
+// No test asks the network which address of a collector serves its pages.
+func init() {
+	guiLookup = func(context.Context, string) ([]netip.Addr, error) { return nil, errors.New("no network in tests") }
+	guiAnswers = func(context.Context, string) bool { return true }
 }
 
 func (f fakeCollector) Facts(context.Context) (device.Facts, error)            { return device.Facts{}, nil }
@@ -388,20 +398,96 @@ func TestCollectorGUINodes(t *testing.T) {
 		map[string]any{"addr": "flowdir2:19997", "primary": false, "reachable": true},
 		map[string]any{"addr": "flowdir1:19997", "primary": true, "reachable": true},
 	}
-	if got := guiFromNodes(nodes, "flowdir.cush.local"); got != "https://flowdir1.cush.local:19996" {
-		t.Errorf("primary, short name takes the domain: %q", got)
+	hosts, port := guiNodes(nodes, "flowdir.cush.local")
+	if want := []string{"flowdir1.cush.local", "flowdir1", "flowdir2.cush.local", "flowdir2"}; port != 19996 || !reflect.DeepEqual(hosts, want) {
+		t.Errorf("primary first, short names with the domain too: %d %v", port, hosts)
 	}
-	if got := guiFromNodes(map[string]any{"nodes": nodes}, "10.0.5.30"); got != "https://flowdir1:19996" {
-		t.Errorf("wrapped, device by address: %q", got)
+	down := map[string]any{"nodes": []any{map[string]any{"addr": "10.0.0.1:11155", "primary": true, "reachable": false}, map[string]any{"addr": "[fd00::2]:11155", "reachable": true}}}
+	if hosts, port := guiNodes(down, "10.0.5.30"); port != 11154 || !reflect.DeepEqual(hosts, []string{"fd00::2"}) {
+		t.Errorf("unreachable primary skipped: %d %v", port, hosts)
 	}
-	down := []any{map[string]any{"addr": "a.example.net:11155", "primary": true, "reachable": false}, map[string]any{"addr": "b.example.net:11155", "reachable": true}}
-	if got := guiFromNodes(down, "x"); got != "https://b.example.net:11154" {
-		t.Errorf("unreachable primary skipped: %q", got)
+	if hosts, port := guiNodes("junk", "x"); hosts != nil || port != 0 {
+		t.Errorf("junk: %d %v", port, hosts)
 	}
-	if got := guiFromNodes("junk", "x"); got != "" {
-		t.Errorf("junk: %q", got)
+}
+
+// The link is to an IP address that answers: the address the collector has here first, else a node's; never a name.
+func TestGUIPick(t *testing.T) {
+	lookup, answers := guiLookup, guiAnswers
+	t.Cleanup(func() { guiLookup, guiAnswers = lookup, answers })
+	guiLookup = func(_ context.Context, h string) ([]netip.Addr, error) {
+		if h == "flow.example.net" {
+			return []netip.Addr{netip.MustParseAddr("fd00::9"), netip.MustParseAddr("10.0.0.9")}, nil
+		}
+		return nil, errors.New("no such host")
 	}
-	if got := guiFallback(device.Device{Address: "logs.cush.local"}, "log", ""); got != "https://logs.cush.local:11154" {
-		t.Errorf("fallback: %q", got)
+	up := map[string]bool{}
+	guiAnswers = func(_ context.Context, hp string) bool { return up[hp] }
+	hosts := []string{"flow.example.net", "flowdir1", "10.0.0.11"}
+	for _, c := range []struct {
+		up, want string
+		answered bool
+	}{
+		{"10.0.0.9:19996", "https://10.0.0.9:19996", true},   // the configured name, as its address
+		{"10.0.0.11:19996", "https://10.0.0.11:19996", true}, // a gateway's address serves no pages: the node's does
+		{"", "https://10.0.0.9:19996", false},                // nothing answers: still an address
+	} {
+		up = map[string]bool{c.up: true}
+		if got, ok := guiPick(context.Background(), hosts, 19996); got != c.want || ok != c.answered {
+			t.Errorf("up %q: %q %v", c.up, got, ok)
+		}
+	}
+	if got, _ := guiPick(context.Background(), []string{"flowdir1"}, 19996); got != "" {
+		t.Errorf("a name that does not resolve is not linked: %q", got)
+	}
+}
+
+// A node calls itself by a name that does not resolve and the configured address is a gateway's: the node's own address is linked.
+func TestGUIFromTopology(t *testing.T) {
+	lookup, answers := guiLookup, guiAnswers
+	t.Cleanup(func() { guiLookup, guiAnswers = lookup, answers })
+	guiLookup = func(context.Context, string) ([]netip.Addr, error) { return nil, errors.New("no such host") }
+	guiAnswers = func(_ context.Context, hp string) bool { return hp == "10.5.0.22:19996" }
+	topo := map[string]any{"gateways": []any{map[string]any{"members": []any{map[string]any{"ip": "fe80::1"}, map[string]any{"ip": "10.5.0.22"}}}}}
+	if got := guiMembers(topo); !reflect.DeepEqual(got, []string{"10.5.0.22"}) {
+		t.Fatalf("members: %v", got)
+	}
+	guiMu.Lock()
+	guiCache = map[string]guiEntry{}
+	guiMu.Unlock()
+	var mu sync.Mutex
+	var calls []string
+	var args []map[string]any
+	rd := topoCollector{fakeCollector{kind: "flow", mu: &mu, calls: &calls, args: &args}, topo}
+	if got := collectorGUINode(context.Background(), rd, device.Device{Name: "f", Address: "10.5.0.1"}); got != "https://10.5.0.22:19996" {
+		t.Errorf("%q", got)
+	}
+}
+
+type topoCollector struct {
+	fakeCollector
+	topo any
+}
+
+func (c topoCollector) Read(ctx context.Context, tool string, args map[string]any) (any, error) {
+	if tool == "get_topology" {
+		return c.topo, nil
+	}
+	return c.fakeCollector.Read(ctx, tool, args)
+}
+
+var realGUIAnswers = guiAnswers // taken before init replaces it
+
+// The real probe: a TLS listener answers, a port that is shut or speaks no TLS does not.
+func TestGUIAnswers(t *testing.T) {
+	tlsSrv := httptest.NewTLSServer(http.NotFoundHandler())
+	defer tlsSrv.Close()
+	plain := httptest.NewServer(http.NotFoundHandler())
+	defer plain.Close()
+	if !realGUIAnswers(context.Background(), tlsSrv.Listener.Addr().String()) {
+		t.Error("a TLS listener does not answer")
+	}
+	if realGUIAnswers(context.Background(), plain.Listener.Addr().String()) || realGUIAnswers(context.Background(), "127.0.0.1:1") {
+		t.Error("answered without TLS")
 	}
 }

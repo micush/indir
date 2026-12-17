@@ -33,6 +33,8 @@ func (f fakeCfg) Read(_ context.Context, tool string, args map[string]any) (any,
 		return map[string]any{"device": args["device"], "versions": []any{map[string]any{"id": "1700000000-aaaaaaaaaaaa", "at": 1700000000.0}}}, nil
 	case "backup_diff":
 		return map[string]any{"diff": map[string]any{"added": 1.0}}, nil
+	case "list_nodes":
+		return []any{map[string]any{"addr": "cfg1.example:11162", "primary": true, "reachable": true}}, nil
 	case "backup_get":
 		return map[string]any{"text": "hostname x", "more": false}, nil
 	}
@@ -170,5 +172,17 @@ func TestConfigsGatewayFirstThenNext(t *testing.T) {
 	rep, err = s.Configs(context.Background(), "sw1")
 	if err != nil || rep.Scope != "other" || len(rep.Parts) != 2 || rep.Parts[0].Error == "" || rep.Parts[1].Collector != "cfgA" || strings.Join(opened, ",") != "cfgB,cfgA" {
 		t.Fatalf("the next when the first is down: %v opened %v %+v", err, opened, rep)
+	}
+}
+
+// The Configs tab's right-click menu opens ConfigDirector's own web page: its address is one port below the cluster port of its node.
+func TestConfigsSaysWhereTheWebPageIs(t *testing.T) {
+	lookup, answers := guiLookup, guiAnswers
+	t.Cleanup(func() { guiLookup, guiAnswers = lookup, answers })
+	guiAnswers = func(_ context.Context, hp string) bool { return hp == "10.7.0.9:11161" }
+	s, _, _ := cfgService(t, []device.Device{{Name: "sw9", Platform: "eos", Address: "10.0.0.9"}, {Name: "cfg-web", Platform: "cfgdir", Address: "10.7.0.9", Credential: "k"}})
+	rep, err := s.Configs(context.Background(), "sw9")
+	if err != nil || len(rep.Parts) != 1 || rep.Parts[0].GUI != "https://10.7.0.9:11161" {
+		t.Fatalf("%+v %v", rep, err)
 	}
 }

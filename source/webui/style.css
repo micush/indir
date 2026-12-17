@@ -1529,3 +1529,4 @@ svg.cv.map .shape.subnet rect { fill: var(--info-bg); stroke: var(--info); rx: 2
 svg.cv.map .shape.internet rect { fill: var(--surface-2); stroke: var(--accent); stroke-width: 3; rx: 23px; ry: 23px; }
 svg.cv.map text.map-port { font: 600 11px var(--mono); fill: var(--muted); }
 svg.cv.map .shape.dim { opacity: .2; }
+tr.nosel { user-select: none; }

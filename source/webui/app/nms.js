@@ -787,6 +787,11 @@ VIEWS.devices = (() => {
     const buttons = order.map((t) => { const i = TABS.indexOf(t); return hidden(t) ? null : h("button", { type: "button", role: "tab", class: "dtab" + (i === kept.tab ? " on" : ""), "aria-selected": i === kept.tab ? "true" : "false", onclick: () => { kept.tab = i; drawDevice(); } }, t === "SLA" && (d.platform === "ping" || d.platform === "dns") ? "Latency" : t); }).filter(Boolean);
     const tabsRow = h("div", { class: "dtabs nmsdevwide", role: "tablist", "aria-label": "Device parts" }, buttons), next = h("div", {});
     shownDev = dev;
+    // a refresh leaves the Configs tab alone: drawing it again lost the comparison or the configuration the reader had open
+    if (soft && TABS[kept.tab] === "Configs" && tabEls.dataset.cfg === dev && body.children[3] === tabEls) {
+      [head, facts, tabsRow].forEach((x, k) => body.replaceChild(x, body.children[k]));
+      return;
+    }
     if (soft) {
       // a refresh: the tab is drawn aside, the page on screen stays as it is until the new one is ready, then it is swapped in
       const view = saveView();
@@ -1736,6 +1741,7 @@ VIEWS.devices = (() => {
         const r = await api("GET", "/api/nms/configs?device=" + encodeURIComponent(dev));
         if (!fresh()) return;
         clear(el).append(...configsView(r.data, fresh));
+        if (!((r.data.parts || []).some((x) => x.error))) el.dataset.cfg = dev;   // a refresh leaves it as it is (drawDevice)
       } catch (e) { if (fresh()) fail(clear(el))(e); }
       return;
     }
@@ -1763,7 +1769,7 @@ VIEWS.devices = (() => {
       const sel = () => cfgSel[p.collector];
       const byId = (id) => vs.find((v) => v.id === id);
       let shown = 0;   // what the box below belongs to, so an answer that arrives late is dropped
-      const trs = vs.map((v, i) => h("tr", { class: "click", style: "user-select:none", onclick: (e) => click(e, v), oncontextmenu: (e) => menu(e, v) },
+      const trs = vs.map((v, i) => h("tr", { class: "click nosel", onclick: (e) => click(e, v), oncontextmenu: (e) => menu(e, v) },
         h("td", {}, at(v.at), i === 0 ? h("span", { class: "pill tiny" }, "current") : null), h("td", { class: "mono" }, v.hash)));
       rows.append(...trs);
       const paintRows = () => trs.forEach((tr, i) => { const on = sel().includes(vs[i].id); tr.classList.toggle("sel", on); tr.setAttribute("aria-selected", String(on)); });
@@ -1782,7 +1788,8 @@ VIEWS.devices = (() => {
       const menu = (e, v) => {
         if (!sel().includes(v.id)) { cfgSel[p.collector] = [v.id]; cfgAnchor[p.collector] = v.id; paintRows(); update(); }
         const list = sel();
-        rowMenu(list.length > 1 ? [["Diff", () => showDiff()]] : [["View", () => showText(byId(list[0]), 0)]])(e);
+        const gui = /^https:\/\/[^/?#\s]+$/.test(p.gui || "") ? [["ConfigDirector", () => window.open(p.gui + "/#backups/" + encodeURIComponent(p.backup), "_blank", "noopener")]] : [];
+        rowMenu([...(list.length > 1 ? [["Diff", () => showDiff()]] : [["View", () => showText(byId(list[0]), 0)]]), ...gui])(e);
       };
       const update = () => {
         shown++;
@@ -1808,6 +1815,7 @@ VIEWS.devices = (() => {
               trs.length ? h("div", { class: "scroll" }, h("table", { class: "diff" }, h("tbody", {}, trs))) : null));
           }
           clear(out).append(...parts);
+          out.scrollIntoView({ block: "nearest" });
         } catch (e) { if (fresh() && my === shown) fail(clear(out))(e); }
       };
       const showText = async (v, off) => {
