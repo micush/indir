@@ -1,5 +1,19 @@
 # Changelog
 
+## [v361] - 2026-12-16 — The device filter asks for the polling node by name
+
+### Changed
+- **A plain word in the device filter no longer looks at Polling Node**: the node's host name (`lphxindir01`) matched
+  words meant for the devices, such as `phx*dir`. **`pollingnode=NAME`** filters by it, with `*`, `!` and OR as other words.
+
+### Verified
+- gofmt, build, vet, race tests, vet and tests with cgo off, five cross-compiles, `node --check`.
+- Chromium on a live daemon with real PAM and 368 devices, one of them polled: plain words, `pollingnode=` whole, in part, with `*` and
+  negated, in Table and Cards.
+
+### Not verified
+- With devices spread over two polling nodes.
+
 ## [v360] - 2026-12-16 — `*` works in the filter boxes
 
 ### Fixed

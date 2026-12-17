@@ -331,7 +331,7 @@ VIEWS.devices = (() => {
     const tbody = h("tbody", {}), cards = h("div", { class: "devcards" });
     countEl = h("span", { class: "policy-count muted" }, "");
     const STATUS_WORDS = { ok: "answering ok", warn: "partly warn", bad: "not answering bad down", none: "not polled", orphan: "no poller", off: "off disabled" };
-    const hay = (r) => [r.snap && r.snap.peers_down ? "session down" : "", r.pin ? "pinned" : "", r.name, r.platform, platformName(r.platform), r.address, ...(r.tags || []), nodeName(r.poller), (STATUS_WORDS[NMS.statusOf(r)] || ""), NMS.deviceMarks(NMS.statusOf(r), alerting[r.name]), r.snap && r.snap.detail].filter(Boolean).join(" ").toLowerCase();
+    const hay = (r) => [r.snap && r.snap.peers_down ? "session down" : "", r.pin ? "pinned" : "", r.name, r.platform, platformName(r.platform), r.address, ...(r.tags || []), (STATUS_WORDS[NMS.statusOf(r)] || ""), NMS.deviceMarks(NMS.statusOf(r), alerting[r.name]), r.snap && r.snap.detail].filter(Boolean).join(" ").toLowerCase();
     const bar = (label, v) => h("div", { class: "dc-bar" }, h("span", { class: "dc-bl" }, label),
       h("span", { class: "dc-track" }, (() => { const f = h("span", { class: "dc-fill " + (v == null || v < 0 ? "" : v >= 90 ? "g-bad" : v >= 75 ? "g-warn" : "g-ok") }); f.style.width = (v == null || v < 0 ? 0 : Math.min(100, Math.max(2, v))) + "%"; return f; })()),
       h("span", { class: "dc-bv" }, v == null || v < 0 ? "–" : NMS.pct(v)));
@@ -346,8 +346,10 @@ VIEWS.devices = (() => {
     const pageBar = h("span", { class: "policy-bar dv-pager" }, h("span", { class: "policy-pager" }, pFirst, pPrev, pageIn, pageOf, pNext, pLast), pageSel);
     const tableWrap = h("div", { class: "scroll" }, h("table", { class: "nmslist devtable" },
       h("thead", {}, h("tr", {}, ["Status", "Name", "Platform", "Address", "Gateways", "Polling Node", "Last poll", "Alerts"].map((x) => h("th", {}, x)))), tbody));
+    // the polling node is asked for by name (pollingnode=X), and no plain word looks at it: its host name matched what was meant for the devices
+    const has = (r, w) => (w.startsWith("pollingnode=") ? hasWord(nodeName(r.poller).toLowerCase(), w.slice(12)) : hasWord(hay(r), w));
     function fill() {
-      const flt = parseFilter(kept.q), vis = flt.empty ? rows : rows.filter((r) => flt.match((w) => hasWord(hay(r), w)));
+      const flt = parseFilter(kept.q), vis = flt.empty ? rows : rows.filter((r) => flt.match((w) => has(r, w)));
       for (const t of tiles.children) t.classList.remove("on");
       const order = ["bad", "orphan", "warn", "none", "ok", "off"];
       const nal = (r) => (alerting[r.name] || []).length;
