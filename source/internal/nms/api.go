@@ -716,7 +716,7 @@ func ifKey(n string) string {
 
 // opticPortName is the port a transceiver sensor is about: "Ethernet1 Rx power" and "1/1/2 lane 3 temperature" are about "Ethernet1" and "1/1/2".
 func opticPortName(sensor string) string {
-	for _, suf := range []string{" Rx power", " Tx power", " temperature"} {
+	for _, suf := range []string{" Rx power", " Tx power", " temperature", " Tx bias", " voltage"} {
 		sensor = strings.TrimSuffix(sensor, suf)
 	}
 	if i := strings.LastIndex(sensor, " lane "); i > 0 {

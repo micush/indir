@@ -25,6 +25,7 @@ import (
 // A resource is read with ?depth=2 (a collection with its members in full, not as URIs) and ?selector=status, configuration
 // or statistics, the way the API's own documentation does.  The names of the REST keys come from Aruba's API reference;
 // the ones that were only seen in the test stub are listed in the changelog.
+// The one read of another version is the transceivers' pm_monitor (optics.go), which v10.09 does not give.
 
 func init() { Register("aoscx", newAOSCX) }
 
@@ -100,6 +101,11 @@ func cxPause(try int) time.Duration { return time.Duration(try) * 3 * time.Secon
 
 // getTry is get with at most tries asks: a 429 is asked again after a pause until then.
 func (a *aoscx) getTry(ctx context.Context, p string, tries int) (any, error) {
+	return a.getURL(ctx, a.path(p), tries)
+}
+
+// getURL is getTry of a whole path, for a read of another REST version than the device's.
+func (a *aoscx) getURL(ctx context.Context, full string, tries int) (any, error) {
 	if err := a.login(ctx); err != nil {
 		return nil, err
 	}
@@ -107,7 +113,7 @@ func (a *aoscx) getTry(ctx context.Context, p string, tries int) (any, error) {
 	// (a person, another poller) has one in progress.  Ask again after a pause rather than give up.
 	for try := 1; ; try++ {
 		var v any
-		err := a.api.getJSON(ctx, a.path(p), &v)
+		err := a.api.getJSON(ctx, full, &v)
 		var se *statusError
 		if err == nil {
 			return v, nil

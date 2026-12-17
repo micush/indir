@@ -803,7 +803,7 @@ VIEWS.devices = (() => {
   }
   let tabSeq = 0;
   // the port a transceiver sensor is about: "Ethernet1 Rx power" and "1/1/2 lane 3 Rx power" are about "Ethernet1" and "1/1/2"
-  const opticPortOf = (n) => String(n).replace(/ (Rx power|Tx power|temperature)$/, "").replace(/ lane \d+$/, "");
+  const opticPortOf = (n) => String(n).replace(/ (Rx power|Tx power|temperature|Tx bias|voltage)$/, "").replace(/ lane \d+$/, "");
   // an interface's name in one spelling: "TenGigabitEthernet1/1/1" (SNMP, ifDescr) and "Te1/1/1" (ifName) are one port
   const IFLONG = [["tengigabitethernet", "te"], ["tengige", "te"], ["twentyfivegige", "twe"], ["fortygigabitethernet", "fo"], ["fortygige", "fo"], ["hundredgigabitethernet", "hu"], ["hundredgige", "hu"], ["twogigabitethernet", "tw"], ["gigabitethernet", "gi"], ["fastethernet", "fa"], ["ethernet", "eth"]];
   const ifKey = (n) => { const l = String(n).trim().toLowerCase(); const p = IFLONG.find((x) => l.startsWith(x[0])); return p ? p[1] + l.slice(p[0].length) : l; };
@@ -1162,19 +1162,26 @@ VIEWS.devices = (() => {
         const optic = ((sn.resources && sn.resources.sensors) || []).filter((x) => x.kind === "optic" && x.reading != null && ifKey(opticPortOf(x.name)) === ifKey(kept.ifSel));
         let gs2 = null;
         if (optic.length) { try { gs2 = NMS.grid(await series("sensors"), pollS); } catch (_) { gs2 = null; } if (!fresh()) return; }
-        const lights = optic.filter((x) => x.units === "dBm").sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })), optT = optic.find((x) => x.units !== "dBm");
+        const lights = optic.filter((x) => x.units === "dBm").sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })), biases = optic.filter((x) => x.units === "mA" && / Tx bias$/.test(x.name)).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+        const optT = optic.find((x) => x.units !== "dBm" && !(x.units === "mA" || x.units === "V" || x.units === "A")), optV = optic.find((x) => x.units === "V" && / voltage$/.test(x.name));
         const LCLS = ["t5", "t6", "t1", "t2", "t3", "t4", "t7", "t8"];
         const lightChart = () => QCHARTS.lineChart("Optical power", gs2.d, lights.slice(0, 8).map((x, k) => {
           const v = gs2.col(x.name, (y) => Math.max(0, y + 60));   // the chart draws from 0 and takes no negative value: dBm is drawn 60 up
           return { label: x.name.slice(opticPortOf(x.name).length + 1).replace(/ power$/, ""), cls: LCLS[k], values: v, text: (i) => (v[i] == null || v[i] < 0 ? "–" : NMS.num(v[i] - 60, 2) + " dBm") };
         }), { unit: "dBm", floor: 60, axis: (v) => NMS.num(v - 60, 0) });
         const optTempChart = () => { const v = gs2.col(optT.name); return QCHARTS.lineChart("Transceiver temperature", gs2.d, [{ label: "Temperature", cls: "t3", values: v, text: (i) => (v[i] == null || v[i] < 0 ? "–" : NMS.num(v[i], 1) + " °C") }], { unit: "°C", floor: 10, axis: (y) => NMS.num(y, 0) }); };
+        const biasChart = () => QCHARTS.lineChart("Tx bias", gs2.d, biases.slice(0, 8).map((x, k) => {
+          const v = gs2.col(x.name);
+          return { label: x.name.slice(opticPortOf(x.name).length + 1).replace(/ ?Tx bias$/, "") || "Bias", cls: LCLS[k], values: v, text: (i) => (v[i] == null || v[i] < 0 ? "–" : NMS.num(v[i], 2) + " mA") };
+        }), { unit: "mA", floor: 1, axis: (y) => NMS.num(y, 0) });
+        const voltChart = () => { const v = gs2.col(optV.name); return QCHARTS.lineChart("Transceiver voltage", gs2.d, [{ label: "Voltage", cls: "t2", values: v, text: (i) => (v[i] == null || v[i] < 0 ? "–" : NMS.num(v[i], 2) + " V") }], { unit: "V", floor: 1, axis: (y) => NMS.num(y, 1) }); };
         const makers = [
           () => QCHARTS.lineChart("Traffic", g.d, [{ label: "In", cls: "t5", values: inB, text: (i) => NMS.bits(inB[i]) }, { label: "Out", cls: "t6", values: outB, text: (i) => NMS.bits(outB[i]) }], { unit: "bits/s", floor: 1000, axis: (v) => NMS.bits(v) }),
           ...(inU.some((v) => v >= 0) ? [() => QCHARTS.lineChart("Link use", g.d, [{ label: "In", cls: "t5", values: inU, text: (i) => NMS.pct(inU[i]) }, { label: "Out", cls: "t6", values: outU, text: (i) => NMS.pct(outU[i]) }], { unit: "%", floor: 10, axis: pctAxis })] : []),
           perSec("Errors", inE, outE), perSec("Discards", inD, outD),
-          ...(gs2 && lights.length ? [lightChart] : []), ...(gs2 && optT ? [optTempChart] : [])];
-        charts.style.gridTemplateColumns = "repeat(" + makers.length + ", minmax(0, 1fr))";
+          ...(gs2 && lights.length ? [lightChart] : []), ...(gs2 && optT ? [optTempChart] : []),
+          ...(gs2 && biases.length ? [biasChart] : []), ...(gs2 && optV ? [voltChart] : [])];
+        charts.style.gridTemplateColumns = "repeat(" + (makers.length > 6 ? 4 : makers.length) + ", minmax(0, 1fr))";   // a port with all the transceiver's charts takes two rows
         clear(charts).append(...makers.map((make) => {
           const c = make();
           c.addEventListener("mouseenter", () => { clearTimeout(zoomWait); zoomWait = setTimeout(() => { if (c.isConnected && c.matches(":hover")) zoomChart(c, make); }, ZOOM_DELAY_MS); });

@@ -1,5 +1,29 @@
 # Changelog
 
+## [v355] - 2026-12-16 — Aruba AOS-CX: transceiver light, bias current and voltage
+
+### Fixed
+- AOS-CX ports had no transceiver charts. The readings are in an interface's `pm_monitor`, which REST v10.11 and later
+  give; indir reads with v10.09, where only `pm_info` (the module's identity) comes back. The optics are now read with the
+  newest version the switch offers (or `api_version`, if that is v10.11 or later): the whole interface collection, and port
+  by port if that gives none. Everything else is read as before. The light is given in milliwatts and is shown in dBm.
+
+### Added
+- On AOS-CX, Tx bias current (per lane) and supply voltage, with their own charts under the interface. They are checked
+  against the module's limits, like the light and temperature, by the alert **Transceiver light out of range**. A port with
+  all the charts shows them in two rows.
+
+### Verified
+The field names, units and versions are from a real switch's answers (a 100G-BiDi, REST v10.09, v10.11 and v10.13). New
+tests with those values, which failed before the fix. `gofmt -l .` clean, `go vet ./...` and tests (`-race`, and again
+with `CGO_ENABLED=0`), the five cross-compiles, `node --check`. A daemon polling a fake switch showed the charts in
+Chromium, light and dark; real PAM sign-in (a member gets in; a wrong password, a non-member and root are refused).
+
+### Not verified
+This build against a real switch. The read of the whole collection with `attributes=name,pm_monitor` was only answered by
+the fake one (the port-by-port read is the form the real switch answered, there without the readings' version). A
+single-lane SFP's `pm_monitor`, and a split port's, have not been seen. A four-lane port now keeps 14 readings per poll.
+
 ## [v354] - 2026-12-16 — Transceiver sensors of a router no longer share names, or repeat "critical → ok"
 
 ### Fixed
