@@ -1,5 +1,40 @@
 # Changelog
 
+## [v365] - 2026-12-17 — OSPF BFD by protocol
+
+### Changed
+- **Configure ▸ Anycast ▸ OSPF has a BFD list too: IPv4 (OSPFv2), IPv6 (OSPFv3), Both or None.** BFD was always on; Both is
+  the default, so nothing changes until you pick. New `--ospf-bfd` takes the same words. A config with a choice other than
+  Both is refused by older versions: set Both before going back.
+
+### Fixed
+- `--bgp` and `--ospf` commands that put a setting back to its default (`--bfd both`, `--ospf-bfd both`, a `-` value)
+  saved it but printed the old value.
+
+### Verified
+- gofmt, build, vet, race tests, vet and tests with cgo off, five cross-compiles, `node --check`.
+- Chromium on a live daemon with real PAM and FRR 8.4.4: each choice left just those BFD lines in FRR's running
+  configuration.
+
+### Not verified
+- With an OSPF neighbor: no BFD session was seen.
+
+## [v364] - 2026-12-17 — BFD by address family
+
+### Changed
+- **The BFD list on Configure ▸ Anycast ▸ BGP is IPv4, IPv6, Both or None** (was Yes or No): it picks which neighbors, by
+  their address, get BFD. `--bfd` takes the same words; `yes` and `no` still work. A node set to No stays None, one set to
+  Yes stays Both. New setting `bfd_family`, written only for IPv4 or IPv6: an older version refuses a config that has it, so
+  set Both or None before going back. OSPF's BFD is as before.
+
+### Verified
+- gofmt, build, vet, race tests, vet and tests with cgo off, five cross-compiles, `node --check`.
+- Chromium on a live daemon with real PAM and FRR 8.4.4, started on a config that had BFD set to No: the list showed None,
+  and each choice put BFD sessions in `bfdd` for just those neighbors.
+
+### Not verified
+- A BFD session coming up with a peer router.
+
 ## [v363] - 2026-12-17 — Page warnings and errors go to the log, not between cards
 
 ### Changed
