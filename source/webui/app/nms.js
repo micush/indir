@@ -1685,7 +1685,7 @@ VIEWS.devices = (() => {
     case "Alerts": {
       let drawn = "";
       const show = (v) => {
-        const mine = (v.alerts || []).filter((a) => a.subject && a.subject.split(" ")[0] === dev && (kept.alertsClosed || !a.closed)).sort((x, y) => (!!x.closed - !!y.closed) || y.opened - x.opened).slice(0, 200);
+        const mine = (v.alerts || []).filter((a) => a.subject && a.subject.split(" ")[0] === dev && (kept.alertsClosed || !a.closed)).sort((x, y) => (!!x.closed - !!y.closed) || y.opened - x.opened || String(x.message).localeCompare(String(y.message), undefined, { numeric: true })).slice(0, 200);
         const sig = JSON.stringify(mine.map((a) => [a.id, a._node, a.message, a.closed, a.acked, a.silenced_until, a.recovering, a.count, a.severity]));
         if (sig === drawn) return;   // nothing new: the table is not drawn again under the reader
         drawn = sig;

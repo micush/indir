@@ -82,7 +82,9 @@ VIEWS.alerts = (() => {
         ["Silence all", [["15 minutes", 15], ["1 hour", 60], ["4 hours", 240], ["1 day", 1440], ["7 days", 10080]].map(([l, m]) => [l, bulk(g, "silence", { minutes: m })])],
         ["Mark all resolved", bulk(g, "resolve", {})]]);
       const grp = (dev) => {
-        const g = groups.get(dev), live = g.filter((a) => !a.closed), nc = live.filter((a) => a.severity === "critical").length, nw = live.length - nc;
+        // within a device: open before closed, critical first, by alert, and then by what it is about with numbers as numbers (1/2 before 1/10)
+        const order = { critical: 0, warning: 1 }, num = (x, y) => String(x || "").localeCompare(String(y || ""), undefined, { numeric: true });
+        const g = groups.get(dev).sort((a, b) => (!!a.closed - !!b.closed) || ((order[a.severity] ?? 2) - (order[b.severity] ?? 2)) || num(a.title, b.title) || num(a.message, b.message)), live = g.filter((a) => !a.closed), nc = live.filter((a) => a.severity === "critical").length, nw = live.length - nc;
         const on = expanded[dev] === undefined ? names.length <= 5 : expanded[dev];
         const head = h("div", { class: "ahead", role: "button", tabindex: "0", "aria-expanded": on ? "true" : "false", oncontextmenu: groupMenu(g),
           onclick: () => { expanded[dev] = !on; last = ""; draw(v); }, onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); head.click(); } } },

@@ -1,5 +1,19 @@
 # Changelog
 
+## [v362] - 2026-12-17 — Alerts list ports in numerical order
+
+### Fixed
+- **A device's alerts put Ethernet1/10 before Ethernet1/2.** Under each device on the Alerts page they are now in order of
+  open before closed, severity, alert, then message with numbers read as numbers (before: newest first, ties as written).
+  A device's Alerts tab stays newest first, with alerts raised together in the same numerical order.
+
+### Verified
+- gofmt, build, vet, race tests, vet and tests with cgo off, five cross-compiles, `node --check`.
+- Chromium on a live daemon with real PAM and the alerts answer faked: the order on the Alerts page.
+
+### Not verified
+- The device's Alerts tab in the browser.
+
 ## [v361] - 2026-12-16 — The device filter asks for the polling node by name
 
 ### Changed
