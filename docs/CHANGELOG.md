@@ -1,5 +1,30 @@
 # Changelog
 
+## [v356] - 2026-12-16 — Aruba AOS-CX: the routing read asks only for the neighbors
+
+### Fixed
+- On an AOS-CX switch the OSPF read could run past its time limit, and took the rest of the routing read with it. It
+  asked for the OSPF routers at `depth=4`, which has the switch expand the routes and link-state advertisements under
+  them. The routers are now read at `depth=2`, and only the links down to the neighbors are followed. BGP is read the
+  same way (routers, then their neighbors).
+- A routing part that gets no answer in time now costs only that part. The others are kept, the neighbors last known of
+  the late protocol stay (none is reported as gone), and the poll still says the routing read failed.
+- An AOS-CX neighbor's interface is shown as `1/1/1`, not `1%2F1%2F1`.
+
+### Changed
+- The routing answer kept for an AOS-CX switch now holds what is under a BGP or OSPF router only as far as its
+  neighbors: the OSPF routes and advertisements (and anything else below) are links, not contents.
+
+### Verified
+From a real switch: `ospf_routers` answers in 0.9 s at `depth=2`, 68 s at `depth=3`, and `depth=4` did not come back.
+New tests, the OSPF one failing on v355. `gofmt -l .` clean, `go vet ./...` and tests (`-race`, and again with
+`CGO_ENABLED=0`), the five cross-compiles.
+
+### Not verified
+On a real switch: the reads of the areas, interfaces and neighbors have only been answered by the test stub, so neither
+their shape nor their time is known. The `depth=4` BGP read was not timed. OSPFv3 is assumed to link its areas,
+interfaces and neighbors as OSPF does.
+
 ## [v355] - 2026-12-16 — Aruba AOS-CX: transceiver light, bias current and voltage
 
 ### Fixed

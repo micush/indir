@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -673,19 +674,101 @@ func (a *aoscx) Routing(ctx context.Context) (Routing, error) {
 	for _, vrf := range vrfs {
 		e := cxEsc(vrf)
 		parts = append(parts,
-			part{"bgp_routers_" + vrf, "/system/vrfs/" + e + "/bgp_routers?depth=4"},
-			part{"ospf_routers_" + vrf, "/system/vrfs/" + e + "/ospf_routers?depth=4"},
-			part{"ospfv3_routers_" + vrf, "/system/vrfs/" + e + "/ospfv3_routers?depth=4"},
+			part{"bgp_routers_" + vrf, "/system/vrfs/" + e + "/bgp_routers?depth=2"},
+			part{"ospf_routers_" + vrf, "/system/vrfs/" + e + "/ospf_routers?depth=2"},
+			part{"ospfv3_routers_" + vrf, "/system/vrfs/" + e + "/ospfv3_routers?depth=2"},
 			part{"static_routes_" + vrf, "/system/vrfs/" + e + "/static_routes?depth=3"},
 			part{"bfd_sessions_" + vrf, "/system/vrfs/" + e + "/bfd_sessions?depth=3&selector=status"})
 	}
 	parts = append(parts, part{"route_maps", "/system/route_maps?depth=3"}, part{"prefix_lists", "/system/prefix_lists?depth=3"})
-	return gather(parts, func(p string) (any, error) {
-		if strings.Contains(p, "/bfd_sessions") { // the session state is a status attribute, the key and the timers configuration: both are read
-			return a.getSel(ctx, strings.TrimSuffix(p, "&selector=status"), "status", "configuration")
+	// a part that gets no answer in time does not take the others with it
+	var late []LatePart
+	var lateErr error
+	rt, err := gather(parts, func(p string) (any, error) {
+		var v any
+		var err error
+		switch {
+		case strings.Contains(p, "/bfd_sessions"): // the session state is a status attribute, the key and the timers configuration: both are read
+			v, err = a.getSel(ctx, strings.TrimSuffix(p, "&selector=status"), "status", "configuration")
+		case strings.Contains(p, "/bgp_routers"):
+			v, err = a.routerTree(ctx, p, []string{"bgp_neighbors"})
+		case strings.Contains(p, "/ospf_routers") || strings.Contains(p, "/ospfv3_routers"):
+			v, err = a.routerTree(ctx, p, []string{"areas"}, []string{"ospf_interfaces", "ospfv3_interfaces"}, []string{"ospf_neighbors", "ospfv3_neighbors"})
+		default:
+			v, err = a.get(ctx, p)
 		}
-		return a.get(ctx, p)
+		var ne net.Error
+		if err == nil || ctx.Err() != nil || !errors.As(err, &ne) || !ne.Timeout() {
+			return v, err
+		}
+		if lateErr == nil {
+			lateErr = err
+		}
+		late = append(late, latePartOf(p))
+		return nil, &statusError{Code: http.StatusGatewayTimeout, Body: "no answer in time"}
 	})
+	if err == nil && len(late) > 0 {
+		err = &LateError{Parts: late, Err: lateErr}
+	}
+	return rt, err
+}
+
+// latePartOf is the protocol and VRF a routing path reads: /system/vrfs/<vrf>/<protocol>_...
+func latePartOf(p string) LatePart {
+	rest, ok := strings.CutPrefix(p, "/system/vrfs/")
+	if !ok {
+		return LatePart{}
+	}
+	vrf, res, _ := strings.Cut(rest, "/")
+	proto, _, _ := strings.Cut(res, "_")
+	return LatePart{Protocol: proto, VRF: cxUnescape(vrf)}
+}
+
+// routerTree reads the BGP, OSPF or OSPFv3 routers of a VRF down to their neighbors and nothing else; steps names, level by
+// level, the links that lead there.  A deeper read of the whole collection has the switch expand everything below the routers
+// (for OSPF every route and link-state advertisement, and the interfaces those point at): minutes on a real switch, more than
+// a poll has.  So the routers are read at depth 2 and only those links are followed, one read each.
+func (a *aoscx) routerTree(ctx context.Context, p string, steps ...[]string) (any, error) {
+	v, err := a.get(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	var follow func(members any, step int) error
+	follow = func(members any, step int) error {
+		m, _ := members.(map[string]any)
+		for _, x := range m {
+			obj, ok := x.(map[string]any)
+			if !ok {
+				continue
+			}
+			for _, key := range steps[step] {
+				if link, ok := obj[key].(string); ok {
+					i := strings.Index(link, "/system/")
+					if i < 0 {
+						continue
+					}
+					below, err := a.get(ctx, link[i:]+"?depth=2")
+					if err != nil {
+						if isDeviceRefusal(err) && !isTooMany(err) {
+							continue // nothing of this kind here: the link stays
+						}
+						return err
+					}
+					obj[key] = below
+				}
+				if step+1 < len(steps) {
+					if err := follow(obj[key], step+1); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		return nil
+	}
+	if err := follow(v, 0); err != nil {
+		return nil, err
+	}
+	return v, nil
 }
 
 // Firewall: the ACLs with their entries and hit counters, the object groups and the policies.

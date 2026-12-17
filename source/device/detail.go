@@ -230,6 +230,19 @@ func countersOf(m map[string]any) Counters {
 // part is one thing to read for Routing: its name in the answer and the platform's path for it.
 type part struct{ name, path string }
 
+// LatePart is a routing protocol of one VRF whose read got no answer in time.
+type LatePart struct{ Protocol, VRF string }
+
+// LateError is a routing read of which some parts got no answer in time.  The Routing returned with it holds the others (and
+// lists the late ones in Unavailable); what was last known of the late ones still stands.
+type LateError struct {
+	Parts []LatePart
+	Err   error // the first of the timeouts
+}
+
+func (e *LateError) Error() string { return e.Err.Error() }
+func (e *LateError) Unwrap() error { return e.Err }
+
 // gather reads each part with get.  A part the device refuses (an HTTP error: no such model, protocol off) is listed in
 // Unavailable; any other error (the device cannot be reached) ends the request.
 func gather(parts []part, get func(path string) (any, error)) (Routing, error) {

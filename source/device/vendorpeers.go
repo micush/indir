@@ -181,7 +181,7 @@ func (a *aoscx) PeersFrom(r Routing) PeerReport {
 					if stm, ok := n["status"].(map[string]any); ok {
 						st = strings.ToLower(s1(stm, "bgp_peer_state", "state"))
 					}
-					p := Peer{Protocol: "bgp", Address: addr, RemoteAS: num(n["remote_as"]), State: st, Up: st == "established", VRF: vrf}
+					p := Peer{Protocol: "bgp", Address: cxUnescape(addr), RemoteAS: num(n["remote_as"]), State: st, Up: st == "established", VRF: vrf}
 					// switched off on the switch ("shutdown" under the neighbor): the attribute is a boolean, a string on some releases
 					if b, ok := n["shutdown"].(bool); ok && b || strings.EqualFold(s1(n, "shutdown"), "true") || strings.EqualFold(s1(n, "status.admin_state"), "down") || strings.EqualFold(s1(n, "admin_state"), "down") {
 						p.AdminDown = true
@@ -196,7 +196,7 @@ func (a *aoscx) PeersFrom(r Routing) PeerReport {
 			ns, _ := m["ospf_neighbors"].(map[string]any)
 			ifn := ""
 			if len(path) >= 2 && path[len(path)-2] == "ospf_interfaces" {
-				ifn = path[len(path)-1]
+				ifn = cxUnescape(path[len(path)-1]) // the key of a collection is URL-encoded
 			}
 			for rid, nv := range ns {
 				n, ok := nv.(map[string]any)

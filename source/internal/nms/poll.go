@@ -872,7 +872,13 @@ func (s *Service) read(ctx context.Context, d device.Device, c device.Credential
 	if r, ok := drv.(device.Router); ok && !nu.Unsupported["routing"] {
 		asked++
 		start("routing")
-		if rt, err := r.Routing(ctx); err != nil {
+		rt, err := r.Routing(ctx)
+		var late *device.LateError // some parts got no answer in time: the read counts as failed, the others are kept
+		if errors.As(err, &late) {
+			fail("routing", err)
+			err = nil
+		}
+		if err != nil {
 			if unsupported("routing", err) {
 				asked--
 			} else {
@@ -884,6 +890,9 @@ func (s *Service) read(ctx context.Context, d device.Device, c device.Credential
 			if pd, ok := drv.(device.PeerDeriver); ok {
 				rep := pd.PeersFrom(rt)
 				placePeers(&rep, nu.Ports)
+				if late != nil {
+					keepLatePeers(&rep, nu.Peers, late.Parts)
+				}
 				nu.Peers, nu.PeersAt = &rep, now
 			}
 		}
@@ -1091,4 +1100,26 @@ func servicesDown(sn *Snapshot) string {
 		return "service not running: " + l[0]
 	}
 	return "services not running: " + strings.Join(l, ", ")
+}
+
+// keepLatePeers puts into a new report the peers last known of the protocols whose read got no answer in time.
+func keepLatePeers(rep *device.PeerReport, old *device.PeerReport, late []device.LatePart) {
+	if old == nil {
+		return
+	}
+	vrf := func(v string) string {
+		if strings.EqualFold(v, "default") || strings.EqualFold(v, "global") {
+			return ""
+		}
+		return v
+	}
+	have := map[string]bool{}
+	for _, p := range rep.Peers {
+		have[p.Key()] = true
+	}
+	for _, p := range old.Peers {
+		if !have[p.Key()] && slices.ContainsFunc(late, func(l device.LatePart) bool { return l.Protocol == p.Protocol && vrf(l.VRF) == vrf(p.VRF) }) {
+			rep.Peers = append(rep.Peers, p)
+		}
+	}
 }

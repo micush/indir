@@ -86,6 +86,10 @@ func cxStub(t *testing.T, answers map[string]any) (Device, *cxState) {
 			_, _ = w.Write([]byte(`{"error":"not found"}`))
 			return
 		}
+		if late, ok := a.(cxDelay); ok {
+			time.Sleep(late.d)
+			a = late.answer
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(a)
 	}))
@@ -96,6 +100,12 @@ func cxStub(t *testing.T, answers map[string]any) (Device, *cxState) {
 }
 
 type J = map[string]any
+
+// cxDelay is an answer the stub gives after a wait.
+type cxDelay struct {
+	d      time.Duration
+	answer any
+}
 
 // Field names: interface admin_state, link_state, link_speed (bit/s), mac_in_use, description, ip4_address, statistics
 // (rx_bytes ... tx_dropped), lldp_neighbors' neighbor_info, vrf routes (prefix, from, distance, metric, nexthops), the vlan
@@ -141,13 +151,14 @@ func cxAnswers() map[string]any {
 				"b": J{"ip_address": "10.0.0.3", "port": "/rest/v10.09/system/interfaces/1%2F1%2F2"}}},
 			"0.0.0.0%2F0": J{"prefix": "0.0.0.0/0", "from": "static", "distance": 1, "nexthops": J{"n": J{"ip_address": "10.0.0.1", "port": "/rest/v10.09/system/interfaces/1%2F1%2F1"}}},
 		},
-		"/system/vrfs/default/bgp_routers?depth=4":      J{"1": J{"asn": 65001, "router_id": "1.1.1.1", "bgp_neighbors": J{"10.0.0.9": J{"password": "hunter2", "remote_as": 65002}}}},
-		"/system/acls?depth=3":                          J{"web,ipv4": J{"name": "web", "list_type": "ipv4", "cfg_aces": J{"10": J{"action": "permit"}}}},
-		"/system/acls?depth=3&selector=statistics":      J{"web,ipv4": J{"cfg_aces": J{"10": J{"hit_count": 5}}}},
-		"/system/subsystems?depth=1":                    J{"chassis,1": "/rest/v10.09/system/subsystems/chassis%2C1"},
-		sub + "/fans?depth=2&selector=status":           J{"1%2F1": J{"name": "1/1", "speed": 5000, "status": "ok"}},
-		sub + "/temp_sensors?depth=2&selector=status":   J{"1%2F1": J{"name": "1/1", "temperature": 36500, "status": "normal"}},
-		sub + "/power_supplies?depth=2&selector=status": J{"1%2F1": J{"name": "1/1", "status": "ok", "characteristics": J{"instantaneous_power": 120}}},
+		"/system/vrfs/default/bgp_routers?depth=2":                 J{"1": J{"asn": 65001, "router_id": "1.1.1.1", "bgp_neighbors": "/rest/v10.09/system/vrfs/default/bgp_routers/1/bgp_neighbors"}},
+		"/system/vrfs/default/bgp_routers/1/bgp_neighbors?depth=2": J{"10.0.0.9": J{"password": "hunter2", "remote_as": 65002}},
+		"/system/acls?depth=3":                                     J{"web,ipv4": J{"name": "web", "list_type": "ipv4", "cfg_aces": J{"10": J{"action": "permit"}}}},
+		"/system/acls?depth=3&selector=statistics":                 J{"web,ipv4": J{"cfg_aces": J{"10": J{"hit_count": 5}}}},
+		"/system/subsystems?depth=1":                               J{"chassis,1": "/rest/v10.09/system/subsystems/chassis%2C1"},
+		sub + "/fans?depth=2&selector=status":                      J{"1%2F1": J{"name": "1/1", "speed": 5000, "status": "ok"}},
+		sub + "/temp_sensors?depth=2&selector=status":              J{"1%2F1": J{"name": "1/1", "temperature": 36500, "status": "normal"}},
+		sub + "/power_supplies?depth=2&selector=status":            J{"1%2F1": J{"name": "1/1", "status": "ok", "characteristics": J{"instantaneous_power": 120}}},
 		"/system/vlans?depth=2": J{"1": J{"id": 1, "name": "DEFAULT_VLAN_1", "oper_state": "up", "admin": "up"}, "10": J{"id": 10, "name": "users", "oper_state": "up"},
 			"20": J{"id": 20, "name": "voice", "oper_state": "down"}},
 		"/fullconfigs/running-config":    J{"System": J{"hostname": "sw1"}, "Radius_Server": J{"shared_secret_ciphertext": "xyz"}},
