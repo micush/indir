@@ -1,5 +1,26 @@
 # Changelog
 
+## [v357] - 2026-12-16 — Aruba AOS-CX: next hops are read in short batches
+
+### Fixed
+- When the next hops of one VRF ran out of time, a VRF read after it marked the table complete, so the rest were not
+  fetched until the next six-hourly read.
+- A next hop being read when the time ran out was kept as "none", and not asked for again while the route was the same.
+
+### Changed
+- One read of the routes now gives the next hops 20 seconds for all VRFs together (it was 100 seconds for each). What is
+  left is fetched with the following medium polls, so for a while after a restart some routes show no next hop.
+- A route whose age alone differs from the last read keeps showing its next hops and is re-read after the routes that are
+  new or changed, oldest first.
+
+### Verified
+New tests, both failing on v356. `gofmt -l .` clean, `go vet ./...` and tests (`-race`, and again with `CGO_ENABLED=0`),
+the five cross-compiles.
+
+### Not verified
+On a real switch. That the next hops are what made its routes read take 100 s is an inference from the time matching the
+old limit; reading the route table itself was not timed, and this does not shorten it.
+
 ## [v356] - 2026-12-16 — Aruba AOS-CX: the routing read asks only for the neighbors
 
 ### Fixed

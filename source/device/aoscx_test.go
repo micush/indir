@@ -80,7 +80,9 @@ func cxStub(t *testing.T, answers map[string]any) (Device, *cxState) {
 		if r.Method != http.MethodGet {
 			t.Errorf("a %s request after the login (only GET): %s", r.Method, key)
 		}
+		st.mu.Lock() // a test may change an answer between reads
 		a, ok := answers[key]
+		st.mu.Unlock()
 		if !ok {
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = w.Write([]byte(`{"error":"not found"}`))
