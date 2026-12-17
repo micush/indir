@@ -131,7 +131,7 @@ const NetMap = (() => {
     const flt = parseFilter(state.topoFilter);
     for (const f of faces.values()) {
       const text = f.find || (f.name + " " + (f.n.info || []).join(" ")).toLowerCase();
-      f.hit = flt.empty || flt.match((w) => text.includes(w));
+      f.hit = flt.empty || flt.match((w) => hasWord(text, w));
       f.found = !flt.empty && f.hit;                   // a match is drawn with its name, also inside a group
     }
     const adj = new Map([...faces.keys()].map((id) => [id, []]));

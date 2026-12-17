@@ -169,7 +169,7 @@ async function importDevices(name, done) {
   const q = h("input", { type: "text", autocomplete: "off", spellcheck: "false", placeholder: "phx !linux OR os=nxos" });
   let preview = null;
   const words = (d) => [d.name, d.address, d.platform, PLATFORM_LABEL[d.platform] || "", ...(d.tags || [])].join(" ").toLowerCase();
-  const shown = () => { const f = parseFilter(q.value); return preview.added.filter((d) => f.match((w) => words(d).includes(w))); };
+  const shown = () => { const f = parseFilter(q.value); return preview.added.filter((d) => f.match((w) => hasWord(words(d), w))); };
   // what Import adds: the picked ones, or all that is listed when none is picked
   const chosen = () => { const sel = new Set([...pick.selectedOptions].map((o) => o.value)); return shown().filter((d) => !sel.size || sel.has(d.name)); };
   const mark = () => {
@@ -183,7 +183,7 @@ async function importDevices(name, done) {
     if (!preview || go.hidden) return;
     const f = parseFilter(q.value), was = new Set([...pick.selectedOptions].map((o) => o.value));
     clear(pick).append(...shown().map((d) => { const o = h("option", { value: d.name }, line(d)); o.selected = was.has(d.name); return o; }));
-    const skipped = preview.skipped.filter((s) => f.match((w) => (s.name + " " + (s.os || "") + " " + s.reason).toLowerCase().includes(w)));
+    const skipped = preview.skipped.filter((s) => f.match((w) => hasWord((s.name + " " + (s.os || "") + " " + s.reason).toLowerCase(), w)));
     leftBox.hidden = !skipped.length;
     leftSum.textContent = "Skipped: " + skipped.length;
     left.textContent = skipped.map((s) => s.name.padEnd(20) + " " + s.reason).join("\n");
@@ -347,7 +347,7 @@ VIEWS.devices = (() => {
     const tableWrap = h("div", { class: "scroll" }, h("table", { class: "nmslist devtable" },
       h("thead", {}, h("tr", {}, ["Status", "Name", "Platform", "Address", "Gateways", "Polling Node", "Last poll", "Alerts"].map((x) => h("th", {}, x)))), tbody));
     function fill() {
-      const flt = parseFilter(kept.q), vis = flt.empty ? rows : rows.filter((r) => flt.match((w) => hay(r).includes(w)));
+      const flt = parseFilter(kept.q), vis = flt.empty ? rows : rows.filter((r) => flt.match((w) => hasWord(hay(r), w)));
       for (const t of tiles.children) t.classList.remove("on");
       const order = ["bad", "orphan", "warn", "none", "ok", "off"];
       const nal = (r) => (alerting[r.name] || []).length;
@@ -660,7 +660,7 @@ VIEWS.devices = (() => {
     const q = h("input", { type: "text", class: "listfilter", autocomplete: "off", spellcheck: "false", placeholder: "Filter: name or state: nginx, running, failed, ssh OR dns", "aria-label": "Filter services" });
     const paint = () => {
       const flt = parseFilter(q.value);
-      const rows = all.filter((x) => chosen.has(x.name) || flt.empty || flt.match((w) => (x.name + " " + (x.display || "") + " " + (x.state || "")).toLowerCase().includes(w)));
+      const rows = all.filter((x) => chosen.has(x.name) || flt.empty || flt.match((w) => hasWord((x.name + " " + (x.display || "") + " " + (x.state || "")).toLowerCase(), w)));
       clear(listEl).append(...rows.map((x) => h("label", { class: "nt-opt svcrow" }, h("input", { type: "checkbox", checked: chosen.has(x.name), onchange: (e) => { if (e.target.checked) chosen.add(x.name); else chosen.delete(x.name); } }),
         h("span", { class: "mono" }, x.name), h("span", { class: "muted small" }, x.display && x.display !== x.name ? x.display : ""), h("span", { class: "pill " + (x.up ? "ok" : "idle"), style: "margin-left:auto" }, x.state || "?"))));
       status.textContent = all.length ? chosen.size + " watched of " + all.length + " services" : "";
@@ -867,7 +867,8 @@ VIEWS.devices = (() => {
     };
     const label = (c) => (c.class === "Snapshot" ? NMS.when(c.time) : c.class === "Namespace" ? String(c.name).split("/").pop() : c.name);
     const KIND = { Datastore: "Datastore", Namespace: "Namespace", VM: "VM", CT: "CT", Host: "Host" };
-    const matches = (c, q) => [c.name, c.descr, c.owner, c.tags, c.status, c.class, c.class === "Snapshot" ? NMS.when(c.time) : ""].join(" ").toLowerCase().includes(q);
+    const matches = (c, q) => hasWord(wordsOf(c), q);
+    const wordsOf = (c) => [c.name, c.descr, c.owner, c.tags, c.status, c.class, c.class === "Snapshot" ? NMS.when(c.time) : ""].join(" ").toLowerCase();
     const tbody = h("tbody", {});
     const count = h("span", { class: "policy-count muted" });
     function paint() {
@@ -1894,7 +1895,7 @@ VIEWS.events = (() => {
   const kept = { range: "1d", q: "", sev: "" };
   function render() {
     const flt = parseFilter(kept.q);
-    const vis = evs.filter((e) => (!kept.sev || (kept.sev === "problems" ? e.severity === "bad" || e.severity === "warn" : true)) && (flt.empty || flt.match((w) => [e.device, e.kind, e.text, e.nodeName].join(" ").toLowerCase().includes(w))));
+    const vis = evs.filter((e) => (!kept.sev || (kept.sev === "problems" ? e.severity === "bad" || e.severity === "warn" : true)) && (flt.empty || flt.match((w) => hasWord([e.device, e.kind, e.text, e.nodeName].join(" ").toLowerCase(), w))));
     // the top: how many, how many of them problems and warnings, on how many devices, each with its events over the range
     const span = NMS.rangeSpan(kept.range), SECS = span.to - span.from, NB = 24, now = span.to;
     const per = (f) => { const a = new Array(NB).fill(0); for (const e of vis) if (f(e)) a[Math.max(0, Math.min(NB - 1, Math.floor(((e.t - (now - SECS)) / SECS) * NB)))]++; return a; };

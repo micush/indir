@@ -135,6 +135,12 @@ function parseFilter(text) {
   const gs = groups.filter((g) => g.length);
   return { empty: !gs.length, match: (test) => !gs.length || gs.some((g) => g.every((t) => !!test(t.w) !== t.neg)) };
 }
+// Does text have the word?  A * in the word stands for any characters short of a space: phx*dir finds nphxflowdir01, and does not
+// run from one column into the next.  Every list filter asks this.
+function hasWord(text, w) {
+  if (!w.includes("*")) return text.includes(w);
+  return new RegExp(w.split(/\*+/).map((p) => p.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join("\\S*")).test(text);
+}
 function tagSuggest(input, tagsNow) {
   let pop = null, items = [], at = -1;
   const word = () => { const m = /[^\s,]*$/.exec(input.value); return m ? m[0] : ""; };

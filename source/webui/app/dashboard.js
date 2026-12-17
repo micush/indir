@@ -221,7 +221,7 @@ VIEWS.dashboard = (() => {
     const names = all.map((x) => x.name).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
     const paint = () => {
       const f = parseFilter(q.value);
-      clear(listEl).append(...names.filter((n) => chosen.has(n) || f.empty || f.match((w) => n.toLowerCase().includes(w))).map((n) => h("label", { class: "nt-opt svcrow" },
+      clear(listEl).append(...names.filter((n) => chosen.has(n) || f.empty || f.match((w) => hasWord(n.toLowerCase(), w))).map((n) => h("label", { class: "nt-opt svcrow" },
         h("input", { type: "checkbox", checked: chosen.has(n), onchange: (e) => {
           if (e.target.checked) { if (chosen.size >= MAP_MAX) { e.target.checked = false; status.textContent = "At most " + MAP_MAX + " devices"; return; } chosen.add(n); } else chosen.delete(n);
           status.textContent = chosen.size + " of " + MAP_MAX + " chosen"; } }), h("span", { class: "mono" }, n))));

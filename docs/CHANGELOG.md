@@ -1,5 +1,21 @@
 # Changelog
 
+## [v360] - 2026-12-16 — `*` works in the filter boxes
+
+### Fixed
+- **A `*` in a filter box was looked for as written**, so `phx*dir` found nothing. It now stands for any characters short
+  of a space, in every list filter (devices, events, alerts, tables, the map, the pickers). The log search, which the
+  collector does, is as before.
+
+### Verified
+- gofmt, build, vet, race tests, vet and tests with cgo off, five cross-compiles, `node --check`.
+  `TestSessionHoldsOnEveryNode` failed once with cgo off, then passed in three full runs and twenty of its own.
+- The matching function against a table of cases; Chromium, light and dark, on a live daemon with real PAM: the device
+  filter with and without `*`.
+
+### Not verified
+- Each of the other filter boxes by hand: they call the same function.
+
 ## [v359] - 2026-12-16 — The configuration comparison stays; ConfigDirector in its menu; collector links by IP address
 
 ### Fixed

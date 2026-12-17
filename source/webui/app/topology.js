@@ -223,7 +223,7 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
     const allExps = itemsOf(g);
     // a word node=mon2 (* wildcards) keeps the ones that node polls; any other word is looked for in the text
     const nodeIs = (pat) => { const re = new RegExp("^" + pat.split("*").map((p) => p.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$"); return (x) => [...x.nodes].some((n) => re.test(String(n).toLowerCase())); };
-    const expMatch = (x) => { const t = [x.dev.name, x.addr, x.dev.platform, platformName(x.dev.platform), (x.dev.tags || []).join(" "), [...x.nodes].join(" ")].join(" ").toLowerCase(); return flt.match((w) => (w.startsWith("node=") ? nodeIs(w.slice(5))(x) : t.includes(w))); };
+    const expMatch = (x) => { const t = [x.dev.name, x.addr, x.dev.platform, platformName(x.dev.platform), (x.dev.tags || []).join(" "), [...x.nodes].join(" ")].join(" ").toLowerCase(); return flt.match((w) => (w.startsWith("node=") ? nodeIs(w.slice(5))(x) : hasWord(t, w))); };
     // Up to DOT_FROM devices each is a square with its name.  More than that, each is a small square joined to the gateway, and the full-size square
     // comes when the pointer is on it, or when the filter matches it (the matches are drawn full size above the others).
     const DOT_FROM = ((cv.cfg && cv.cfg.settings) || {}).topology_squares_above || DOT_DEFAULT, dotMode = allExps.length > DOT_FROM;
@@ -524,7 +524,7 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
         const sel = els[f.k], all = f.options, chosen = new Set(), count = h("span", { class: "hint" }, "");
         const paint = () => {
           for (const o of sel.options) { if (o.selected) chosen.add(o.value); else chosen.delete(o.value); }
-          const q = parseFilter(fin.value), keep = all.filter((o) => q.match((w) => (o + " " + ((f.hay && f.hay[o]) || "")).toLowerCase().includes(w)));
+          const q = parseFilter(fin.value), keep = all.filter((o) => q.match((w) => hasWord((o + " " + ((f.hay && f.hay[o]) || "")).toLowerCase(), w)));
           clear(sel).append(...keep.map((o) => h("option", { value: o, selected: chosen.has(o) }, o)));
           count.textContent = q.empty ? "" : keep.length + " of " + all.length + " shown" + (chosen.size ? ", " + chosen.size + " picked" : "");
         };

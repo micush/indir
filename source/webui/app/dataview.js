@@ -212,7 +212,7 @@ const DATAVIEW = (() => {
     return {
       el,
       slice(items, textOf) {
-        const flt = parseFilter(q), vis = flt.empty ? items : items.filter((x) => { const t = textOf(x).toLowerCase(); return flt.match((w) => t.includes(w)); });
+        const flt = parseFilter(q), vis = flt.empty ? items : items.filter((x) => { const t = textOf(x).toLowerCase(); return flt.match((w) => hasWord(t, w)); });
         nPages = Math.max(1, Math.ceil(vis.length / size));
         page = Math.min(Math.max(page, 0), nPages - 1);
         save();

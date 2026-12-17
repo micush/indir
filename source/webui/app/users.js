@@ -26,7 +26,7 @@ VIEWS.usersLocal = (() => {
     const real = listBox; listBox = h("div", { class: "ulist" });
     try {
       const flt = parseFilter(filterIn ? filterIn.value : "");
-      const shown = users.filter((u) => flt.match((w) => u.name.toLowerCase().includes(w)));
+      const shown = users.filter((u) => flt.match((w) => hasWord(u.name.toLowerCase(), w)));
       if (!users.length) listBox.append(h("div", { class: "empty" }, "Nobody is in the " + group + " group, so nobody can sign in."));
       else if (!shown.length) listBox.append(h("div", { class: "empty" }, "No user matches."));
       shown.forEach((u) => {

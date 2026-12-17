@@ -258,7 +258,7 @@ function tagTable(devTable, col, showDevices) {
   ];
   function render() {
     const all = [...tally()].sort((a, b) => a[0].localeCompare(b[0], undefined, { numeric: true, sensitivity: "base" }));
-    const flt = parseFilter(filter.value), q = !flt.empty, vis = q ? all.filter(([t]) => flt.match((w) => t.toLowerCase().includes(w))) : all;
+    const flt = parseFilter(filter.value), q = !flt.empty, vis = q ? all.filter(([t]) => flt.match((w) => hasWord(t.toLowerCase(), w))) : all;
     const n = Math.max(1, Math.ceil(vis.length / size));
     page = Math.min(Math.max(page, 0), n - 1);
     const from = page * size, shown = vis.slice(from, from + size);
@@ -319,7 +319,7 @@ function rowTable(spec, lines) {
   bar.addEventListener("change", (e) => e.stopPropagation());   // the filter and paging controls are not settings
   const changed = () => tbl.dispatchEvent(new Event("change", { bubbles: true }));
   const plain = spec.cols.map((c) => !c.secret);   // the filter never looks into a password or a token
-  const visible = () => { const flt = parseFilter(filter.value); return flt.empty ? data : data.filter((r) => flt.match((w) => r.v.some((x, i) => plain[i] && (x.toLowerCase().includes(w) || (spec.cols[i].opts === PLATFORMS && platformName(x.trim()).toLowerCase().includes(w)))))); };
+  const visible = () => { const flt = parseFilter(filter.value); return flt.empty ? data : data.filter((r) => flt.match((w) => r.v.some((x, i) => plain[i] && (hasWord(x.toLowerCase(), w) || (spec.cols[i].opts === PLATFORMS && hasWord(platformName(x.trim()).toLowerCase(), w)))))); };
   const clearMarks = () => tbody.querySelectorAll(".drop-above, .drop-below").forEach((x) => x.classList.remove("drop-above", "drop-below"));
   const trOf = (row) => [...tbody.children].find((t) => t._row === row);
   const cells = (row) => row.v.map((x) => x.trim());

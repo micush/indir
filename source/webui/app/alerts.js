@@ -74,7 +74,7 @@ VIEWS.alerts = (() => {
       const want = parseFilter(pagerKept.q);
       const words = (a) => [devOf(a), a.severity, a.title, a.message, (a.detail || []).join(" "), v.clustered ? a._node : "", flag(a)].join(" ").toLowerCase();
       const groups = new Map();
-      for (const a of list.filter((x) => want.match((w) => words(x).includes(w)))) { const k = devOf(a); (groups.get(k) || groups.set(k, []).get(k)).push(a); }
+      for (const a of list.filter((x) => want.match((w) => hasWord(words(x), w)))) { const k = devOf(a); (groups.get(k) || groups.set(k, []).get(k)).push(a); }
       const rank = (g) => g.some((a) => !a.closed && a.severity === "critical") ? 0 : g.some((a) => !a.closed) ? 1 : 2;
       const names = [...groups.keys()].sort((x, y) => rank(groups.get(x)) - rank(groups.get(y)) || x.localeCompare(y, undefined, { numeric: true }));
       const bulk = (g, path, body) => async () => { try { for (const a of g.filter((x) => !x.closed)) await alertAction(a, path, { id: a.id, ...body }); await VIEWS.alerts.poll(true); refreshAlertMark(); } catch (e) { say2(e.message); } };
