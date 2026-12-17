@@ -98,23 +98,40 @@ func TestNXOSOptics(t *testing.T) {
 	}
 }
 
+// Without a pm_monitor the readings come from pm_info, and they are milliwatts there too.  The answers are those of a real
+// switch (8360, 10.10, REST v10.09): a 100G BiDi, two lanes in a module that is listed with four, and a single-lane SFP.
 func TestAOSCXOptics(t *testing.T) {
 	ans := cxAnswers()
 	st := ans["/system/interfaces?depth=2&selector=status"].(J)
-	st["1%2F1%2F1"].(J)["pm_info"] = J{"rx_power": "-3.10", "tx_power": "-2.40", "temperature": "34.0",
-		"rx_power_low_alarm": "-14.0", "rx_power_low_warning": "-11.0"}
-	st["1%2F1%2F2"].(J)["pm_info"] = J{"rx_power": []any{"-2.0", "-12.5", "-1.0", "-2.0"}, "rx_power_low_alarm": "-14.0", "rx_power_low_warning": "-11.0"}
+	bidi := J{"dom_supported": true, "temperature": 49.4766, "vcc": 3.2834, "xcvr_desc": "100G-BiDi", "rx_los_state": "asserted",
+		"rx_power_high_alarm_threshold": 3.1622, "rx_power_high_warning_threshold": 2.5118, "rx_power_low_alarm_threshold": 0.1202, "rx_power_low_warning_threshold": 0.1513,
+		"tx_power_high_alarm_threshold": 3.1622, "tx_power_high_warning_threshold": 2.5118, "tx_power_low_alarm_threshold": 0.1905, "tx_power_low_warning_threshold": 0.2398,
+		"tx_bias_high_alarm_threshold": 12, "tx_bias_high_warning_threshold": 10, "tx_bias_low_alarm_threshold": 0, "tx_bias_low_warning_threshold": 0}
+	for n, v := range map[string][3]float64{"1": {1.0876, 1.2174, 8.612}, "2": {0.6135, 0.8862, 7.614}, "3": {}, "4": {}} {
+		bidi["rx"+n+"_power"], bidi["tx"+n+"_power"], bidi["tx"+n+"_bias"] = v[0], v[1], v[2]
+		bidi["rx"+n+"_power_low_alarm"], bidi["rx"+n+"_los_state"] = "Off", "deasserted"
+	}
+	st["1%2F1%2F1"].(J)["pm_info"] = bidi
+	st["1%2F1%2F2"].(J)["pm_info"] = J{"rx_power": 0.05, "tx_power": 0.56, "tx_bias": 6.0, "temperature": 34.0,
+		"rx_power_low_alarm_threshold": 0.0646, "rx_power_low_warning_threshold": 0.1622}
 	d, _ := cxStub(t, ans)
 	drv, err := Open(d, cxCred)
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := drv.(*aoscx)
-	o := opticsByName(a.optics(context.Background()))
-	wantOptic(t, o, "1/1/1 Rx power", "ok", -3.1)
-	wantOptic(t, o, "1/1/1 temperature", "ok", 34)
-	wantOptic(t, o, "1/1/2 lane 2 Rx power", "warning", -12.5)
-	if len(o) != 3+4 {
+	o := opticsByName(drv.(*aoscx).optics(context.Background()))
+	wantOptic(t, o, "1/1/1 lane 1 Rx power", "ok", 0.36)
+	wantOptic(t, o, "1/1/1 lane 2 Rx power", "ok", -2.12)
+	wantOptic(t, o, "1/1/1 lane 2 Tx power", "ok", -0.52)
+	wantOptic(t, o, "1/1/1 lane 2 Tx bias", "ok", 7.614)
+	wantOptic(t, o, "1/1/2 Rx power", "critical", -13.01)
+	for name := range o {
+		if strings.Contains(name, "lane 3") || strings.Contains(name, "lane 4") {
+			t.Errorf("a lane the module does not have: %s", name)
+		}
+	}
+	// two lanes of light, Tx and bias, temperature and voltage; the SFP's three readings and temperature
+	if len(o) != 2*3+2+4 {
 		t.Errorf("optics: %d %v", len(o), o)
 	}
 }
@@ -164,17 +181,7 @@ func TestIOSXEOptics(t *testing.T) {
 	}
 }
 
-// An object that words its keys its own way is read by the words in them; no light at all leaves only the temperature.
-func TestScanOptic(t *testing.T) {
-	ls := scanOptic("1/1/53", map[string]any{"temperature": "46.21", "rx_power_lane1": "-2.0", "rx_power_lane2": "-9.5", "tx_power_lane1": "-1.0", "tx_power_lane2": "-1.1",
-		"rx_power_high_alarm": "2.0", "rx_power_low_alarm": "-9.0", "rx_power_low_warn": "-8.0", "vendor_name": "X", "tx_bias": "6"})
-	o := opticsByName(opticSensors(ls))
-	wantOptic(t, o, "1/1/53 lane 1 Rx power", "ok", -2)
-	wantOptic(t, o, "1/1/53 lane 2 Rx power", "critical", -9.5)
-	wantOptic(t, o, "1/1/53 lane 2 Tx power", "ok", -1.1)
-	if hasLight(scanOptic("p", map[string]any{"temperature": "46.2", "connector": "QSFP28"})) {
-		t.Error("light from nothing")
-	}
+func TestSensorKindOfOptics(t *testing.T) {
 	if got := sensorKind("Te1/1/1 Transceiver Receive Power Sensor", "dBm"); got != "optic" {
 		t.Errorf("an optic is a %s", got)
 	}

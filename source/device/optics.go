@@ -284,8 +284,8 @@ func (x *nxos) optics(ctx context.Context) []Sensor {
 
 // ---- Aruba AOS-CX: pm_monitor (the readings) and pm_info (the module) of each interface ----
 
-// cxHasMonitor says whether a REST version gives an interface's pm_monitor: v10.11 and later do, v10.09 (the version indir
-// otherwise uses) does not.
+// cxHasMonitor says whether a REST version gives an interface's pm_monitor: v10.10 and later do, v10.09 (the version indir
+// otherwise uses) answers null.
 func cxHasMonitor(ver string) bool {
 	if !cxVersionRE.MatchString(ver) {
 		return false
@@ -293,7 +293,7 @@ func cxHasMonitor(ver string) bool {
 	major, minor, _ := strings.Cut(ver[1:], ".")
 	ma, _ := strconv.Atoi(major)
 	mi, _ := strconv.Atoi(minor)
-	return ma > 10 || ma == 10 && mi >= 11
+	return ma > 10 || ma == 10 && mi >= 10
 }
 
 // monitorVersion is the REST version to read pm_monitor with: the device's own when it has it, else the newest the switch
@@ -371,11 +371,14 @@ func cxMonitorLanes(port string, pm map[string]any) []opticLane {
 	}
 	sort.Ints(nums)
 	lanes := []map[string]any{}
+	var numbers []int
 	for _, n := range nums {
-		lanes = append(lanes, pm[strconv.Itoa(n)].(map[string]any))
+		if lane := pm[strconv.Itoa(n)].(map[string]any); !cxNoLane(lane) {
+			lanes, numbers = append(lanes, lane), append(numbers, n)
+		}
 	}
 	if len(lanes) == 0 { // no numbered lanes: the readings are with the rest
-		lanes = append(lanes, map[string]any{})
+		lanes, numbers = append(lanes, map[string]any{}), append(numbers, 1)
 	}
 	dbm := func(v any) *float64 {
 		mw, ok := opticNum(v)
@@ -392,13 +395,53 @@ func cxMonitorLanes(port string, pm map[string]any) []opticLane {
 	var out []opticLane
 	for i, lane := range lanes {
 		get := func(k string) any { return firstNonNil(lane[k], common[k], pm[k]) }
-		l := opticLane{Name: laneName(port, i, len(lanes)), Rx: dbm(get("rx_power")), Tx: dbm(get("tx_power")), Bias: optPtr(get("tx_bias")),
+		l := opticLane{Name: laneName(port, numbers[i]-1, len(nums)), Rx: dbm(get("rx_power")), Tx: dbm(get("tx_power")), Bias: optPtr(get("tx_bias")),
 			RxL: limits("rx_power", dbm), TxL: limits("tx_power", dbm), BiasL: limits("tx_bias", optPtr)}
 		if i == 0 {
 			l.Temp, l.Volt = optPtr(get("temperature")), optPtr(get("vcc"))
 			l.TmpL, l.VoltL = limits("temperature", optPtr), limits("vcc", optPtr)
 		}
 		out = append(out, l)
+	}
+	return out
+}
+
+// cxNoLane says whether a lane is one the module does not have: the switch lists four for a QSFP, and a two-lane one (BiDi)
+// has nothing but zeros in the third and fourth.  A lane that is there and dark still has a laser current.
+func cxNoLane(lane map[string]any) bool {
+	seen := false
+	for _, k := range []string{"rx_power", "tx_power", "tx_bias"} {
+		if v, ok := opticNum(lane[k]); ok {
+			if v != 0 {
+				return false
+			}
+			seen = true
+		}
+	}
+	return seen
+}
+
+var cxInfoLaneRE = regexp.MustCompile(`^(rx|tx)(\d*)_(power|bias)$`)
+
+// cxInfoMonitor puts the readings of a pm_info (rx1_power, tx1_bias, ... or rx_power for a single lane) in the shape of a
+// pm_monitor, for a switch that has no pm_monitor.  They are the same figures: light and its thresholds in milliwatts.
+func cxInfoMonitor(info map[string]any) map[string]any {
+	common := map[string]any{}
+	out := map[string]any{"common": common}
+	for k, v := range info {
+		if m := cxInfoLaneRE.FindStringSubmatch(k); m != nil {
+			n := firstOf(m[2], "1")
+			lane, ok := out[n].(map[string]any)
+			if !ok {
+				lane = map[string]any{}
+				out[n] = lane
+			}
+			if v != nil {
+				lane[m[1]+"_"+m[3]] = v
+			}
+		} else if k == "temperature" || k == "vcc" || strings.HasSuffix(k, "_threshold") {
+			common[k] = v
+		}
 	}
 	return out
 }
@@ -430,7 +473,7 @@ func (a *aoscx) optics(ctx context.Context) []Sensor {
 		if pm == nil {
 			continue
 		}
-		ls := scanOptic(name, pm)
+		ls := cxMonitorLanes(name, cxInfoMonitor(pm))
 		if !hasLight(ls) {
 			noteNoLight("aoscx", name, pm)
 		}
@@ -504,79 +547,6 @@ func junCelsius2(m map[string]any) (float64, bool) {
 		}
 	}
 	return junNum(jv(m, "module-temperature"))
-}
-
-// ---- a device that words its transceiver keys its own way: found by the words in them ----
-
-var (
-	optHiRE  = regexp.MustCompile(`(^|[^a-z])(high|hi|upper|max)([^a-z]|$)`)
-	optLoRE  = regexp.MustCompile(`(^|[^a-z])(low|lo|lower|min)([^a-z]|$)`)
-	optNoRE  = regexp.MustCompile(`status|flag|state|bias|volt|vcc|current|supported|type|los|fault`)
-	optLimRE = regexp.MustCompile(`alarm|warn|thresh|limit`)
-)
-
-// scanOptic reads one transceiver out of an object whose keys name the light: rx_power, tx_power, temperature, with
-// rx_power_low_alarm and the like as the limits; one value or a list or map of lanes for each.
-func scanOptic(port string, m map[string]any) []opticLane {
-	type kind struct {
-		val                    []any
-		loAl, loWn, hiWn, hiAl any
-	}
-	ks := map[string]*kind{"rx": {}, "tx": {}, "temp": {}}
-	for _, k := range sortedKeys(m) {
-		l := strings.ToLower(k)
-		if optNoRE.MatchString(l) && !optLimRE.MatchString(l) {
-			continue
-		}
-		base := ""
-		switch {
-		case strings.Contains(l, "rx") && strings.Contains(l, "pow"):
-			base = "rx"
-		case strings.Contains(l, "tx") && strings.Contains(l, "pow"):
-			base = "tx"
-		case strings.Contains(l, "temp"):
-			base = "temp"
-		default:
-			continue
-		}
-		x := ks[base]
-		if !optLimRE.MatchString(l) {
-			x.val = append(x.val, m[k])
-			continue
-		}
-		alarm := strings.Contains(l, "alarm")
-		switch {
-		case optHiRE.MatchString(l) && alarm:
-			x.hiAl = m[k]
-		case optHiRE.MatchString(l):
-			x.hiWn = m[k]
-		case optLoRE.MatchString(l) && alarm:
-			x.loAl = m[k]
-		case optLoRE.MatchString(l):
-			x.loWn = m[k]
-		}
-	}
-	val := func(b string) any {
-		switch v := ks[b].val; len(v) {
-		case 0:
-			return nil
-		case 1:
-			return v[0]
-		default:
-			return v // several keys (one for each lane): the lanes in key order
-		}
-	}
-	lim := func(b string) func(int) opticLimits {
-		x := ks[b]
-		if x.loAl == nil && x.loWn == nil && x.hiWn == nil && x.hiAl == nil {
-			return nil
-		}
-		la, lw, hw, ha := opticSeries(x.loAl), opticSeries(x.loWn), opticSeries(x.hiWn), opticSeries(x.hiAl)
-		return func(i int) opticLimits {
-			return opticLimits{LoAl: at(la, i), LoWn: at(lw, i), HiWn: at(hw, i), HiAl: at(ha, i)}
-		}
-	}
-	return lanesOf(port, val("rx"), val("tx"), val("temp"), lim("rx"), lim("tx"), lim("temp"))
 }
 
 func hasLight(ls []opticLane) bool {

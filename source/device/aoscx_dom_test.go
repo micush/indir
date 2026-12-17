@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// The answers are those of a real switch (REST v10.13, a 100G-BiDi in 1/1/30): v10.09 gives only pm_info, the module's identity;
-// the readings are in pm_monitor, from v10.11, the light in milliwatts.
+// The answers are those of a real switch (REST v10.13, a 100G-BiDi in 1/1/30): v10.09 answers pm_monitor with null;
+// the readings are in pm_monitor from v10.10, the light in milliwatts.
 func cxMonitor() J {
 	lane := func(rx, tx float64) J { return J{"rx_power": rx, "tx_power": tx, "tx_bias": 7.5} }
 	return J{"1": lane(1.0076, 1.0493), "2": lane(1.0076, 1.0493), "3": lane(1.0501, 1.2217), "4": lane(0.05, 1.2217),
@@ -23,13 +23,17 @@ func TestAOSCXMonitor(t *testing.T) {
 	for _, c := range []struct {
 		name, ver string
 		bulk      bool // the switch answers pm_monitor for the whole collection
-	}{{"collection", "", true}, {"port by port", "", false}, {"configured version", "v10.13", true}} {
+	}{{"collection", "", true}, {"port by port", "", false}, {"configured version", "v10.13", true}, {"a switch whose newest is v10.10", "", true}} {
 		t.Run(c.name, func(t *testing.T) {
 			ans := cxAnswers()
 			st := ans["/system/interfaces?depth=2&selector=status"].(J)
 			st["1%2F1%2F1"].(J)["pm_info"] = J{"dom_supported": true, "pm_max_power": 3500, "rx_power": nil, "rx1_los_state": "asserted"}
 			st["1%2F1%2F2"].(J)["pm_info"] = J{"dom_supported": false, "connector": "DAC"}
-			ans["/rest"] = J{"latest": J{"version": "v10.13", "prefix": "/rest/v10.13"}}
+			newest := "v10.13"
+			if strings.Contains(c.name, "v10.10") {
+				newest = "v10.10"
+			}
+			ans["/rest"] = J{"latest": J{"version": newest, "prefix": "/rest/" + newest}}
 			if c.bulk {
 				ans["/system/interfaces?depth=2&attributes=name,pm_monitor"] = J{"1%2F1%2F1": J{"name": "1/1/1", "pm_monitor": cxMonitor()}, "1%2F1%2F2": J{"name": "1/1/2"}}
 			} else {
@@ -57,7 +61,7 @@ func TestAOSCXMonitor(t *testing.T) {
 			if c.ver != "" && strings.Contains(versions, "GET /rest ") {
 				t.Errorf("the versions were asked for although the configured one has the readings: %s", versions)
 			}
-			if state.version != "v10.13" {
+			if state.version != newest {
 				t.Errorf("read with %s", state.version)
 			}
 		})
@@ -65,7 +69,7 @@ func TestAOSCXMonitor(t *testing.T) {
 }
 
 func TestAOSCXVersionAtLeast(t *testing.T) {
-	for v, want := range map[string]bool{"v10.04": false, "v10.09": false, "v10.10": false, "v10.11": true, "v10.13": true, "v11": true, "latest": false, "": false} {
+	for v, want := range map[string]bool{"v10.04": false, "v10.09": false, "v10.10": true, "v10.11": true, "v10.13": true, "v11": true, "latest": false, "": false} {
 		if got := cxHasMonitor(v); got != want {
 			t.Errorf("%q: %v", v, got)
 		}

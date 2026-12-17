@@ -100,7 +100,7 @@ the web GUI):
                    --bgp-neighbor-del ADDR
                    --bgp-disable | --bgp-enable   (stop / restart BGP on this node, settings kept)
                    --bgp-neighbor-disable ADDR | --bgp-neighbor-enable ADDR
-                                                 (per node; indir then owns /etc/frr/frr.conf; BFD is always on)
+                                                 (per node; indir then owns /etc/frr/frr.conf)
   OSPF (FRR)       --ospf   (this node's settings, announced addresses, neighbor state; OSPFv2 and OSPFv3)
                    --ospf-router-id A.B.C.D  [--ospf-hello S] [--ospf-dead S] [--ospf-metric N]   (- = default)
                    [--ospf-bfd ipv4|ipv6|both|none]   (OSPFv2, OSPFv3 or both run BFD; both unless set)

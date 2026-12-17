@@ -1,5 +1,23 @@
 # Changelog
 
+## [v366] - 2026-12-17 — AOS-CX transceiver light
+
+### Fixed
+- **AOS-CX on firmware 10.10 showed wrong light and raised false "Transceiver light out of range" alerts.** indir asked for
+  the live readings only from 10.11, though 10.10 has them, and read the fallback's milliwatts as dBm (0 mW became "0.0 dBm",
+  under a low alarm of "0.12"). The live readings are now read from 10.10, and the fallback (10.09 and earlier) converts
+  milliwatts.
+- A lane a module does not have (lanes 3 and 4 of a 2-lane 100G BiDi, which the switch lists with zeros) is no longer shown.
+- The command-line help said BGP's BFD is always on.
+
+### Verified
+- gofmt, build, vet, race tests, vet and tests with cgo off, five cross-compiles.
+- A real 8360's answers (10.10.1090) for two 100G BiDi ports: two lanes each, every reading in range, the same by both reads.
+
+### Not verified
+- On the switches themselves, running this version.
+- The fallback with a single-lane transceiver on real 10.09 hardware.
+
 ## [v365] - 2026-12-17 — OSPF BFD by protocol
 
 ### Changed
