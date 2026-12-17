@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -725,6 +726,31 @@ func opticPortName(sensor string) string {
 	return sensor
 }
 
+var opticSlotRE = regexp.MustCompile(`^subslot (\d+/\d+) transceiver (\d+)$`)
+
+// opticPort is the interface a transceiver sits in.  An IOS-XE router names a transceiver by its place, "subslot 0/0
+// transceiver 4", and the interface there is the one numbered 0/0/4 whatever its speed calls it (TenGigabitEthernet0/0/4).
+func opticPort(byName map[string]*device.Port, name string) *device.Port {
+	if p := byName[ifKey(name)]; p != nil {
+		return p
+	}
+	m := opticSlotRE.FindStringSubmatch(name)
+	if m == nil {
+		return nil
+	}
+	place := m[1] + "/" + m[2]
+	var found *device.Port
+	for k, p := range byName {
+		if kind, ok := strings.CutSuffix(k, place); ok && kind != "" && strings.Trim(kind, "abcdefghijklmnopqrstuvwxyz-") == "" {
+			if found != nil {
+				return nil // two interfaces of that number: which one is not known
+			}
+			found = p
+		}
+	}
+	return found
+}
+
 // readAt is when the part of the snapshot a rule reads was last read: a part that a poll does not read again (the sessions, the
 // resources and so on are read less often than the device is polled) keeps the time of its own reading, so that a rule counts
 // that reading once, not once for every poll that carries it along.
@@ -868,7 +894,7 @@ func (s *Service) AlertStates() []AlertState {
 				if x.Kind != "optic" || x.State == "" {
 					continue
 				}
-				if p := byName[ifKey(opticPortName(x.Name))]; p != nil && (p.OperUp != nil && !*p.OperUp || p.AdminUp != nil && !*p.AdminUp) {
+				if p := opticPort(byName, opticPortName(x.Name)); p != nil && (p.OperUp != nil && !*p.OperUp || p.AdminUp != nil && !*p.AdminUp) {
 					continue
 				}
 				val := ""

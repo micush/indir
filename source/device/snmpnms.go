@@ -362,7 +362,7 @@ func (i *ios) entitySensors(ctx context.Context) []Sensor {
 		out = append(out, s)
 	}
 	i.opticThresholds(ctx, out, optic, optKeys)
-	return dropAbsentLanes(out)
+	return muteDarkTransceivers(dropAbsentLanes(out))
 }
 
 var opticLanePowerRE = regexp.MustCompile(`^(.+) lane \d+ (Rx|Tx) power$`)
@@ -391,6 +391,40 @@ func dropAbsentLanes(in []Sensor) []Sensor {
 			}
 		}
 		out = append(out, s)
+	}
+	return out
+}
+
+// muteDarkTransceivers takes the verdict off a transceiver (or a lane of one) that shows nothing at all: Rx and Tx at -40 dBm
+// or below, the floor of what it measures, and no laser current.  Its laser is off; the device counts that as past its limits,
+// but it is no measurement of light.  A lane that only receives nothing is still judged.
+func muteDarkTransceivers(out []Sensor) []Sensor {
+	const dark = -40
+	rx, tx, bias := map[string]int{}, map[string]int{}, map[string]int{} // by "<port>[ lane N]": the sensor's place in out
+	for n, s := range out {
+		if s.Kind != "optic" {
+			continue
+		}
+		for suffix, m := range map[string]map[string]int{" Rx power": rx, " Tx power": tx, " Tx bias": bias} {
+			if port, ok := strings.CutSuffix(s.Name, suffix); ok {
+				m[port] = n
+			}
+		}
+	}
+	off := func(n int, limit float64) bool { return out[n].Reading != nil && *out[n].Reading <= limit }
+	for port, r := range rx {
+		t, ok := tx[port]
+		if !ok || !off(r, dark) || !off(t, dark) {
+			continue
+		}
+		b, hasBias := bias[port]
+		if hasBias && !off(b, 0) {
+			continue
+		}
+		out[r].State, out[t].State = "unavailable", "unavailable"
+		if hasBias {
+			out[b].State = "unavailable"
+		}
 	}
 	return out
 }

@@ -1,5 +1,21 @@
 # Changelog
 
+## [v367] - 2026-12-17 — IOS-XE transceivers that are off
+
+### Fixed
+- **Ports that are down alerted "Transceiver light out of range" on IOS-XE routers over SNMP.** Their transceivers are named
+  "subslot 0/0 transceiver 4", which was not matched to the interface there (0/0/4), so the rule that leaves a down port alone
+  never applied.
+- A transceiver with its laser off (Rx and Tx at -40 dBm, no bias current) is no longer judged against its limits. A port
+  that transmits and receives nothing still alerts.
+
+### Verified
+- gofmt, build, vet, race tests, vet and tests with cgo off, five cross-compiles.
+- Tests with the sensor names and readings from the report.
+
+### Not verified
+- On the router itself; the state of its port 0/0/4 was not seen.
+
 ## [v366] - 2026-12-17 — AOS-CX transceiver light
 
 ### Fixed
