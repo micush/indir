@@ -482,6 +482,23 @@ VIEWS.devices = (() => {
   const canVLAN = (platform) => canEdit() && !!writes && writes.vlan.includes(platform);
   const canReboot = (platform) => canEdit() && !!writes && writes.reboot.includes(platform);
   // asks first; the answer (or why not) stays in the dialog
+  // A change asked for runs in the background, and the page would show the old state until the device is polled again.  What was
+  // asked for is kept here and shown at once, and the page reads the device again every few seconds until the poll holds it (or
+  // three minutes have passed: the device refused it, and the event says why).
+  const pend = {};
+  function overlay(dev, p) {
+    const k = dev + "|" + p.name, e = pend[k];
+    if (!e) return p;
+    const done = (e.description === undefined || (p.description || "").trim() === e.description) && (e.admin_up === undefined || (p.admin_up !== false) === e.admin_up);
+    if (done || Date.now() - e.t > 180000) { delete pend[k]; return p; }
+    return Object.assign({}, p, e.description !== undefined ? { description: e.description } : {}, e.admin_up !== undefined ? { admin_up: e.admin_up } : {}, { pending: true });
+  }
+  function asked(name, port, what) {
+    const k = name + "|" + port;
+    pend[k] = Object.assign({ t: Date.now() }, what);
+    const tick = () => { if (!pend[k]) return; if (dev === name) load(); setTimeout(tick, 4000); };
+    setTimeout(tick, 2000);
+  }
   function actDialog(title, text, okLabel, ready, run, done) {
     const err = h("div", { "aria-live": "polite" }), out = h("p", { class: "hint" });
     const go = h("button", { class: "btn danger", type: "button" }, okLabel), cancel = h("button", { class: "btn", type: "button" }, "Cancel");
@@ -501,17 +518,24 @@ VIEWS.devices = (() => {
   // shutdown or no shutdown of one port
   function portAdminDialog(name, port) {
     const down = port.admin_up !== false;
-    const run = async () => {
-      const r = (await api("POST", "/api/nms/portchange", { name, action: down ? "shutdown" : "no_shutdown", ports: [port.name] })).data;
-      return (r.unchanged || []).length && !(r.changes || []).length ? port.name + " already was " + (down ? "shut down" : "up") + "." : port.name + (down ? " is shut down." : " is up.");
-    };
-    const after = () => setTimeout(() => load(), 3000);
-    if (!down) { actDialog("No shutdown " + port.name + " on " + name, "Bring " + port.name + " up?", "No shutdown", null, run, after); return; }
-    actDialog("Shut down " + port.name + " on " + name + "?", "Traffic on " + port.name + " stops until it is brought up again.", "Shut down", null, run, after);
+    dialog((down ? "Shut down " + port.name + " on " + name + "?" : "No shutdown " + port.name + " on " + name), (close) => [
+      h("p", {}, down ? "Traffic on " + port.name + " stops until it is brought up again." : "Bring " + port.name + " up?"),
+      h("div", { class: "toolbar" },
+        h("button", { class: "btn danger", type: "button", onclick: async () => {
+          close();
+          try { await api("POST", "/api/nms/portchange", { name, action: down ? "shutdown" : "no_shutdown", ports: [port.name] }); asked(name, port.name, { admin_up: !down }); load(); } catch (ex) { dialog("Not changed", (c2) => [h("p", {}, ex.message), h("div", { class: "toolbar" }, h("button", { class: "btn", type: "button", onclick: c2 }, "Close"))]); }
+        } }, down ? "Shut down" : "No shutdown"),
+        h("button", { class: "btn", type: "button", onclick: close }, "Cancel"))]);
   }
   function portClearDialog(name, port) {
-    actDialog("Clear counters of " + port.name + " on " + name + "?", "Its counters on the device go back to zero; this cannot be undone. The charts show no rate for that one interval.", "Clear counters", null,
-      async () => { await api("POST", "/api/nms/portchange", { name, action: "clear_counters", ports: [port.name] }); return port.name + " counters are cleared."; });
+    dialog("Clear counters of " + port.name + " on " + name + "?", (close) => [
+      h("p", {}, "Its counters on the device go back to zero; this cannot be undone. The charts show no rate for that one interval."),
+      h("div", { class: "toolbar" },
+        h("button", { class: "btn danger", type: "button", onclick: async () => {
+          close();
+          try { await api("POST", "/api/nms/portchange", { name, action: "clear_counters", ports: [port.name] }); } catch (ex) { dialog("Not changed", (c2) => [h("p", {}, ex.message), h("div", { class: "toolbar" }, h("button", { class: "btn", type: "button", onclick: c2 }, "Close"))]); }
+        } }, "Clear counters"),
+        h("button", { class: "btn", type: "button", onclick: close }, "Cancel"))]);
   }
   // the access VLAN of one port; the device says so when the port is not an access port
   function portVLANDialog(name, port) {
@@ -523,12 +547,7 @@ VIEWS.devices = (() => {
         e.preventDefault();
         const v = Number(box.value);
         if (!Number.isInteger(v) || v < 1 || v > 4094) { errorBox(err, "A VLAN is a number from 1 to 4094."); return; }
-        save.disabled = true; cancel.disabled = true; clear(err); out.textContent = "Working…";
-        try {
-          const r = (await api("POST", "/api/nms/portvlan", { name, port: port.name, vlan: v })).data, c = (r.changes || [])[0];
-          out.textContent = c ? port.name + " is in VLAN " + c.after + " (was " + c.before + ")." : port.name + " already is in VLAN " + v + ".";
-          save.hidden = true; cancel.disabled = false; cancel.textContent = "Close"; setTimeout(() => load(), 3000);
-        } catch (ex) { out.textContent = ""; errorBox(err, ex.message); save.disabled = false; cancel.disabled = false; }
+        try { await api("POST", "/api/nms/portvlan", { name, port: port.name, vlan: v }); close(); setTimeout(() => load(), 5000); } catch (ex) { errorBox(err, ex.message); }
       } },
       h("label", { class: "f" }, "Access VLAN", box), out, err, h("div", { class: "toolbar" }, save, cancel))];
     });
@@ -541,7 +560,7 @@ VIEWS.devices = (() => {
       e.preventDefault();
       const v = box.value.trim(), same = v === (port.description || "").trim();
       if (same) { close(); return; }
-      try { await api("POST", "/api/nms/portchange", { name, action: v ? "description" : "clear_description", ports: [port.name], value: v }); close(); setTimeout(() => load(), 3000); } catch (ex) { errorBox(err, ex.message); }
+      try { await api("POST", "/api/nms/portchange", { name, action: v ? "description" : "clear_description", ports: [port.name], value: v }); close(); asked(name, port.name, { description: v }); load(); } catch (ex) { errorBox(err, ex.message); }
     } },
     h("label", { class: "f" }, "Description", box), err,
     h("div", { class: "toolbar" }, h("button", { class: "btn primary", type: "submit" }, "Save"), h("button", { class: "btn", type: "button", onclick: close }, "Cancel")))]);
@@ -552,7 +571,7 @@ VIEWS.devices = (() => {
     const ready = (upd) => { box.addEventListener("input", upd); return h("label", { class: "f" }, "Type the name to confirm", box); };
     ready.ok = () => box.value.trim().toLowerCase() === name.toLowerCase();
     actDialog("Reboot " + name + "?", name + " restarts now and stops answering until it is back. Changes that are not saved on it are lost.", "Reboot", ready,
-      async () => { const r = (await api("POST", "/api/nms/reboot", { name, confirm: box.value.trim() })).data; return r.note || "Restart asked of " + name + "."; }, () => setTimeout(() => load(), 8000));
+      async () => { await api("POST", "/api/nms/reboot", { name, confirm: box.value.trim() }); return "Restart asked of " + name + "."; }, () => setTimeout(() => load(), 8000));
   }
   // Right-click a device of the platform SNMP ▸ SNMP walk: the variables under an OID, read with the device's own login by the node
   // that polls it (500 at most).  Numbers only: the MIB names are not known here.
@@ -1222,11 +1241,12 @@ VIEWS.devices = (() => {
       // an interface's addresses, one a line; IPv6 link-local ones (fe80::) dimmed
       const addrCell = (l) => h("td", { class: "addrs" }, ...(l && l.length ? l.flatMap((a, k) => [...(k ? [h("br")] : []), h("span", { class: /^fe80:/i.test(a) ? "muted" : "" }, a)]) : ["–"]));
       const charts = h("div", { class: "ifstrip" });
-      const rows = ports.flatMap((p) => {
+      const rows = ports.flatMap((p0) => {
+        const p = overlay(dev, p0);
         const r = rates[p.name], admin = p.admin_up === false, oper = p.oper_up, on = kept.ifSel === p.name;
         const lr = lrates[p.name];
         const tr = h("tr", { class: "click" + (on ? " sel" : "") + (admin ? " muted" : ""), oncontextmenu: canEdit() ? rowMenu([["Set provider rate…", () => linkRateDialog(dev, p, lr)], ["Tags…", () => ifTagsDialog(dev, p, itags[p.name])], ...(canDescribe(devData.platform) ? [["Description…", () => portDescDialog(dev, p)]] : []), ...(canVLAN(devData.platform) ? [["VLAN…", () => portVLANDialog(dev, p)]] : []), ...(canClear(devData.platform) ? [["Clear counters…", () => portClearDialog(dev, p)]] : []), ...(canShut(devData.platform) ? ["-", [admin ? "No shutdown" : "Shutdown", () => portAdminDialog(dev, p), admin ? "" : "danger"]] : [])]) : null, "aria-expanded": on ? "true" : "false", onclick: () => { kept.ifSel = on ? null : p.name; drawTab(); } },
-          h("td", {}, h("strong", {}, p.name)), h("td", { class: "trunc", title: p.description || "" }, p.description || ""),
+          h("td", {}, h("strong", {}, p.name)), h("td", { class: "trunc" + (p.pending ? " muted" : ""), title: p.description || "" }, p.description || ""),
           h("td", {}, ...(itags[p.name] || []).map((t) => h("span", { class: "pill" }, t))), addrCell(p.addresses),
           h("td", {}, admin ? h("span", { class: "pill" }, "admin down") : oper == null ? "–" : h("span", { class: "pill " + (oper ? "ok" : "bad") }, oper ? "up" : "down")),
           h("td", { class: "num", title: lr ? "port " + (p.speed_mbps ? rateTxt(p.speed_mbps) : "speed unknown") + "; the provider's rate is used for In use / Out use (right-click to change)" : "" },

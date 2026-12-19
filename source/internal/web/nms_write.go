@@ -26,8 +26,23 @@ type portChangeReq struct {
 	Value  string   `json:"value"` // description: the text
 }
 
+// inBackground runs a change on a device that can take a minute to answer, without keeping the page waiting: a failure is kept as
+// a warning event of the device (a change that worked is kept by the node that did it).  port is empty for a whole device.
+func inBackground(dev, port, what, who string, run func(ctx context.Context) error) {
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 170*time.Second)
+		defer cancel()
+		if err := run(ctx); err != nil {
+			nms.Svc.ChangeFailed(dev, port, what, err, who)
+			return
+		}
+		nms.Svc.Recheck(ctx, dev)
+	}()
+}
+
 // handleNMSPortChange shuts down or brings up ports of a device, or sets or removes their description (name, action
-// shutdown|no_shutdown|description|clear_description|clear_counters, ports, value for a description).
+// shutdown|no_shutdown|description|clear_description|clear_counters, ports, value for a description).  All but clear_counters
+// answer at once (202) and run in the background.
 func (w *WebServer) handleNMSPortChange(rw http.ResponseWriter, r *http.Request, s *Session) {
 	if !w.nmsGate(rw) {
 		return
@@ -40,15 +55,18 @@ func (w *WebServer) handleNMSPortChange(rw http.ResponseWriter, r *http.Request,
 		core.JsonError(rw, http.StatusBadRequest, "name is the device and ports the ports")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 170*time.Second)
-	defer cancel()
-	rep, err := nms.Svc.ChangePorts(ctx, q.Name, q.Action, q.Ports, q.Value, s.User)
-	if err != nil {
-		core.JsonError(rw, http.StatusBadGateway, err.Error())
+	switch q.Action {
+	case device.ActShutdown, device.ActNoShutdown, device.ActDescription, device.ActClearDescription, device.ActClearCounters:
+		// a switch can take a minute to answer: the page is not kept waiting.  The result is an event of the device (a change that
+		// worked is kept by the node that did it, one that failed here), and the page reads the ports again a little later.
+		inBackground(q.Name, strings.Join(q.Ports, ", "), strings.ReplaceAll(q.Action, "_", " "), s.User, func(ctx context.Context) error {
+			_, err := nms.Svc.ChangePorts(ctx, q.Name, q.Action, q.Ports, q.Value, s.User)
+			return err
+		})
+		core.WriteJSON(rw, http.StatusAccepted, map[string]any{"ok": true, "queued": true})
 		return
 	}
-	nms.Svc.Recheck(ctx, q.Name)
-	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": rep})
+	core.JsonError(rw, http.StatusBadRequest, "action: shutdown, no_shutdown, description, clear_description or clear_counters")
 }
 
 type rebootReq struct {
@@ -69,14 +87,15 @@ func (w *WebServer) handleNMSReboot(rw http.ResponseWriter, r *http.Request, s *
 		core.JsonError(rw, http.StatusBadRequest, "confirm must be the device's name")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 170*time.Second)
-	defer cancel()
-	rep, err := nms.Svc.Reboot(ctx, q.Name, s.User)
-	if err != nil {
-		core.JsonError(rw, http.StatusBadGateway, err.Error())
-		return
-	}
-	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": rep})
+	who := s.User
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 170*time.Second)
+		defer cancel()
+		if _, err := nms.Svc.Reboot(ctx, q.Name, who); err != nil {
+			nms.Svc.ChangeFailed(q.Name, "", "restart", err, who)
+		}
+	}()
+	core.WriteJSON(rw, http.StatusAccepted, map[string]any{"ok": true, "queued": true})
 }
 
 type portVLANReq struct {
@@ -98,13 +117,9 @@ func (w *WebServer) handleNMSPortVLAN(rw http.ResponseWriter, r *http.Request, s
 		core.JsonError(rw, http.StatusBadRequest, "name is the device, port the port and vlan 1 to 4094")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 170*time.Second)
-	defer cancel()
-	rep, err := nms.Svc.SetAccessVLAN(ctx, q.Name, q.Port, q.VLAN, s.User)
-	if err != nil {
-		core.JsonError(rw, http.StatusBadGateway, err.Error())
-		return
-	}
-	nms.Svc.Recheck(ctx, q.Name)
-	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": rep})
+	inBackground(q.Name, q.Port, "VLAN change", s.User, func(ctx context.Context) error {
+		_, err := nms.Svc.SetAccessVLAN(ctx, q.Name, q.Port, q.VLAN, s.User)
+		return err
+	})
+	core.WriteJSON(rw, http.StatusAccepted, map[string]any{"ok": true, "queued": true})
 }

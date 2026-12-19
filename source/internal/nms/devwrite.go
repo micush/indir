@@ -87,10 +87,23 @@ func carriesAddress(ifs []device.Interface, ports []string, addrs []string) stri
 }
 
 func (s *Service) deviceEvent(dev, kind, subject, text, who string) {
+	s.deviceEventSev(dev, kind, subject, text, who, "info")
+}
+
+// ChangeFailed keeps the failure of a change asked for in the background as an event of the device, since nobody waits for its answer.
+func (s *Service) ChangeFailed(dev, port, what string, err error, who string) {
+	text := what + " failed: " + err.Error()
+	if port != "" {
+		text = "port " + port + " " + text
+	}
+	s.deviceEventSev(dev, "change", port, text, who, "warn")
+}
+
+func (s *Service) deviceEventSev(dev, kind, subject, text, who, sev string) {
 	if who != "" {
 		text += " by " + who
 	}
-	if err := s.Store.AddEvents([]Event{{T: time.Now().Unix(), Device: dev, Node: s.selfID, Kind: kind, Subject: subject, Severity: "info", Text: text}}); err != nil {
+	if err := s.Store.AddEvents([]Event{{T: time.Now().Unix(), Device: dev, Node: s.selfID, Kind: kind, Subject: subject, Severity: sev, Text: text}}); err != nil {
 		core.Warnf("nms: %s: keeping an event: %v", dev, err)
 	}
 	core.Warnf("nms: %s: %s", dev, text)

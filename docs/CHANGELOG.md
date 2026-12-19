@@ -1,5 +1,26 @@
 # Changelog
 
+## [v370] - 2026-12-19 — Port and device changes no longer keep the dialog waiting
+
+### Changed
+- Shutdown, No shutdown, Description (set or remove), Clear counters, VLAN and Reboot answer at once and run in the background: the dialog closes, the page
+  reads the ports again after five seconds. A switch that takes a minute to answer (IOS-XE over RESTCONF reads its whole
+  interface list several times for one change) no longer keeps the dialog on screen.
+- What was asked for shows on the page at once (the new description, or admin down / up), dimmed for a description until the
+  device is polled; the page reads the device again every four seconds until the poll agrees, for three minutes at most. The
+  dialogs show the asked-for state meanwhile, so the same change is not tried twice.
+- A change that worked is kept as an event of the device as before. One that failed is kept as a warning event of the device
+  ("port X shutdown failed: …"), since nobody is waiting for the answer. A refusal (the daemon's own management port, an
+  unsupported platform) shows the same way.
+- Clear counters, VLAN and Reboot do the same: the request answers at once and the work runs in the background; a failure is a warning event of the device.
+
+### Verified
+- Release checks pass. TestSessionHoldsOnEveryNode (cgo off) failed once under load and passed alone ×15 and on rerun of the package, as noted in v368.
+
+### Not verified
+- Not run in a browser or against a real switch; the slowness itself is not reproduced here, so this hides the wait and does
+  not make the switch faster.
+
 ## [v369] - 2026-12-19 — Clear counters and VLAN from the Monitor pages
 
 ### Added
