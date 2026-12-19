@@ -12,7 +12,35 @@ import (
 
 // ── IOS-XE (RESTCONF oper models) ──
 
-func (x *iosxe) RoutingPeers(ctx context.Context) (PeerReport, error) { return peersVia(ctx, x, x) }
+func (x *iosxe) RoutingPeers(ctx context.Context) (PeerReport, error) {
+	rep, err := peersVia(ctx, x, x)
+	if err == nil {
+		x.markShutdown(ctx, &rep)
+	}
+	return rep, err
+}
+
+// markShutdown flags the default-VRF BGP neighbors that carry "shutdown" in the configuration: the operational data does not say
+// that a neighbor is switched off, only that its session is idle.  A configuration that cannot be read leaves the list as it was.
+func (x *iosxe) markShutdown(ctx context.Context, rep *PeerReport) {
+	v, err := x.get(ctx, "Cisco-IOS-XE-native:native/router/bgp")
+	if err != nil {
+		return
+	}
+	off := map[string]bool{}
+	for _, b := range rows(v) {
+		for _, n := range rows(b["neighbor"]) {
+			if _, ok := n["shutdown"]; ok {
+				off[normAddr(str(n["id"]))] = true
+			}
+		}
+	}
+	for i, p := range rep.Peers {
+		if p.Protocol == "bgp" && p.VRF == "" && off[normAddr(p.Address)] {
+			rep.Peers[i].AdminDown = true
+		}
+	}
+}
 
 func (x *iosxe) PeersFrom(r Routing) PeerReport {
 	s := newPeerSet()

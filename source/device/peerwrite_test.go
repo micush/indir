@@ -174,3 +174,16 @@ func TestJunosBGPConfig(t *testing.T) {
 	}
 	var _ PeerAdminer = (*junos)(nil)
 }
+
+func TestRunPeerAdminAlways(t *testing.T) {
+	peerSettle = 0
+	f := &fakePeers{peers: []Peer{{Protocol: "bgp", Address: "10.0.0.2"}}}
+	sent := 0
+	// a list that cannot say a neighbor is switched off: No shutdown is sent although the list says it is not
+	if _, err := runPeerAdminOpt(context.Background(), f, PeerRef{Address: "10.0.0.2"}, false, true, func(Peer) (string, error) { sent++; return "", nil }); err != nil || sent != 1 {
+		t.Fatalf("%v %d", err, sent)
+	}
+	if _, err := runPeerAdmin(context.Background(), f, PeerRef{Address: "10.0.0.2"}, false, func(Peer) (string, error) { sent++; return "", nil }); err != nil || sent != 1 {
+		t.Fatalf("a listed neighbor that is up was sent: %v %d", err, sent)
+	}
+}

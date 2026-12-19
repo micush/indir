@@ -1,5 +1,19 @@
 # Changelog
 
+## [v375] - 2026-12-19 — IOS-XE: No shutdown of a BGP neighbor
+
+### Fixed
+- **No shutdown did nothing on IOS-XE.** The neighbor list of an IOS-XE switch never says a neighbor is switched off, so the
+  change found the neighbor "already up" and sent nothing (the shutdown itself worked since v374). On IOS-XE the change is now
+  always sent, and the neighbor list also reads the configuration (`native/router/bgp`, default VRF) and marks the neighbors that
+  carry `shutdown` as switched off: the row says "off: …" and the alerts skip it. A configuration that cannot be read leaves the
+  list as it was.
+
+### Not verified
+- The switch's answer to the DELETE of `neighbor/shutdown` (the way a shutdown is taken off) has not been seen; one that holds no
+  `shutdown` answers 404, which is treated as done. The `shutdown` leaf of a neighbor in the configuration is assumed to be listed
+  under `neighbor` with the key `shutdown`, as the PATCH writes it.
+
 ## [v374] - 2026-12-19 — A BGP shutdown that leaves the session up is reported
 
 ### Fixed

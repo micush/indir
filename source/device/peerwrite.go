@@ -77,6 +77,12 @@ func (r PeerRef) check() (netip.Addr, string, error) {
 // neighbor as the device lists it, and reads the list again: a device that has not yet reported the new state gets a note, not an
 // error (a session takes a moment to go down).
 func runPeerAdmin(ctx context.Context, l PeerLister, ref PeerRef, down bool, send func(p Peer) (string, error)) (PeerAdminResult, error) {
+	return runPeerAdminOpt(ctx, l, ref, down, false, send)
+}
+
+// runPeerAdminOpt is runPeerAdmin; always sends even when the list says the neighbor already is as asked (for a platform whose list
+// cannot be trusted to say that a neighbor is switched off: a request that changes nothing is harmless).
+func runPeerAdminOpt(ctx context.Context, l PeerLister, ref PeerRef, down, always bool, send func(p Peer) (string, error)) (PeerAdminResult, error) {
 	res := PeerAdminResult{After: down}
 	addr, vrf, err := ref.check()
 	if err != nil {
@@ -109,7 +115,7 @@ func runPeerAdmin(ctx context.Context, l PeerLister, ref PeerRef, down bool, sen
 		return res, fmt.Errorf("the device lists no BGP neighbor %s%s", addr, vrfWord(vrf))
 	}
 	res.Before = p.AdminDown
-	if p.AdminDown == down {
+	if p.AdminDown == down && !always {
 		res.Unchanged = true
 		return res, nil
 	}
@@ -256,7 +262,7 @@ func (x *iosxe) localAS(ctx context.Context) (string, error) {
 }
 
 func (x *iosxe) SetPeerAdmin(ctx context.Context, ref PeerRef, down bool) (PeerAdminResult, error) {
-	return runPeerAdmin(ctx, x, ref, down, func(p Peer) (string, error) {
+	return runPeerAdminOpt(ctx, x, ref, down, true, func(p Peer) (string, error) {
 		if !defaultVRF(p.VRF) {
 			return "", errors.New("a neighbor in a VRF is not changed on IOS-XE from here")
 		}
