@@ -862,7 +862,7 @@ func (l *linux) RawChange(ctx context.Context, r Raw, dry bool) (RawResult, erro
 	if r.Method != "" || r.Path != "" || r.Body != "" {
 		return res, errors.New("method, path and body: this platform is changed with lines of shell")
 	}
-	lines, err := checkLines(r, linuxRawDeny)
+	lines, err := checkLines(r, restartDeny(linuxRebootRE, linuxRawDeny, r.Lines))
 	if err != nil {
 		return res, err
 	}

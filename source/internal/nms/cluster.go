@@ -41,6 +41,7 @@ type queryMsg struct {
 	Action string    `json:"action,omitempty"`  // portchange: shutdown or no_shutdown
 	Ports  []string  `json:"ports,omitempty"`   // portchange: the ports
 	Value  string    `json:"value,omitempty"`   // portchange: the description to set
+	VLAN   int       `json:"vlan,omitempty"`    // portvlan: the access VLAN to set
 	User   string    `json:"user,omitempty"`    // portchange, reboot: the account that asked, for the event
 }
 
@@ -193,6 +194,15 @@ func (s *Service) answer(m queryMsg) queryReply {
 			} else {
 				c, err = s.changePorts(m.Device, m.Action, m.Ports, m.Value, m.User)
 			}
+			if err != nil {
+				r.Err = err.Error()
+			}
+			r.Chg = &c
+		}
+	case "portvlan":
+		if s.ownsDevice(m.Device) {
+			r.Done = true
+			c, err := s.setAccessVLAN(m.Device, firstPort(m.Ports), m.VLAN, m.User)
 			if err != nil {
 				r.Err = err.Error()
 			}

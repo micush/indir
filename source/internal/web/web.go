@@ -420,6 +420,7 @@ func (w *WebServer) Handler() http.Handler {
 	mux.HandleFunc("POST /api/nms/backup", w.authed(w.handleNMSBackup))
 	mux.HandleFunc("GET /api/nms/writes", w.authed(w.handleNMSWrites))
 	mux.HandleFunc("POST /api/nms/portchange", w.authed(w.handleNMSPortChange))
+	mux.HandleFunc("POST /api/nms/portvlan", w.authed(w.handleNMSPortVLAN))
 	mux.HandleFunc("POST /api/nms/reboot", w.authed(w.handleNMSReboot))
 	mux.HandleFunc("GET /api/nms/services", w.authed(w.handleNMSServices))
 	mux.HandleFunc("GET /api/nms/snmpwalk", w.authed(w.handleNMSSNMPWalk))

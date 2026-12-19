@@ -236,8 +236,8 @@ func TestLinuxRawChange(t *testing.T) {
 		t.Error("a REST request was accepted")
 	}
 	// the lists: refused with them on (the tests' default), sent with them off
-	if _, err := l.RawChange(ctx, Raw{Lines: []string{"reboot"}}, false); err == nil {
-		t.Error("reboot sent with the lists on")
+	if _, err := l.RawChange(ctx, Raw{Lines: []string{"poweroff"}}, false); err == nil {
+		t.Error("poweroff sent with the lists on")
 	}
 	SetGuards(false)
 	defer SetGuards(true)

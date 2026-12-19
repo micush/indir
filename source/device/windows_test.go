@@ -176,8 +176,8 @@ func TestWindowsRawChange(t *testing.T) {
 	if res, err := w.RawChange(ctx, Raw{Lines: []string{"badcmd"}}, false); err == nil || res.Applied || !strings.Contains(err.Error(), "not undone") || !strings.Contains(res.Answer, "partial") {
 		t.Errorf("failure %+v %v", res, err)
 	}
-	if _, err := w.RawChange(ctx, Raw{Lines: []string{"Restart-Computer -Force"}}, false); err == nil {
-		t.Error("restart sent with the lists on")
+	if _, err := w.RawChange(ctx, Raw{Lines: []string{"Stop-Computer -Force"}}, false); err == nil {
+		t.Error("stop sent with the lists on")
 	}
 	if _, err := w.RawChange(ctx, Raw{Path: "/x"}, false); err == nil {
 		t.Error("a path was accepted")

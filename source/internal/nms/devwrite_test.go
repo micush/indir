@@ -2,6 +2,7 @@ package nms
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -11,14 +12,21 @@ import (
 
 type writeDrv struct {
 	device.Driver
-	ifs   []device.Interface
-	chg   []device.Change
-	raws  []device.Raw
-	fails error
+	vlanRes device.ChangeResult
+	vlanErr error
+	vlans   [][2]any
+	ifs     []device.Interface
+	chg     []device.Change
+	raws    []device.Raw
+	fails   error
 }
 
 func (w *writeDrv) Interfaces(context.Context) ([]device.Interface, error) { return w.ifs, nil }
-func (w *writeDrv) Close(context.Context)                                  {}
+func (w *writeDrv) SetAccessVLAN(_ context.Context, port string, vlan int, dry bool) (device.ChangeResult, error) {
+	w.vlans = append(w.vlans, [2]any{port, vlan})
+	return w.vlanRes, w.vlanErr
+}
+func (w *writeDrv) Close(context.Context) {}
 func (w *writeDrv) Change(_ context.Context, c device.Change, dry bool) (device.ChangeResult, error) {
 	w.chg = append(w.chg, c)
 	var pcs []device.PortChange
@@ -72,7 +80,7 @@ func TestChangePortsRefusesWhatItCannotDo(t *testing.T) {
 		t.Fatalf("panos: %v", err)
 	}
 	s = writeSvc(t, "aoscx", d)
-	for _, a := range []string{"clear_counters", "reboot", ""} {
+	for _, a := range []string{"reboot", ""} {
 		if _, err := s.changePorts("sw1", a, []string{"e1"}, "", ""); err == nil {
 			t.Errorf("action %q went through", a)
 		}
@@ -161,5 +169,59 @@ func TestCarriesAddress(t *testing.T) {
 	}
 	if got := carriesAddress(ifs, []string{"Eth1"}, nil); got != "" {
 		t.Errorf("%q", got)
+	}
+}
+
+func TestChangePortsClearCounters(t *testing.T) {
+	d := &writeDrv{}
+	s := writeSvc(t, "iosxe", d)
+	if _, err := s.changePorts("sw1", device.ActClearCounters, []string{"Gi1"}, "", "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if len(d.chg) != 1 || d.chg[0].Action != device.ActClearCounters {
+		t.Fatalf("%+v", d.chg)
+	}
+	if evs := s.Store.Events("sw1", 0, 1<<40, 10); len(evs) != 1 || !strings.Contains(evs[0].Text, "counters cleared by alice") {
+		t.Fatalf("%+v", evs)
+	}
+	for _, p := range []string{"aoscx", "nxos", "fortios", "bigip", "linux", "windows"} {
+		if _, err := writeSvc(t, p, d).changePorts("sw1", device.ActClearCounters, []string{"e1"}, "", ""); err == nil {
+			t.Errorf("%s has no counters to clear here", p)
+		}
+	}
+	if len(d.chg) != 1 {
+		t.Fatalf("%+v", d.chg)
+	}
+}
+
+func TestSetAccessVLAN(t *testing.T) {
+	d := &writeDrv{vlanRes: device.ChangeResult{Applied: true, Changes: []device.PortChange{{Port: "Ethernet1", Field: "vlan", Before: "10", After: "20"}}}}
+	s := writeSvc(t, "eos", d)
+	rep, err := s.setAccessVLAN("sw1", "Ethernet1", 20, "alice")
+	if err != nil || !rep.Applied || len(d.vlans) != 1 || d.vlans[0][1] != 20 {
+		t.Fatalf("%+v %v %+v", rep, err, d.vlans)
+	}
+	if evs := s.Store.Events("sw1", 0, 1<<40, 10); len(evs) != 1 || !strings.Contains(evs[0].Text, "port Ethernet1 moved from VLAN 10 to VLAN 20 by alice") {
+		t.Fatalf("%+v", evs)
+	}
+	// a port that is not an access port: the driver says so, and no event is kept
+	d2 := &writeDrv{vlanErr: errors.New("port Ethernet2 is trunk, not an access port: nothing was changed")}
+	s2 := writeSvc(t, "eos", d2)
+	if _, err := s2.setAccessVLAN("sw1", "Ethernet2", 20, "alice"); err == nil || !strings.Contains(err.Error(), "not an access port") {
+		t.Fatalf("%v", err)
+	}
+	if evs := s2.Store.Events("sw1", 0, 1<<40, 10); len(evs) != 0 {
+		t.Fatalf("%+v", evs)
+	}
+	for _, p := range []string{"iosxe", "junos", "fortios"} {
+		if _, err := writeSvc(t, p, d).setAccessVLAN("sw1", "e1", 20, ""); err == nil {
+			t.Errorf("%s has no VLAN change here", p)
+		}
+	}
+	if _, err := s.setAccessVLAN("sw1", "", 20, ""); err == nil {
+		t.Error("no port")
+	}
+	if len(d.vlans) != 1 {
+		t.Fatalf("%+v", d.vlans)
 	}
 }

@@ -100,9 +100,9 @@ func (s *Service) deviceEvent(dev, kind, subject, text, who string) {
 func (s *Service) changePorts(dev, action string, ports []string, value, who string) (ChangeReply, error) {
 	var rep ChangeReply
 	switch action {
-	case device.ActShutdown, device.ActNoShutdown, device.ActDescription, device.ActClearDescription:
+	case device.ActShutdown, device.ActNoShutdown, device.ActDescription, device.ActClearDescription, device.ActClearCounters:
 	default:
-		return rep, errors.New("action: shutdown, no_shutdown, description or clear_description")
+		return rep, errors.New("action: shutdown, no_shutdown, description, clear_description or clear_counters")
 	}
 	c := device.Change{Action: action, Ports: ports, Value: value}
 	if err := c.Validate(); err != nil {
@@ -114,8 +114,11 @@ func (s *Service) changePorts(dev, action string, ports []string, value, who str
 			continue
 		}
 		can := device.CanShutdownPorts
-		if action == device.ActDescription || action == device.ActClearDescription {
+		switch action {
+		case device.ActDescription, device.ActClearDescription:
 			can = device.CanDescribePorts
+		case device.ActClearCounters:
+			can = device.CanClearCounters
 		}
 		if !can(d.Platform) {
 			return rep, fmt.Errorf("a port of a %s device is not changed from here", d.Platform)
@@ -146,7 +149,7 @@ func (s *Service) changePorts(dev, action string, ports []string, value, who str
 		if err != nil {
 			return rep, err
 		}
-		verb := map[string]string{device.ActShutdown: "shut down", device.ActNoShutdown: "brought up", device.ActDescription: "described", device.ActClearDescription: "description removed"}[action]
+		verb := map[string]string{device.ActShutdown: "shut down", device.ActNoShutdown: "brought up", device.ActDescription: "described", device.ActClearDescription: "description removed", device.ActClearCounters: "counters cleared"}[action]
 		for _, pc := range res.Changes {
 			s.deviceEvent(dev, "change", pc.Port, "port "+pc.Port+" "+verb, who)
 		}
@@ -216,4 +219,57 @@ func (s *Service) ChangePorts(ctx context.Context, dev, action string, ports []s
 // Reboot restarts a device, asked of the node that polls it.
 func (s *Service) Reboot(ctx context.Context, dev, who string) (ChangeReply, error) {
 	return s.askOwner(ctx, queryMsg{Op: "reboot", Device: dev, User: who}, portChangeWait+10*time.Second)
+}
+
+func firstPort(l []string) string {
+	if len(l) == 1 {
+		return l[0]
+	}
+	return ""
+}
+
+// setAccessVLAN puts one access port of a device this node polls in another VLAN.  A port that is not an access port is refused.
+func (s *Service) setAccessVLAN(dev, port string, vlan int, who string) (ChangeReply, error) {
+	var rep ChangeReply
+	if port == "" {
+		return rep, errors.New("name one port")
+	}
+	devs, creds, _ := s.inventory()
+	for _, d := range devs {
+		if d.Name != dev {
+			continue
+		}
+		if !device.CanSetVLAN(d.Platform) {
+			return rep, fmt.Errorf("the VLAN of a port of a %s device is not changed from here", d.Platform)
+		}
+		drv, err := s.open(d, creds[d.Credential])
+		if err != nil {
+			return rep, err
+		}
+		defer drv.Close(context.Background())
+		v, ok := drv.(device.AccessVLANer)
+		if !ok {
+			return rep, fmt.Errorf("the VLAN of a port of a %s device is not changed from here", d.Platform)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), portChangeWait)
+		defer cancel()
+		res, err := v.SetAccessVLAN(ctx, port, vlan, false)
+		rep = ChangeReply{Changes: res.Changes, Unchanged: res.Unchanged, Applied: res.Applied, Note: res.Note}
+		if res.RolledBack {
+			rep.Note = strings.TrimSpace("The old VLAN was set again. " + rep.Note)
+		}
+		if err != nil {
+			return rep, err
+		}
+		for _, pc := range res.Changes {
+			s.deviceEvent(dev, "change", pc.Port, fmt.Sprintf("port %s moved from VLAN %s to VLAN %s", pc.Port, pc.Before, pc.After), who)
+		}
+		return rep, nil
+	}
+	return rep, fmt.Errorf("no device %q", dev)
+}
+
+// SetAccessVLAN puts an access port of a device in another VLAN, asked of the node that polls it.
+func (s *Service) SetAccessVLAN(ctx context.Context, dev, port string, vlan int, who string) (ChangeReply, error) {
+	return s.askOwner(ctx, queryMsg{Op: "portvlan", Device: dev, Ports: []string{port}, VLAN: vlan, User: who}, portChangeWait+10*time.Second)
 }

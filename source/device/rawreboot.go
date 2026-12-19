@@ -24,6 +24,7 @@ import (
 //	proxmox     POST /nodes/<node>/status with {"command":"reboot"}
 //	panos       method "reboot" (the operational command request restart system)
 //	eos, nxos   the one line "reload" (also "reload now")
+//	linux       the one line "reboot" (as root, over ssh); windows  the one line "Restart-Computer -Force" (PowerShell, over ssh or WinRM)
 //
 // Not offered: nios, technitium, afc, dnsdir, ntpdir, mediaencoder, observium and entra have no restart in the API this driver uses; the media applications (sonarr ... jellyfin) restart, where they can, with their own CALL action (restart), not here.
 
@@ -100,3 +101,18 @@ func connEnded(err error) bool {
 }
 
 const rebootNote = "a restart was requested: the device does not answer for a few minutes, and nothing was read back"
+
+var (
+	linuxRebootRE = regexp.MustCompile(`(?i)^(?:sudo\s+)?reboot$`)
+	winRebootRE   = regexp.MustCompile(`(?i)^restart-computer(?:\s+-force)?$`)
+	noDeny        = regexp.MustCompile(`$^`)
+)
+
+// restartDeny is the list of what a change on a Linux or Windows host never sends, except when the request is the one restart line
+// of that platform: that is a restart, which is allowed whatever the list says (the list is off unless guards are on).
+func restartDeny(re, deny *regexp.Regexp, lines []string) *regexp.Regexp {
+	if len(lines) == 1 && re.MatchString(strings.Join(strings.Fields(lines[0]), " ")) {
+		return noDeny
+	}
+	return deny
+}

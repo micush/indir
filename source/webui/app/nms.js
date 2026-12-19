@@ -478,6 +478,8 @@ VIEWS.devices = (() => {
   const loadWrites = () => { if (!writes && canEdit()) api("GET", "/api/nms/writes").then((r) => { writes = r.data; }).catch(() => {}); };
   const canShut = (platform) => canEdit() && !!writes && writes.shutdown.includes(platform);
   const canDescribe = (platform) => canEdit() && !!writes && writes.description.includes(platform);
+  const canClear = (platform) => canEdit() && !!writes && writes.clear.includes(platform);
+  const canVLAN = (platform) => canEdit() && !!writes && writes.vlan.includes(platform);
   const canReboot = (platform) => canEdit() && !!writes && writes.reboot.includes(platform);
   // asks first; the answer (or why not) stays in the dialog
   function actDialog(title, text, okLabel, ready, run, done) {
@@ -506,6 +508,31 @@ VIEWS.devices = (() => {
     const after = () => setTimeout(() => load(), 3000);
     if (!down) { actDialog("No shutdown " + port.name + " on " + name, "Bring " + port.name + " up?", "No shutdown", null, run, after); return; }
     actDialog("Shut down " + port.name + " on " + name + "?", "Traffic on " + port.name + " stops until it is brought up again.", "Shut down", null, run, after);
+  }
+  function portClearDialog(name, port) {
+    actDialog("Clear counters of " + port.name + " on " + name + "?", "Its counters on the device go back to zero; this cannot be undone. The charts show no rate for that one interval.", "Clear counters", null,
+      async () => { await api("POST", "/api/nms/portchange", { name, action: "clear_counters", ports: [port.name] }); return port.name + " counters are cleared."; });
+  }
+  // the access VLAN of one port; the device says so when the port is not an access port
+  function portVLANDialog(name, port) {
+    const err = h("div", { "aria-live": "polite" }), box = h("input", { type: "number", min: "1", max: "4094", step: "1", autocomplete: "off", "aria-label": "VLAN" });
+    const out = h("p", { class: "hint" }), save = h("button", { class: "btn primary", type: "submit" }, "Save"), cancel = h("button", { class: "btn", type: "button" }, "Cancel");
+    dialog("VLAN of " + port.name + " on " + name, (close) => {
+      cancel.onclick = () => close();
+      return [h("form", { onsubmit: async (e) => {
+        e.preventDefault();
+        const v = Number(box.value);
+        if (!Number.isInteger(v) || v < 1 || v > 4094) { errorBox(err, "A VLAN is a number from 1 to 4094."); return; }
+        save.disabled = true; cancel.disabled = true; clear(err); out.textContent = "Working…";
+        try {
+          const r = (await api("POST", "/api/nms/portvlan", { name, port: port.name, vlan: v })).data, c = (r.changes || [])[0];
+          out.textContent = c ? port.name + " is in VLAN " + c.after + " (was " + c.before + ")." : port.name + " already is in VLAN " + v + ".";
+          save.hidden = true; cancel.disabled = false; cancel.textContent = "Close"; setTimeout(() => load(), 3000);
+        } catch (ex) { out.textContent = ""; errorBox(err, ex.message); save.disabled = false; cancel.disabled = false; }
+      } },
+      h("label", { class: "f" }, "Access VLAN", box), out, err, h("div", { class: "toolbar" }, save, cancel))];
+    });
+    box.focus();
   }
   // the description of one port: empty removes it
   function portDescDialog(name, port) {
@@ -1198,7 +1225,7 @@ VIEWS.devices = (() => {
       const rows = ports.flatMap((p) => {
         const r = rates[p.name], admin = p.admin_up === false, oper = p.oper_up, on = kept.ifSel === p.name;
         const lr = lrates[p.name];
-        const tr = h("tr", { class: "click" + (on ? " sel" : "") + (admin ? " muted" : ""), oncontextmenu: canEdit() ? rowMenu([["Set provider rate…", () => linkRateDialog(dev, p, lr)], ["Tags…", () => ifTagsDialog(dev, p, itags[p.name])], ...(canDescribe(devData.platform) ? [["Description…", () => portDescDialog(dev, p)]] : []), ...(canShut(devData.platform) ? ["-", [admin ? "No shutdown" : "Shutdown", () => portAdminDialog(dev, p), admin ? "" : "danger"]] : [])]) : null, "aria-expanded": on ? "true" : "false", onclick: () => { kept.ifSel = on ? null : p.name; drawTab(); } },
+        const tr = h("tr", { class: "click" + (on ? " sel" : "") + (admin ? " muted" : ""), oncontextmenu: canEdit() ? rowMenu([["Set provider rate…", () => linkRateDialog(dev, p, lr)], ["Tags…", () => ifTagsDialog(dev, p, itags[p.name])], ...(canDescribe(devData.platform) ? [["Description…", () => portDescDialog(dev, p)]] : []), ...(canVLAN(devData.platform) ? [["VLAN…", () => portVLANDialog(dev, p)]] : []), ...(canClear(devData.platform) ? [["Clear counters…", () => portClearDialog(dev, p)]] : []), ...(canShut(devData.platform) ? ["-", [admin ? "No shutdown" : "Shutdown", () => portAdminDialog(dev, p), admin ? "" : "danger"]] : [])]) : null, "aria-expanded": on ? "true" : "false", onclick: () => { kept.ifSel = on ? null : p.name; drawTab(); } },
           h("td", {}, h("strong", {}, p.name)), h("td", { class: "trunc", title: p.description || "" }, p.description || ""),
           h("td", {}, ...(itags[p.name] || []).map((t) => h("span", { class: "pill" }, t))), addrCell(p.addresses),
           h("td", {}, admin ? h("span", { class: "pill" }, "admin down") : oper == null ? "–" : h("span", { class: "pill " + (oper ? "ok" : "bad") }, oper ? "up" : "down")),

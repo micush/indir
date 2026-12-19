@@ -1,5 +1,31 @@
 # Changelog
 
+## [v369] - 2026-12-19 — Clear counters and VLAN from the Monitor pages
+
+### Added
+- **Right-click an interface ▸ Clear counters…** zeroes its counters on the device (a read/write account only; Arista EOS,
+  Cisco IOS-XE, Junos and Palo Alto). The charts show no rate for that one interval (a counter that went back already gave
+  none). Kept as an event with the account that asked.
+- **Right-click an interface ▸ VLAN…** puts an access port in another VLAN (a read/write account only; Aruba AOS-CX, Arista
+  EOS and Cisco NX-OS). Only an access port is changed: a trunk, a routed port or a port that is no switchport is refused with
+  nothing sent, and so is a VLAN the device does not have. The port is read again afterwards and, if it does not hold the new
+  VLAN, the old one is set again. Kept as an event with the account that asked.
+- **Right-click a device ▸ Reboot…** is also offered for Linux and Windows hosts (SSH/WinRM): `reboot` as root, or
+  `Restart-Computer -Force`. These are the only lines let past the platform's deny list; any longer script that restarts is
+  still held back.
+
+### Verified
+- Unit tests for both, and for AOS-CX the whole VLAN change against a stub of its REST API (read, VLAN check, PATCH in the
+  form the port holds its VLAN, read back, put back, refusal of trunk and routed ports). A read-only account is refused.
+
+### Not verified
+- Not run against a real device. The VLAN change is new code for each platform: the AOS-CX request follows the Aruba pyaoscx
+  and Ansible sources and the shapes the driver already reads; the EOS and NX-OS answers (`show interfaces PORT switchport`,
+  `show interface PORT switchport`) are as the platforms document them and are tested only with answers written from that.
+  Try it first on a spare access port. No IOS-XE or Junos port VLAN change: those are not offered.
+- The Linux and Windows restart is tested with fake SSH/PowerShell runners, not a real host. The page itself (menu entry, dialog) was not run in a browser for these two; the dialogs are built like the ones of v368,
+  which were.
+
 ## [v368] - 2026-12-19 — Shutdown, Description and Reboot from the Monitor pages
 
 ### Added

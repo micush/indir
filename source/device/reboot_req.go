@@ -22,12 +22,16 @@ func RebootRaw(drv Driver, platform string) (Raw, bool) {
 		return Raw{Method: "reboot"}, true
 	case "eos", "nxos":
 		return Raw{Lines: []string{"reload now"}}, true
+	case "linux":
+		return Raw{Lines: []string{"reboot"}}, true
+	case "windows":
+		return Raw{Lines: []string{"Restart-Computer -Force"}}, true
 	}
 	return Raw{}, false
 }
 
 var (
-	rebootPlatforms   = []string{"aoscx", "bigip", "eos", "fortios", "iosxe", "nxos", "panorama", "panos"}
+	rebootPlatforms   = []string{"aoscx", "bigip", "eos", "fortios", "iosxe", "linux", "nxos", "panorama", "panos", "windows"}
 	shutdownPlatforms = []string{"aoscx", "bigip", "eos", "fortios", "iosxe", "junos", "linux", "nxos", "windows"}
 )
 
@@ -59,3 +63,19 @@ func DescriptionPlatforms() []string { return append([]string(nil), descriptionP
 
 // CanDescribePorts says whether the platform's driver sets and clears a port's description.
 func CanDescribePorts(platform string) bool { return inList(descriptionPlatforms, platform) }
+
+var clearPlatforms = []string{"eos", "iosxe", "junos", "panos"}
+
+// ClearPlatforms are the platforms whose driver clears a port's counters (Changer).
+func ClearPlatforms() []string { return append([]string(nil), clearPlatforms...) }
+
+// CanClearCounters says whether the platform's driver clears a port's counters.
+func CanClearCounters(platform string) bool { return inList(clearPlatforms, platform) }
+
+var vlanPlatforms = []string{"aoscx", "eos", "nxos"}
+
+// VLANPlatforms are the platforms whose driver puts an access port in another VLAN (AccessVLANer).
+func VLANPlatforms() []string { return append([]string(nil), vlanPlatforms...) }
+
+// CanSetVLAN says whether the platform's driver puts an access port in another VLAN.
+func CanSetVLAN(platform string) bool { return inList(vlanPlatforms, platform) }

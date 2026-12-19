@@ -470,7 +470,7 @@ func (w *windows) RawChange(ctx context.Context, r Raw, dry bool) (RawResult, er
 	if r.Method != "" || r.Path != "" || r.Body != "" {
 		return res, errors.New("method, path and body: this platform is changed with lines of PowerShell")
 	}
-	lines, err := checkLines(r, winRawDeny)
+	lines, err := checkLines(r, restartDeny(winRebootRE, winRawDeny, r.Lines))
 	if err != nil {
 		return res, err
 	}
