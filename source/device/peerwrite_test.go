@@ -19,6 +19,7 @@ func (f *fakePeers) RoutingPeers(context.Context) (PeerReport, error) {
 }
 
 func TestRunPeerAdmin(t *testing.T) {
+	peerSettle = 0
 	ctx := context.Background()
 	mk := func() *fakePeers {
 		return &fakePeers{peers: []Peer{
@@ -68,6 +69,16 @@ func TestRunPeerAdmin(t *testing.T) {
 	res, err = runPeerAdmin(ctx, mk(), PeerRef{Address: "10.0.0.2"}, true, func(Peer) (string, error) { return "kept", nil })
 	if err != nil || !strings.Contains(res.Note, "kept") || !strings.Contains(res.Note, "yet") {
 		t.Errorf("not yet: %+v %v", res, err)
+	}
+	// asked to shut down, still established afterwards: an error; a neighbor that went down is fine
+	still := mk()
+	still.peers[0].Up = true
+	if _, err := runPeerAdmin(ctx, still, PeerRef{Address: "10.0.0.2"}, true, func(Peer) (string, error) { return "", nil }); err == nil || !strings.Contains(err.Error(), "still established") {
+		t.Errorf("a neighbor that stayed up: %v", err)
+	}
+	// bringing one up does not wait for a session
+	if _, err := runPeerAdmin(ctx, &fakePeers{peers: []Peer{{Protocol: "bgp", Address: "10.0.0.2", AdminDown: true}}}, PeerRef{Address: "10.0.0.2"}, false, func(Peer) (string, error) { return "", nil }); err != nil {
+		t.Errorf("no shutdown: %v", err)
 	}
 	// the listing fails
 	if _, err := runPeerAdmin(ctx, &fakePeers{err: errors.New("down")}, PeerRef{Address: "10.0.0.2"}, true, nil); err == nil {

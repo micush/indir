@@ -494,11 +494,12 @@ VIEWS.devices = (() => {
     if (done || Date.now() - e.t > 180000) { delete pend[k]; return p; }
     return Object.assign({}, p, e.description !== undefined ? { description: e.description } : {}, e.admin_up !== undefined ? { admin_up: e.admin_up } : {}, { pending: true });
   }
-  function overlayPeer(dev, p) {
+  function overlayPeer(dev, p, readAt) {
     if (p.protocol !== "bgp") return p;
     const k = dev + "|bgp|" + (p.vrf || "") + "|" + p.address, e = pend[k];
     if (!e) return p;
-    if ((p.admin_down === true) === e.admin_down || Date.now() - e.t > 180000) { delete pend[k]; return p; }
+    // done when the device lists it so, or when its neighbors were read after the request (a platform that does not report a neighbor as switched off never agrees)
+    if ((p.admin_down === true) === e.admin_down || (readAt || 0) * 1000 > e.t || Date.now() - e.t > 180000) { delete pend[k]; return p; }
     return Object.assign({}, p, { admin_down: e.admin_down, up: false, state: e.admin_down ? "shutdown" : "starting", pending: true });
   }
   // shutdown or no shutdown of one BGP neighbor
@@ -1764,7 +1765,7 @@ VIEWS.devices = (() => {
       }
       const peerState = (p) => h("span", { class: "pill " + (p.up ? "ok" : p.admin_down || p.pending ? "" : "bad") + (p.pending ? " muted" : "") }, p.admin_down && !p.up ? "off: " + p.state : p.state);
       const peerCard = tableCard("Routing neighbors", ["Protocol", "Neighbor", "AS / router ID", "Local address", "State", "BFD", "For", "Prefixes", "Interface", "VRF"],
-        peers.map((p0) => { const p = overlayPeer(dev, p0); return h("tr", { oncontextmenu: p.address && p.address !== "?" ? rowMenu([...netToolMenu(p.address), ...(p.protocol === "bgp" && canPeer(devData.platform) ? ["-", ["Shutdown", () => peerAdminDialog(dev, p, true), "danger"], ["No shutdown", () => peerAdminDialog(dev, p, false)]] : [])]) : null },
+        peers.map((p0) => { const p = overlayPeer(dev, p0, sn.peers_at); return h("tr", { oncontextmenu: p.address && p.address !== "?" ? rowMenu([...netToolMenu(p.address), ...(p.protocol === "bgp" && canPeer(devData.platform) ? ["-", ["Shutdown", () => peerAdminDialog(dev, p, true), "danger"], ["No shutdown", () => peerAdminDialog(dev, p, false)]] : [])]) : null },
           h("td", {}, PROTO[p.protocol] || p.protocol), h("td", { class: "mono" }, p.address), h("td", { class: "mono" }, p.remote_as ? "AS " + p.remote_as : p.router_id || "–"), h("td", { class: "mono" }, p.local || "–"),
           h("td", {}, peerState(p)), h("td", {}, bfdOfPeer(p) ? h("span", { class: "pill " + (bfdOfPeer(p) === "up" ? "ok" : "bad") }, bfdOfPeer(p)) : p.bfd ? h("span", { class: "pill", title: "BFD is switched on for this neighbor in the configuration; this device does not report the session itself" }, "on") : "–"), h("td", { class: "num" }, p.up && p.up_s ? NMS.dur(p.up_s) : "–"), h("td", { class: "num" }, p.prefixes == null ? "–" : p.prefixes.toLocaleString()),
           h("td", {}, p.interface || "–"), h("td", {}, p.vrf || "")); }),

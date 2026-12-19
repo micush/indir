@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Shutdown and no shutdown of one BGP neighbor (right-click a neighbor ▸ Shutdown / No shutdown).  A neighbor is named by its
@@ -48,6 +49,9 @@ func PeerAdminPlatforms() []string { return append([]string(nil), peerAdminPlatf
 
 // CanPeerAdmin says whether a platform's BGP neighbors are shut down from the pages.
 func CanPeerAdmin(platform string) bool { return inList(peerAdminPlatforms, platform) }
+
+// peerSettle is how long a shut down neighbor is given to leave the established state before it is read again.
+var peerSettle = 3 * time.Second
 
 var peerVRFRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$`)
 
@@ -114,8 +118,22 @@ func runPeerAdmin(ctx context.Context, l PeerLister, ref PeerRef, down bool, sen
 		return res, err
 	}
 	res.Note = note
-	if q, ok, err := find(); err == nil && ok && q.AdminDown != down {
-		res.Note = strings.TrimSpace(res.Note + " The device does not list it as " + map[bool]string{true: "shut down", false: "up"}[down] + " yet.")
+	if down {
+		// a session that is shut down goes at once: the device is asked again after a moment, and one that is still established did
+		// not take the change (the request was accepted and did nothing)
+		select {
+		case <-time.After(peerSettle):
+		case <-ctx.Done():
+			return res, ctx.Err()
+		}
+	}
+	if q, ok, err := find(); err == nil && ok {
+		if down && q.Up && !q.AdminDown {
+			return res, fmt.Errorf("the request was accepted, but the session with %s is still established %d seconds later: the device did not shut it down", addr, int(peerSettle/time.Second))
+		}
+		if q.AdminDown != down {
+			res.Note = strings.TrimSpace(res.Note + " The device does not list it as " + map[bool]string{true: "shut down", false: "up"}[down] + " yet.")
+		}
 	}
 	return res, nil
 }
@@ -217,6 +235,8 @@ func (l *linux) SetPeerAdmin(ctx context.Context, ref PeerRef, down bool) (PeerA
 }
 
 // ---- Cisco IOS-XE: RESTCONF, neighbor/shutdown of router bgp AS (default VRF) ----
+// The BGP nodes belong to the Cisco-IOS-XE-bgp model, so the body is named Cisco-IOS-XE-bgp:neighbor and the path says so too (a body
+// named Cisco-IOS-XE-native:neighbor was answered HTTP 400 malformed-message by a Catalyst).
 
 func (x *iosxe) localAS(ctx context.Context) (string, error) {
 	v, err := x.get(ctx, "Cisco-IOS-XE-native:native/router/bgp")
@@ -244,7 +264,7 @@ func (x *iosxe) SetPeerAdmin(ctx context.Context, ref PeerRef, down bool) (PeerA
 		if err != nil {
 			return "", err
 		}
-		base := "/restconf/data/Cisco-IOS-XE-native:native/router/bgp=" + url.PathEscape(as) + "/neighbor=" + url.PathEscape(p.Address)
+		base := "/restconf/data/Cisco-IOS-XE-native:native/router/Cisco-IOS-XE-bgp:bgp=" + url.PathEscape(as) + "/neighbor=" + url.PathEscape(p.Address)
 		if !down {
 			// removing the leaf: a switch that holds none answers 404, which is the state asked for
 			_, err := x.RawChange(ctx, Raw{Method: http.MethodDelete, Path: base + "/shutdown"}, false)
@@ -257,7 +277,7 @@ func (x *iosxe) SetPeerAdmin(ctx context.Context, ref PeerRef, down bool) (PeerA
 		// switch refuses the first as malformed
 		var last error
 		for _, v := range []string{"[null]", "{}"} {
-			body := `{"Cisco-IOS-XE-native:neighbor":[{"id":` + strconv.Quote(p.Address) + `,"shutdown":` + v + `}]}`
+			body := `{"Cisco-IOS-XE-bgp:neighbor":[{"id":` + strconv.Quote(p.Address) + `,"shutdown":` + v + `}]}`
 			_, err := x.RawChange(ctx, Raw{Method: http.MethodPatch, Path: base, Body: body}, false)
 			if err == nil {
 				return "", nil

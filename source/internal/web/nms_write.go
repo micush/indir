@@ -145,7 +145,7 @@ func (w *WebServer) handleNMSPeerAdmin(rw http.ResponseWriter, r *http.Request, 
 		core.JsonError(rw, http.StatusBadRequest, "name is the device, address the neighbor and action shutdown or no_shutdown")
 		return
 	}
-	inBackground(q.Name, q.Address, "BGP "+strings.ReplaceAll(q.Action, "_", " "), s.User, func(ctx context.Context) error {
+	inBackground(q.Name, "", "BGP neighbor "+q.Address+" "+strings.ReplaceAll(q.Action, "_", " "), s.User, func(ctx context.Context) error {
 		_, err := nms.Svc.SetPeerAdmin(ctx, q.Name, q.Address, q.VRF, q.Action, s.User)
 		return err
 	})

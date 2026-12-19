@@ -1,5 +1,34 @@
 # Changelog
 
+## [v374] - 2026-12-19 — A BGP shutdown that leaves the session up is reported
+
+### Fixed
+- A neighbor shut down from the page that was still established on the device was shown as "off: shutdown". Now, three seconds
+  after a shutdown has been sent, the device's neighbors are read again; a neighbor that is still established is a warning event
+  of the device ("the request was accepted, but the session with A is still established 3 seconds later") and no "shut down"
+  event is kept. (v373 already shows the device's own state once its neighbors are read again.)
+
+- IOS-XE: the BGP neighbor request was answered HTTP 400 "malformed-message" by a Catalyst, so no shutdown was ever written (the
+  troubleshooting bundle showed the answer). The body is now named `Cisco-IOS-XE-bgp:neighbor` (the node belongs to the BGP
+  model, not to `native`) and the path says `Cisco-IOS-XE-bgp:bgp=AS`. The `[null]` / `{}` forms of `shutdown` are still tried in
+  turn.
+- A failed neighbor change is called "BGP neighbor A shutdown failed", not "port A …".
+
+### Not verified
+- The corrected IOS-XE request has not been seen to work on a switch: the `shutdown` value form (`[null]` or `{}`) and the
+  model-qualified names are from the YANG model and the error, not from a success.
+
+## [v373] - 2026-12-19 — A BGP neighbor changed from the page shows the device's own state once it is read again
+
+### Fixed
+- After Shutdown / No shutdown of a BGP neighbor the row showed the asked-for state ("off: shutdown") for up to three minutes on
+  a platform that does not report a neighbor as switched off (IOS-XE), over the device's own, newer reading (state, BFD,
+  prefixes). The asked-for state now stands only until the device's neighbors have been read after the request; then the row is
+  what the device said.
+
+### Not verified
+- Not run in a browser or against a device.
+
 ## [v372] - 2026-12-19 — BGP neighbor shutdown on Junos
 
 ### Added
