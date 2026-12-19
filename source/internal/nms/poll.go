@@ -519,6 +519,9 @@ func (s *Service) pollOne(ctx context.Context, d device.Device, c device.Credent
 	if err := s.Store.Append(d.Name, smp); err != nil {
 		core.Warnf("nms: %s: keeping a sample: %v", d.Name, err)
 	}
+	for _, m := range readNoteChanges(last, nu) {
+		core.Infof("nms: %s: %s", d.Name, m)
+	}
 	evs := Changes(last, nu)
 	if len(evs) > 0 {
 		if err := s.Store.AddEvents(evs); err != nil {

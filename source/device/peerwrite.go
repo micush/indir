@@ -341,9 +341,35 @@ func (f *fortios) SetPeerAdmin(ctx context.Context, ref PeerRef, down bool) (Pee
 		if down {
 			v = "enable"
 		}
-		_, err := f.RawChange(ctx, Raw{Method: http.MethodPut, Path: "/api/v2/cmdb/router/bgp/neighbor/" + url.PathEscape(p.Address), Body: `{"shutdown":"` + v + `"}`}, false)
+		// The neighbor is addressed by the key the device itself lists, spelled out with every colon escaped.
+		a, err := f.get(ctx, "/api/v2/cmdb/router/bgp/neighbor")
+		if err != nil {
+			return "", err
+		}
+		key, ok := fortiNeighborKey(a.Results, p.Address)
+		if !ok {
+			return "", fmt.Errorf("%s is not a neighbor of its own in the FortiGate's BGP configuration (a neighbor range or group may hold it)", p.Address)
+		}
+		_, err = f.RawChange(ctx, Raw{Method: http.MethodPut, Path: "/api/v2/cmdb/router/bgp/neighbor/" + fortiKeyEsc(key), Body: `{"shutdown":"` + v + `"}`}, false)
 		return "", err
 	})
+}
+
+// fortiNeighborKey finds the configured neighbor whose address is addr, as the device spells it.
+func fortiNeighborKey(results any, addr string) (string, bool) {
+	rows, _ := results.([]any)
+	for _, r := range rows {
+		m, _ := r.(map[string]any)
+		if ip, _ := m["ip"].(string); ip != "" && normAddr(ip) == normAddr(addr) {
+			return ip, true
+		}
+	}
+	return "", false
+}
+
+// fortiKeyEsc escapes a table key for the URL path; IPv6 colons are escaped as well.
+func fortiKeyEsc(k string) string {
+	return strings.ReplaceAll(url.PathEscape(k), ":", "%3A")
 }
 
 // ---- Juniper Junos: deactivate / activate the neighbor's statement ----

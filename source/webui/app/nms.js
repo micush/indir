@@ -1057,7 +1057,7 @@ VIEWS.devices = (() => {
     return [h("div", { class: "card" }, h("header", { class: "bar" }, h("h2", {}, tc("Backups")), h("span", { class: "grow" }), h("span", { class: "policy-bar dv-pager" }, count, filter,
         h("button", { type: "button", class: "btn small", onclick: () => all(true) }, "Expand all"), h("button", { type: "button", class: "btn small", onclick: () => all(false) }, "Collapse all")), csvButton(dev + " Backups", csv)),
       h("div", { class: "body flush" }, h("div", { class: "scroll" }, h("table", { class: "nosort bk-tree" }, h("thead", {}, h("tr", {}, cols.map((c, i) => h("th", { class: i === 2 || i === 3 ? "num" : "" }, c)))), tbody)))),
-      h("p", { class: "hint" }, "Read with the facts" + (readAt ? ", last " + NMS.ago(readAt) : "") + ". A group's size is that of its newest snapshot, before deduplication.")];
+    ];
   }
   const pctAxis = (v) => (Number.isInteger(v) ? v : v.toFixed(1)) + "%";
   // The enlarged chart: drawn again at a large size over the small one, centred on it and kept inside the window, so the
@@ -1286,7 +1286,7 @@ VIEWS.devices = (() => {
       });
       clear(el).append(tableCard("Interfaces", ["Name", "Description", "Tags", "Addresses", "State", "Speed", "In", "Out", "In use", "Out use", "Errors", "Discards"], rows,
         () => [["Name", "Description", "Tags", "Addresses", "Admin up", "Oper up", "Speed (Mb/s)", "In (b/s)", "Out (b/s)", "Errors (/s)", "Discards (/s)"], ...ports.map((p) => { const r = rates[p.name] || {}; return [p.name, p.description || "", (itags[p.name] || []).join(" "), (p.addresses || []).join(" "), p.admin_up, p.oper_up, p.speed_mbps || "", r.in_bps ?? "", r.out_bps ?? "", r.in_err + r.out_err || "", r.in_disc + r.out_disc || ""]; })], [5, 6, 7, 8, 9, 10, 11], "tight nmsports"),
-        ...(kept.ifSel ? [] : [h("p", { class: "hint" }, "Click an interface to see its traffic over time under it; point at a chart to enlarge it. Right-click one to set the rate your provider sells on it or to tag it (a bill can charge every interface with a tag).")]));
+      );
       if (kept.ifScroll) { kept.ifScroll = false; const t = el.querySelector("tr.sel"); if (t) t.scrollIntoView({ block: "center" }); }   // opened from the Dashboard: the interface is in view
       if (!kept.ifSel) return;
       charts.append(h("div", { class: "empty" }, "Loading…"));
@@ -1469,7 +1469,7 @@ VIEWS.devices = (() => {
           h("span", { class: "muted small" }, cfg.length ? cfg.length + " tested" : "none tested")),
         cfg.length ? tableCard("TCP ports", ["Port", "State", "Connect time", "Detail"], rows, () => [["Port", "State", "Connect time (ms)", "Detail"], ...cfg.map((c) => { const r = got.get((c.proto || "tcp") + "/" + c.port) || {}; return [c.port, r.state || "", r.rtt_ms ?? "", r.error || ""]; })], [2], "nmsports")
           : h("p", { class: "hint" }, "Choose the TCP ports to test on this device, e.g. 22 80 443. Each is tried on every poll; one that does not answer raises an alert and an event."),
-        ...(cfg.length && !kept.portSel ? [h("p", { class: "hint" }, "Click a port to see its history under it.")] : []));
+      );
       if (!kept.portSel) return;
       charts.append(h("div", { class: "empty" }, "Loading…"));
       try {
@@ -1525,7 +1525,7 @@ VIEWS.devices = (() => {
       });
       clear(el).append(h("div", { class: "toolbar" }, pick, h("span", { class: "muted small" }, vs.length ? vs.length + " watched" : "Nothing is watched yet.")),
         tableCard("Services", ["Service", "Name", "State", "Starts"], rows, () => [["Service", "Name", "State", "Starts"], ...vs.map((v) => [v.display, v.name, v.state, v.start])], [], "nmsports"),
-        h("p", { class: "hint" }, (kept.svcSel || !vs.length ? "" : "Click a service to see its history under it. ") + "The services you chose to watch, read every poll" + (sn.services_at ? ", last " + NMS.ago(sn.services_at) : "") + ". One that is not running raises the alert Service not running and an event."));
+      );
       if (!kept.svcSel) return;
       charts.append(h("div", { class: "empty" }, "Loading…"));
       try {
@@ -1549,7 +1549,7 @@ VIEWS.devices = (() => {
       clear(el).append(tableCard("Neighbors (LLDP and CDP)", ["Protocol", "Local port", "Neighbor", "Its port", "Address", "Description"],
         ns.map((n) => h("tr", { oncontextmenu: n.remote_addr ? rowMenu(netToolMenu(n.remote_addr)) : null }, h("td", {}, (n.protocol || "").toUpperCase()), h("td", {}, n.local_port), h("td", {}, h("strong", {}, n.remote_name || "–")), h("td", {}, n.remote_port || "–"), h("td", { class: "mono" }, n.remote_addr || "–"), h("td", { class: "trunc", title: n.remote_desc || "" }, n.remote_desc || ""))),
         () => [["Protocol", "Local port", "Neighbor", "Its port", "Address", "Description"], ...ns.map((n) => [n.protocol, n.local_port, n.remote_name, n.remote_port, n.remote_addr, n.remote_desc])]),
-      h("p", { class: "hint" }, "Read every 5 minutes" + (sn.neighbors_at ? ", last " + NMS.ago(sn.neighbors_at) : "") + ". BGP, OSPF, OSPFv3 and BFD sessions are under Routing."));
+    );
       return;
     }
     case "Layer 2": {
@@ -1569,8 +1569,6 @@ VIEWS.devices = (() => {
         tableCard("VLANs", ["VLAN", "Name", "Ports (native VLAN)"],
           vlans.map((v) => h("tr", {}, h("td", { class: "num" }, v.id), h("td", {}, v.name || "–"), h("td", {}, (v.ports || []).length > 12 ? v.ports.slice(0, 12).join(", ") + " … +" + (v.ports.length - 12) : (v.ports || []).join(", ") || "–"))),
           () => [["VLAN", "Name", "Ports"], ...vlans.map((v) => [v.id, v.name, (v.ports || []).join(" ")])], [0], "l2t", false, null, (unsupported("l2") || unsupported("l2_nodriver")) ? "This platform's driver does not read the VLAN table here." : "The device lists no VLANs."),
-        h("p", { class: "hint" + (sn.l2_err ? " bad" : "") }, sn.l2_err ? "The tables could not be read: " + sn.l2_err + (sn.l2_at ? " (the last good read, " + NMS.ago(sn.l2_at) + ", is shown)." : ".")
-          : "Read every 5 minutes" + (sn.l2_at ? ", last " + NMS.ago(sn.l2_at) : "") + ": over SNMP (Q-BRIDGE-MIB or BRIDGE-MIB for the MAC addresses, IP-MIB for ARP and IPv6 neighbors) or, on ArubaOS-CX, over REST. The search box finds a MAC address in any common form (aabb.ccdd.eeff, aa-bb-cc-dd-ee-ff)."),
         ...(why ? [why] : []));
       return;
     }
@@ -1592,7 +1590,7 @@ VIEWS.devices = (() => {
           h("td", { class: "num" }, ms(p.rtt_ms)), h("td", { class: "num" }, p.min_ms == null ? "–" : NMS.num(p.min_ms) + " / " + NMS.num(p.max_ms)), h("td", { class: "num" }, ms(p.jitter_ms)),
           h("td", { class: "num" + (p.loss_pct ? " bad" : "") }, p.loss_pct == null ? "–" : NMS.pct(p.loss_pct)), h("td", { class: "num" }, p.mos == null ? "–" : p.mos.toFixed(2)), h("td", { class: "num" }, p.freq_s ? p.freq_s + " s" : "–"))),
         () => [["ID", "Tag", "Type", "Target", "State", "RTT (ms)", "Min (ms)", "Max (ms)", "Jitter (ms)", "Loss (%)", "MOS", "Every (s)"], ...ps.map((p) => [p.id, p.tag, p.type, p.target, p.state, p.rtt_ms ?? "", p.min_ms ?? "", p.max_ms ?? "", p.jitter_ms ?? "", p.loss_pct ?? "", p.mos ?? "", p.freq_s || ""])], [4, 5, 6, 7, 8, 9]),
-      h("p", { class: "hint" }, devData.platform === "dns" || devData.platform === "http" || devData.platform === "ping" ? "Checked every " + pollS + " s." : ps.length ? "The probes the device runs itself (Cisco IP SLA, and DISMAN-PING-MIB tests such as Juniper RPM). Read every " + pollS + " s: a probe that runs more often than that is sampled." : unsupported("sla") ? "This platform's driver does not read probes." : "The device runs no probe this driver can read (IP SLA or DISMAN-PING-MIB, over SNMP)."));
+    );
       if (!kept.probeSel) return;
       try {
         const s = await series("probe", kept.probeSel);
@@ -1697,7 +1695,7 @@ VIEWS.devices = (() => {
         () => [orgCols, ...inv.map(orgRow)], [], "", "always") : tableCard("Components", ["Class", "Name", "Description", "Model", "Serial", "Hardware", "Firmware", "Software"],
         inv.map((c) => h("tr", { oncontextmenu: apMenu(c) }, h("td", {}, c.class || "–"), h("td", {}, c.name || ""), h("td", { class: "trunc", title: c.descr || "" }, c.descr || ""), h("td", {}, c.model || ""), h("td", { class: "mono" }, c.serial || ""), h("td", {}, c.hw_rev || ""), h("td", {}, c.fw_rev || ""), h("td", {}, c.sw_rev || ""))),
         () => [["Index", "Parent", "Class", "Name", "Description", "Model", "Serial", "Vendor", "Hardware", "Firmware", "Software"], ...inv.map((c) => [c.index, c.parent || "", c.class, c.name, c.descr, c.model, c.serial, c.vendor, c.hw_rev, c.fw_rev, c.sw_rev])], [], "", "always"),
-      h("p", { class: "hint" }, pve ? "Read on every poll" + (sn.inventory_at ? ", last " + NMS.ago(sn.inventory_at) : "") + "." : inv.length ? "Read with the facts" + (sn.inventory_at ? ", last " + NMS.ago(sn.inventory_at) : "") + (cluster ? "." : ". A serial that changes is an event.") : unsupported("inventory") ? "This platform's driver does not list components; the chassis serial is in the facts above." : "Not read yet."));
+    );
       return;
     }
     case "Wireless": {
@@ -1735,7 +1733,7 @@ VIEWS.devices = (() => {
           ""),
         tableCard("Wireless clients", clCols, clRows, () => [clCols, ...cls.map((c) => [c.hostname || c.host, c.ip, c.mac, c.wtp_name, c.ssid, c.radio_type, c.channel, c.signal, c.snr, c.data_rate_bps, c.bytes_rx, c.bytes_tx, c.vdom])], [6, 7, 8, 9, 10]),
         ...rest, ...(unavailable ? [unavailable] : []),
-        h("p", { class: "hint" }, "Read by the controller" + (sn.wireless_at ? ", last " + NMS.ago(sn.wireless_at) : "") + (prot.self ? "." : ". An access point or switch that goes away or comes back, restarts, changes firmware or moves a radio to another channel is an event (kind wireless).")));
+      );
       return;
     }
     case "Routing": {
@@ -1770,19 +1768,15 @@ VIEWS.devices = (() => {
           h("td", {}, peerState(p)), h("td", {}, bfdOfPeer(p) ? h("span", { class: "pill " + (bfdOfPeer(p) === "up" ? "ok" : "bad") }, bfdOfPeer(p)) : p.bfd ? h("span", { class: "pill", title: "BFD is switched on for this neighbor in the configuration; this device does not report the session itself" }, "on") : "–"), h("td", { class: "num" }, p.up && p.up_s ? NMS.dur(p.up_s) : "–"), h("td", { class: "num" }, p.prefixes == null ? "–" : p.prefixes.toLocaleString()),
           h("td", {}, p.interface || "–"), h("td", {}, p.vrf || "")); }),
         () => [["Protocol", "Neighbor", "Router ID", "Remote AS", "Local AS", "Local address", "State", "BFD", "Up", "Switched off", "Up for (s)", "Prefixes", "Interface", "VRF"], ...peers.map((p) => [p.protocol, p.address, p.router_id || "", p.remote_as || "", p.local_as || "", p.local || "", p.state, bfdOfPeer(p) || (p.bfd ? "on" : ""), p.up, !!p.admin_down, p.up_s || "", p.prefixes ?? "", p.interface || "", p.vrf || ""])], [6, 7]);
-      const peerWhy = pr && pr.unavailable ? Object.entries(pr.unavailable).map(([k, v]) => (PROTO[k] || k) + " (" + DATAVIEW.reason(v) + ")").join(", ") : "";
       clear(el).append(
         ...[DATAVIEW.routingCharts(peers, rs, sn.route_count || 0)].filter(Boolean),
-        ...(pr ? [peerCard, h("p", { class: "hint" }, "Read every 5 minutes" + (sn.peers_at ? ", last " + NMS.ago(sn.peers_at) : "") + "." + (sn.resources && sn.resources.ha === "passive" ? " Passive unit: not alerted." : "") + (peerWhy ? " Not read: " + peerWhy + "." : ""))] : []),
+        ...(pr ? [peerCard] : []),
         tableCard("Routing table" + (sn.route_count ? " (" + sn.route_count.toLocaleString() + (sn.route_count > rs.length ? ", first " + rs.length.toLocaleString() + " shown" : "") + ")" : ""), ["Prefix", "Protocol", "Next hop", "Interface", "Metric", "VRF"], routeRows,
           () => [["Prefix", "Protocol", "Next hop", "Interface", "Metric", "VRF"], ...rs.map((r) => [r.prefix, r.protocol, r.next_hop, r.interface, r.metric, r.vrf])], [4], "", true),
-        ...(!rs.length ? [h("p", { class: "hint" + (sn.errors && sn.errors.routes || sn.routes_err ? " bad" : "") }, sn.errors && sn.errors.routes || sn.routes_err ? "The routing table could not be read: " + (sn.errors && sn.errors.routes || sn.routes_err)
-          : !sn.routes_at ? "The routing table has not been read yet; it is read with the slower polls (every few minutes)." : "The device answered, and listed no routes (read " + NMS.ago(sn.routes_at) + ").")] : []),
         ...live,
         ...(!live.length && !pr && !conf.length ? [card("Routing protocols", h("div", { class: "empty" }, unsupported("routing") ? "This platform's driver does not read the routing protocols." : "None reported."))] : []),
         ...paths,
         ...(conf.length ? [h("h3", { class: "dv-head" }, "Configuration"), ...conf] : []),
-        ...(nothing.length ? [h("p", { class: "hint" }, "Nothing in: " + nothing.join(", ") + ".")] : []),
         ...(unavailable ? [unavailable] : []));
       return;
     }

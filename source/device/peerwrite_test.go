@@ -187,3 +187,17 @@ func TestRunPeerAdminAlways(t *testing.T) {
 		t.Fatalf("a listed neighbor that is up was sent: %v %d", err, sent)
 	}
 }
+
+func TestFortiNeighborKey(t *testing.T) {
+	res := []any{map[string]any{"ip": "192.0.2.1"}, map[string]any{"ip": "FDF5:168:4:0:0:0:0:4"}}
+	k, ok := fortiNeighborKey(res, "fdf5:168:4::4")
+	if !ok || k != "FDF5:168:4:0:0:0:0:4" {
+		t.Fatalf("key %q %v", k, ok)
+	}
+	if _, ok := fortiNeighborKey(res, "192.0.2.9"); ok {
+		t.Fatal("matched a neighbor that is not listed")
+	}
+	if got := fortiKeyEsc("fdf5:168:4::4"); got != "fdf5%3A168%3A4%3A%3A4" {
+		t.Fatalf("esc %q", got)
+	}
+}

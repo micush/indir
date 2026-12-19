@@ -1,5 +1,32 @@
 # Changelog
 
+## [v377] - 2026-12-19 — BGP neighbor shutdown on FortiOS
+
+### Fixed
+- FortiOS: Shutdown / No shutdown of a BGP neighbor answered HTTP 404 for an IPv6 neighbor (fdf5:168:4::4 on v7.6.3). The
+  neighbor is now looked up in the FortiGate's own `router/bgp/neighbor` list and addressed by the key it lists, with the
+  colons escaped (`%3A`). A neighbor that is not listed there (held by a neighbor range or group) is refused with a clear text.
+
+### Verified
+- Go tests for the lookup and the escaping; the release checks of CLAUDE.md.
+- Real device so far: IOS-XE (shutdown and no shutdown, from the user's log).
+
+### Not verified
+- FortiOS, AOS-CX, EOS, NX-OS, Junos and FRR neighbor changes were not run on a real device. The FortiOS setting
+  (`set shutdown enable|disable`) and the AOS-CX `shutdown` attribute are in the vendors' documentation.
+
+## [v376] - 2026-12-19 — No status text between the cards of the Monitor tabs
+
+### Changed
+- The lines of status and explanation under the cards of the Monitor tabs are gone: "Read every 5 minutes, last N ago", "Not read: …"
+  (Routing), the routing table and L2 read errors, "Nothing in: …", the click-an-interface / port / service tips, the notes under
+  Neighbors, Probes, Inventory, Wireless and Backups. What a device could not be read for (a protocol it does not answer, the
+  routing table, the MAC/ARP/VLAN tables) is written to the log, once each time it changes ("nms: switch1: BFD not read: …").
+  The flow-totals lines under the Flow cards stay: they are data.
+
+### Not verified
+- Not run in a browser; only `node --check` and the unit test of the log lines.
+
 ## [v375] - 2026-12-19 — IOS-XE: No shutdown of a BGP neighbor
 
 ### Fixed
