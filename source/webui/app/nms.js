@@ -1086,6 +1086,12 @@ VIEWS.devices = (() => {
   // ── Flows and Logs: what the FlowDirector and LogDirector clusters of the inventory know of this device (internal/nms/collect.go) ──
   const bytes = (v) => { v = v || 0; const u = ["B", "kB", "MB", "GB", "TB", "PB"]; let i = 0; while (v >= 1000 && i < u.length - 1) { v /= 1000; i++; } return (i ? v.toFixed(v >= 100 ? 0 : 1) : Math.round(v)) + " " + u[i]; };
   // a chart's grid from points [{t, …}] at a regular step
+  // The last bucket is still being filled when it ends after now: it is left out, as the collectors' own charts do.
+  const closedPts = (pts) => {
+    if (!pts || pts.length < 3) return pts;
+    const ms = pts[0].t > 1e11, step = (pts[1].t - pts[0].t) || (ms ? 60000 : 60), end = pts[pts.length - 1].t + step;
+    return end > (ms ? Date.now() : Date.now() / 1000) ? pts.slice(0, -1) : pts;
+  };
   const pointsGrid = (pts) => {
     if (!pts || pts.length < 2) return null;
     const step = pts[1].t - pts[0].t || 60;
@@ -1150,9 +1156,9 @@ VIEWS.devices = (() => {
   function flowPart(p) {
     const d = p.data || {}, out = [];
     const ser = ((d.series || {}).series || []).find((x) => !x.group) || ((d.series || {}).series || [])[0];
-    const g = ser && pointsGrid(ser.points);
+    const sp = ser && closedPts(ser.points), g = sp && pointsGrid(sp);
     if (g) {
-      const bps = ser.points.map((x) => (x.bytes * 8) / g.step), pps = ser.points.map((x) => x.packets / g.step);
+      const bps = sp.map((x) => (x.bytes * 8) / g.step), pps = sp.map((x) => x.packets / g.step);
       out.push(linkTiles(h("div", { class: "hostcharts" },
         QCHARTS.lineChart("Traffic seen by " + (p.matched.length > 1 ? "its exporters" : "its exporter"), g, [{ label: "Traffic", cls: "t5", values: bps, text: (i) => NMS.bits(bps[i]) }], { unit: "bits/s", floor: 1000, axis: (v) => NMS.bits(v) }),
         QCHARTS.lineChart("Packets", g, [{ label: "Packets", cls: "t6", values: pps, text: (i) => NMS.perSec(pps[i]) }], { unit: "per second", floor: 1, axis: (v) => NMS.num(v, 1) })), p, "flow", "the flows"));
@@ -1196,7 +1202,7 @@ VIEWS.devices = (() => {
   }
   function logPart(p, box) {
     const d = p.data || {}, out = [];
-    const st = d.stats || {}, pts = st.series || [], charts = [];
+    const st = d.stats || {}, pts = closedPts(st.series || []), charts = [];
     const g = pointsGrid(pts);
     if (g) {
       const ss = st.severity_series || {};

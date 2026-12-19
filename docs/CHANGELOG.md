@@ -1,5 +1,18 @@
 # Changelog
 
+## [v379] - 2026-12-19 — Flows and Logs charts leave out the minute still being filled
+
+### Fixed
+- The traffic, packets and messages charts of a device's Flows and Logs tabs fell to the floor at the right edge: the last
+  bucket is still being filled, and was drawn as if it were complete. It is left out while it is open, as FlowDirector's own
+  charts do.
+
+### Verified
+- The release checks of CLAUDE.md; `node --check`.
+
+### Not verified
+- Not run in a browser against a real FlowDirector or LogDirector.
+
 ## [v378] - 2026-12-19 — Flows and Logs tabs drew nothing
 
 ### Fixed
