@@ -1,5 +1,19 @@
 # Changelog
 
+## [v378] - 2026-12-19 — Flows and Logs tabs drew nothing
+
+### Fixed
+- The Flows and Logs tabs of a device stayed empty whenever a FlowDirector or LogDirector had data for the device: the page
+  stopped with "err is not defined" (a leftover name in `collectorView`, in since v367 or earlier). The collectors answered
+  with 200; the page failed while drawing the answer.
+
+### Verified
+- All page scripts checked together for undefined names (eslint no-undef): none left besides browser globals.
+- The release checks of CLAUDE.md.
+
+### Not verified
+- Not run in a browser against a real FlowDirector or LogDirector.
+
 ## [v377] - 2026-12-19 — BGP neighbor shutdown on FortiOS
 
 ### Fixed

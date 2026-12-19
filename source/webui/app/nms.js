@@ -1245,7 +1245,7 @@ VIEWS.devices = (() => {
           p.collector + " has no " + what + " that is this device. Looked for " + (ids.length ? ids.join(", ") : "its address (none known yet)") + "." +
           (p.hidden ? " " + p.hidden + " " + what + (p.hidden > 1 ? "s'" : "'s") + " address is hidden by the privacy level of the MCP key indir uses there: give that key the privacy level none." : "")))];
       }
-      return [...head, ...err, ...(flows ? flowPart(p) : logPart(p))];
+      return [...head, ...(flows ? flowPart(p) : logPart(p))];
     });
   }
   async function drawTab() {
