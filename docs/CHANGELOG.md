@@ -1,5 +1,24 @@
 # Changelog
 
+## [v372] - 2026-12-19 — BGP neighbor shutdown on Junos
+
+### Added
+- **Junos: right-click a BGP neighbor ▸ Shutdown / No shutdown** deactivates or activates the neighbor's statement
+  (`deactivate|activate [routing-instances I] protocols bgp group G neighbor A`), through the Junos change path (candidate
+  diff, commit check, commit confirmed for three minutes, then confirmed). The group and routing instance are read from the
+  committed configuration; a neighbor that appears in two groups is refused.
+- A neighbor that is deactivated in the configuration has no session and is not in the device's own list. The Junos driver now
+  also reads `protocols bgp` and the routing instances' (one more RPC a poll) and lists the inactive neighbors it finds as
+  switched off ("inactive"), so they are not alerted as failures and can be brought back from the page. If that read fails the
+  list is what it was.
+
+### Not verified
+- Not run on a Junos device. The shape of the configuration reply (every element a list of objects, the `inactive` attribute on
+  the element) follows what this driver already reads of other RPCs; a release that writes it differently would show no inactive
+  neighbors and the change would say the configuration holds no such statement. A change is refused while the candidate
+  configuration holds uncommitted changes (the Junos change path's own check). Neighbors configured with `disable` and not
+  deactivated are not listed as switched off.
+
 ## [v371] - 2026-12-19 — Shutdown and No shutdown of a BGP neighbor from the Monitor pages
 
 ### Added

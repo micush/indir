@@ -259,7 +259,7 @@ func TestSetPeerAdmin(t *testing.T) {
 	if _, err := s3.setPeerAdmin("sw1", "10.9.9.9", "", device.ActShutdown, ""); err == nil || len(s3.Store.Events("sw1", 0, 1<<40, 10)) != 0 {
 		t.Fatalf("%v", err)
 	}
-	for _, p := range []string{"junos", "panos", "bigip"} {
+	for _, p := range []string{"panos", "bigip"} {
 		if _, err := writeSvc(t, p, d).setPeerAdmin("sw1", "10.0.0.2", "", device.ActShutdown, ""); err == nil {
 			t.Errorf("%s is not offered", p)
 		}

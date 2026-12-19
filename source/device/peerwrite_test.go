@@ -2,6 +2,7 @@ package device
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -96,7 +97,7 @@ func TestPeerAdminLines(t *testing.T) {
 			t.Errorf("%s", p)
 		}
 	}
-	for _, p := range []string{"junos", "panos", "bigip", "snmp"} {
+	for _, p := range []string{"panos", "bigip", "snmp"} {
 		if CanPeerAdmin(p) {
 			t.Errorf("%s is offered", p)
 		}
@@ -111,4 +112,54 @@ func TestPeerAdminersAreDrivers(t *testing.T) {
 	var _ PeerAdminer = (*iosxe)(nil)
 	var _ PeerAdminer = (*aoscx)(nil)
 	var _ PeerAdminer = (*fortios)(nil)
+}
+
+func TestJunosBGPConfig(t *testing.T) {
+	// the REST API's JSON of the XML: every element a list of objects, an attribute on the element
+	js := `{"configuration":[{"protocols":[{"bgp":[{"group":[
+	  {"name":[{"data":"EXT"}],"neighbor":[{"name":[{"data":"10.0.0.2"}]},{"name":[{"data":"10.0.0.3"}],"attributes":{"inactive":"inactive"}}]},
+	  {"name":[{"data":"V6"}],"neighbor":[{"name":[{"data":"2001:db8::2"}],"attributes":{"inactive":"inactive"}}]}]}]}],
+	  "routing-instances":[{"instance":[{"name":[{"data":"red"}],"protocols":[{"bgp":[{"group":[{"name":[{"data":"R"}],"neighbor":[{"name":[{"data":"192.0.2.9"}]}]}]}]}]}]}]}]}`
+	var v any
+	if err := json.Unmarshal([]byte(js), &v); err != nil {
+		t.Fatal(err)
+	}
+	got := junBGPConfig(v)
+	want := []junNbr{{"", "EXT", "10.0.0.2", false}, {"", "EXT", "10.0.0.3", true}, {"", "V6", "2001:db8::2", true}, {"red", "R", "192.0.2.9", false}}
+	if len(got) != len(want) {
+		t.Fatalf("%+v", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("%d: %+v want %+v", i, got[i], want[i])
+		}
+	}
+	// the other spelling of an attribute, and a whole inactive group
+	var w any
+	_ = json.Unmarshal([]byte(`{"configuration":{"protocols":{"bgp":{"group":{"name":"G","@":{"inactive":"inactive"},"neighbor":{"name":"10.1.1.1"}}}}}}`), &w)
+	if g := junBGPConfig(w); len(g) != 1 || !g[0].Inactive || g[0].Group != "G" {
+		t.Errorf("%+v", g)
+	}
+	for _, c := range []struct {
+		n    junNbr
+		down bool
+		want string
+	}{
+		{junNbr{"", "EXT", "10.0.0.2", false}, true, "deactivate protocols bgp group EXT neighbor 10.0.0.2"},
+		{junNbr{"red", "R", "192.0.2.9", true}, false, "activate routing-instances red protocols bgp group R neighbor 192.0.2.9"},
+		{junNbr{"", "V6", "2001:db8::2", true}, false, "activate protocols bgp group V6 neighbor 2001:db8::2"},
+	} {
+		if g, err := junPeerLine(c.n, c.down); err != nil || g != c.want {
+			t.Errorf("%q %v want %q", g, err, c.want)
+		}
+	}
+	for _, n := range []junNbr{{"", "a b", "10.0.0.2", false}, {"", "G;x", "10.0.0.2", false}, {"r r", "G", "10.0.0.2", false}, {"", "G", "not-an-ip", false}} {
+		if _, err := junPeerLine(n, true); err == nil {
+			t.Errorf("%+v was accepted", n)
+		}
+	}
+	if !CanPeerAdmin("junos") || CanPeerAdmin("panos") {
+		t.Error("platforms")
+	}
+	var _ PeerAdminer = (*junos)(nil)
 }

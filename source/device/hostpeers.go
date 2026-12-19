@@ -53,6 +53,20 @@ func (j *junos) RoutingPeers(ctx context.Context) (PeerReport, error) {
 		}
 		s.add(pr)
 	}
+	// a neighbor that is deactivated in the configuration has no session and is not in the list above: it is listed here, switched off
+	if cfg, err := j.bgpConfig(ctx); err == nil {
+		have := map[string]bool{}
+		for _, p := range s.rep.Peers {
+			if p.Protocol == "bgp" {
+				have[p.VRF+"|"+normAddr(p.Address)] = true
+			}
+		}
+		for _, n := range cfg {
+			if n.Inactive && !have[n.Instance+"|"+normAddr(n.Addr)] {
+				s.add(Peer{Protocol: "bgp", Address: n.Addr, State: "inactive", AdminDown: true, VRF: n.Instance})
+			}
+		}
+	}
 	for _, c := range []struct{ proto, rpc, top, row string }{
 		{"ospf", "get-ospf-neighbor-information", "ospf-neighbor-information", "ospf-neighbor"},
 		{"ospfv3", "get-ospf3-neighbor-information", "ospf3-neighbor-information", "ospf3-neighbor"},

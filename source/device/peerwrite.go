@@ -17,8 +17,10 @@ import (
 // request is never put into a command as it came.  The change goes through the platform's own RawChange, so the safety it has
 // (EOS's confirmed session, NX-OS's checkpoint, the read before a REST change and the put-back of a failed one) applies.
 //
-// Not offered: Junos (a deactivated neighbor leaves the device's own list, so it could not be brought back from here) and PAN-OS
-// (the peer sits under a virtual router and a peer group, and the change needs a commit).
+// Junos is done by deactivating and activating the neighbor's statement; a deactivated neighbor leaves the device's own session list,
+// so the Junos driver adds the inactive ones it reads from the configuration (junBGPConfig) to its list, switched off.
+//
+// Not offered: PAN-OS (the peer sits under a virtual router and a peer group, and the change needs a commit).
 
 // PeerRef names a BGP neighbor.
 type PeerRef struct {
@@ -39,7 +41,7 @@ type PeerAdminer interface {
 	SetPeerAdmin(ctx context.Context, ref PeerRef, down bool) (PeerAdminResult, error)
 }
 
-var peerAdminPlatforms = []string{"aoscx", "eos", "fortios", "iosxe", "linux", "nxos"}
+var peerAdminPlatforms = []string{"aoscx", "eos", "fortios", "iosxe", "junos", "linux", "nxos"}
 
 // PeerAdminPlatforms lists the platforms a BGP neighbor is shut down on from the pages.
 func PeerAdminPlatforms() []string { return append([]string(nil), peerAdminPlatforms...) }
@@ -316,4 +318,113 @@ func (f *fortios) SetPeerAdmin(ctx context.Context, ref PeerRef, down bool) (Pee
 		_, err := f.RawChange(ctx, Raw{Method: http.MethodPut, Path: "/api/v2/cmdb/router/bgp/neighbor/" + url.PathEscape(p.Address), Body: `{"shutdown":"` + v + `"}`}, false)
 		return "", err
 	})
+}
+
+// ---- Juniper Junos: deactivate / activate the neighbor's statement ----
+
+// junNbr is one BGP neighbor of the committed configuration.
+type junNbr struct {
+	Instance string // "" for the main routing instance
+	Group    string
+	Addr     string
+	Inactive bool
+}
+
+func junInactive(m map[string]any) bool {
+	for _, k := range []string{"attributes", "@"} {
+		if a, ok := m[k].(map[string]any); ok && jstr(a["inactive"]) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// junBGPConfig lists the neighbors of protocols bgp and of every routing instance's protocols bgp, from the reply to
+// get-configuration (the REST API's JSON of the XML).
+func junBGPConfig(v any) []junNbr {
+	var out []junNbr
+	bgp := func(inst string, prot map[string]any) {
+		for _, b := range jrows(prot, "bgp") {
+			for _, g := range jrows(b, "group") {
+				gi := junInactive(g)
+				for _, n := range jrows(g, "neighbor") {
+					out = append(out, junNbr{Instance: inst, Group: jv(g, "name"), Addr: hostOnly(jv(n, "name")), Inactive: gi || junInactive(n)})
+				}
+			}
+		}
+	}
+	for _, c := range jrows(jtop(v), "configuration") {
+		for _, p := range jrows(c, "protocols") {
+			bgp("", p)
+		}
+		for _, ri := range jrows(c, "routing-instances") {
+			for _, in := range jrows(ri, "instance") {
+				for _, p := range jrows(in, "protocols") {
+					bgp(jv(in, "name"), p)
+				}
+			}
+		}
+	}
+	return out
+}
+
+func (j *junos) bgpConfig(ctx context.Context) ([]junNbr, error) {
+	v, err := j.post(ctx, `<get-configuration database="committed"><configuration><protocols><bgp/></configuration><configuration><routing-instances/></configuration></get-configuration>`)
+	if err != nil {
+		return nil, err
+	}
+	return junBGPConfig(v), nil
+}
+
+var junNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,63}$`)
+
+// junPeerLine is the statement to deactivate or activate; the names come from the device's configuration and are checked again.
+func junPeerLine(n junNbr, down bool) (string, error) {
+	if !junNameRE.MatchString(n.Group) || (n.Instance != "" && !junNameRE.MatchString(n.Instance)) {
+		return "", errors.New("the group or routing instance has a name this change does not send")
+	}
+	addr, err := netip.ParseAddr(n.Addr)
+	if err != nil {
+		return "", fmt.Errorf("%q is not an address", n.Addr)
+	}
+	verb := "activate"
+	if down {
+		verb = "deactivate"
+	}
+	base := "protocols bgp group " + n.Group + " neighbor " + addr.String()
+	if n.Instance != "" {
+		base = "routing-instances " + n.Instance + " " + base
+	}
+	return verb + " " + base, nil
+}
+
+func (j *junos) SetPeerAdmin(ctx context.Context, ref PeerRef, down bool) (PeerAdminResult, error) {
+	return runPeerAdmin(ctx, j, ref, down, func(p Peer) (string, error) {
+		cfg, err := j.bgpConfig(ctx)
+		if err != nil {
+			return "", fmt.Errorf("reading the BGP configuration: %w", err)
+		}
+		var hit []junNbr
+		for _, n := range cfg {
+			if a, err := netip.ParseAddr(n.Addr); err == nil && a.Unmap().String() == normAddr(p.Address) && n.Instance == junInstance(p.VRF) {
+				hit = append(hit, n)
+			}
+		}
+		if len(hit) != 1 {
+			return "", fmt.Errorf("the configuration holds %d neighbor statements for %s: the one to change cannot be told", len(hit), p.Address)
+		}
+		line, err := junPeerLine(hit[0], down)
+		if err != nil {
+			return "", err
+		}
+		r, err := j.RawChange(ctx, Raw{Lines: []string{line}}, false)
+		return r.Note, err
+	})
+}
+
+func junInstance(v string) string {
+	if defaultVRF(v) || v == "master" {
+		return ""
+	}
+	return v
 }
