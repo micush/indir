@@ -16,7 +16,7 @@ import (
 
 // handleNMSWrites says which platforms the pages may shut a port down on, or restart.
 func (w *WebServer) handleNMSWrites(rw http.ResponseWriter, r *http.Request, s *Session) {
-	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"shutdown": device.ShutdownPlatforms(), "reboot": device.RebootPlatforms(), "description": device.DescriptionPlatforms(), "clear": device.ClearPlatforms(), "vlan": device.VLANPlatforms()}})
+	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"shutdown": device.ShutdownPlatforms(), "reboot": device.RebootPlatforms(), "description": device.DescriptionPlatforms(), "clear": device.ClearPlatforms(), "vlan": device.VLANPlatforms(), "peer": device.PeerAdminPlatforms()}})
 }
 
 type portChangeReq struct {
@@ -119,6 +119,34 @@ func (w *WebServer) handleNMSPortVLAN(rw http.ResponseWriter, r *http.Request, s
 	}
 	inBackground(q.Name, q.Port, "VLAN change", s.User, func(ctx context.Context) error {
 		_, err := nms.Svc.SetAccessVLAN(ctx, q.Name, q.Port, q.VLAN, s.User)
+		return err
+	})
+	core.WriteJSON(rw, http.StatusAccepted, map[string]any{"ok": true, "queued": true})
+}
+
+type peerAdminReq struct {
+	Name    string `json:"name"`
+	Address string `json:"address"`
+	VRF     string `json:"vrf"`
+	Action  string `json:"action"` // shutdown | no_shutdown
+}
+
+// handleNMSPeerAdmin shuts a BGP neighbor down or brings it back (name, address, vrf, action).  It answers at once; the result is an
+// event of the device, as for a port.
+func (w *WebServer) handleNMSPeerAdmin(rw http.ResponseWriter, r *http.Request, s *Session) {
+	if !w.nmsGate(rw) {
+		return
+	}
+	var q peerAdminReq
+	if !core.ReadJSON(rw, r, 4<<10, &q) {
+		return
+	}
+	if q.Name == "" || q.Address == "" || (q.Action != device.ActShutdown && q.Action != device.ActNoShutdown) {
+		core.JsonError(rw, http.StatusBadRequest, "name is the device, address the neighbor and action shutdown or no_shutdown")
+		return
+	}
+	inBackground(q.Name, q.Address, "BGP "+strings.ReplaceAll(q.Action, "_", " "), s.User, func(ctx context.Context) error {
+		_, err := nms.Svc.SetPeerAdmin(ctx, q.Name, q.Address, q.VRF, q.Action, s.User)
 		return err
 	})
 	core.WriteJSON(rw, http.StatusAccepted, map[string]any{"ok": true, "queued": true})

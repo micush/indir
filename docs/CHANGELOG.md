@@ -1,5 +1,39 @@
 # Changelog
 
+## [v371] - 2026-12-19 — Shutdown and No shutdown of a BGP neighbor from the Monitor pages
+
+### Added
+- **Right-click a BGP neighbor ▸ Shutdown / No shutdown** on the Routing tab (a read/write account only). Offered for Aruba AOS-CX,
+  Arista EOS, Cisco IOS-XE and NX-OS, FortiGate, and Linux hosts running FRR. Like the port changes it answers at once, shows the
+  new state on the page right away (dimmed, until the device is polled; the page reads the device again every four seconds, three
+  minutes at most), and keeps an event with the account that asked; a failure is a warning event of the device. The neighbor is
+  found in what the device itself lists (address and VRF) before anything is sent, and one that already is as asked is left alone.
+  - EOS: `router bgp AS` (`vrf V`) `neighbor A shutdown`, through the confirmed session (three-minute timer).
+  - NX-OS: `router bgp AS` (`vrf V`) `neighbor A` `shutdown`, behind a checkpoint that is rolled back on failure.
+  - AOS-CX: PATCH of `shutdown` on the neighbor of the VRF's one BGP router.
+  - FortiGate: PUT of `shutdown` enable or disable on `router/bgp/neighbor/ADDRESS`.
+  - IOS-XE: RESTCONF `native/router/bgp=AS/neighbor=ADDRESS/shutdown` (PATCH `[null]`, then `{}` if the switch calls the first
+    malformed; DELETE to bring it up), default VRF only.
+  - Linux (FRR): `vtysh -c 'router bgp AS [vrf V]' -c 'neighbor A shutdown'`, as root; kept in FRR's running configuration only.
+- NX-OS neighbors that the switch lists as "Shut (Admin)" are now marked switched off, so they are not alerted as failures.
+- Neighbors that the platform's driver does not mark switched off (IOS-XE) cannot be told from the list, so the menu offers both
+  Shutdown and No shutdown on every BGP row.
+
+### Not offered
+- Junos: a deactivated neighbor leaves the device's own list, so it could not be brought back from here. PAN-OS: the peer sits
+  under a virtual router and a peer group, and the change needs a commit.
+
+### Verified
+- Unit tests of the common part (neighbor found by address and VRF, IPv6 spellings, OSPF rows and unknown neighbors refused,
+  already-as-asked, send failure, a state the device does not list yet) and of the lines each platform gets. A read-only account
+  is refused.
+
+### Not verified
+- Not run against any device or in a browser. Every platform's request is new code: EOS and NX-OS lines are the documented
+  commands; the AOS-CX and FortiGate attribute names (`shutdown`) and the IOS-XE model path and value form are from the
+  vendors' documentation and may not match a given release. The "Shut (Admin)" NX-OS state word is as documented, not seen.
+  Try it on one spare neighbor first; the event of the device says what the device answered.
+
 ## [v370] - 2026-12-19 — Port and device changes no longer keep the dialog waiting
 
 ### Changed
@@ -10,7 +44,7 @@
   device is polled; the page reads the device again every four seconds until the poll agrees, for three minutes at most. The
   dialogs show the asked-for state meanwhile, so the same change is not tried twice.
 - A change that worked is kept as an event of the device as before. One that failed is kept as a warning event of the device
-  ("port X shutdown failed: …"), since nobody is waiting for the answer. A refusal (the daemon's own management port, an
+  ("port X shutdown failed: …"), since nobody is waiting for the answer. The Reboot dialog closes when you confirm, like the others (no second dialog saying it was asked); a request the daemon cannot send shows nothing either. A refusal (the daemon's own management port, an
   unsupported platform) shows the same way.
 - Clear counters, VLAN and Reboot do the same: the request answers at once and the work runs in the background; a failure is a warning event of the device.
 

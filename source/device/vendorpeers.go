@@ -74,6 +74,9 @@ func (x *nxos) PeersFrom(r Routing) PeerReport {
 			for _, n := range nxRows(v, "TABLE_neighbor") {
 				st := strings.ToLower(s1(n, "state", "neighborstate"))
 				p := Peer{Protocol: "bgp", Address: s1(n, "neighborid", "neighbor-id"), RemoteAS: num(n["neighboras"]), LocalAS: las, State: st, Up: st == "established", VRF: vrf}
+				if strings.Contains(st, "shut") { // "Shut (Admin)": switched off on the device
+					p.AdminDown = true
+				}
 				if p.Up {
 					p.UpS = ageSecs(s1(n, "time", "neighborupdown", "uptime"))
 					p.Prefixes = int64p(n, "prefixreceived")

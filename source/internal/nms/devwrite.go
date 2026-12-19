@@ -286,3 +286,59 @@ func (s *Service) setAccessVLAN(dev, port string, vlan int, who string) (ChangeR
 func (s *Service) SetAccessVLAN(ctx context.Context, dev, port string, vlan int, who string) (ChangeReply, error) {
 	return s.askOwner(ctx, queryMsg{Op: "portvlan", Device: dev, Ports: []string{port}, VLAN: vlan, User: who}, portChangeWait+10*time.Second)
 }
+
+// setPeerAdmin shuts a BGP neighbor of a device this node polls down, or brings it back; ports holds its address, value its VRF.
+func (s *Service) setPeerAdmin(dev, addr, vrf, action, who string) (ChangeReply, error) {
+	var rep ChangeReply
+	if action != device.ActShutdown && action != device.ActNoShutdown {
+		return rep, errors.New("action: shutdown or no_shutdown")
+	}
+	down := action == device.ActShutdown
+	devs, creds, _ := s.inventory()
+	for _, d := range devs {
+		if d.Name != dev {
+			continue
+		}
+		if !device.CanPeerAdmin(d.Platform) {
+			return rep, fmt.Errorf("a BGP neighbor of a %s device is not shut down from here", d.Platform)
+		}
+		drv, err := s.open(d, creds[d.Credential])
+		if err != nil {
+			return rep, err
+		}
+		defer drv.Close(context.Background())
+		pa, ok := drv.(device.PeerAdminer)
+		if !ok {
+			return rep, fmt.Errorf("a BGP neighbor of a %s device is not shut down from here", d.Platform)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), portChangeWait)
+		defer cancel()
+		res, err := pa.SetPeerAdmin(ctx, device.PeerRef{Address: addr, VRF: vrf}, down)
+		rep = ChangeReply{Note: res.Note}
+		if err != nil {
+			return rep, err
+		}
+		if res.Unchanged {
+			rep.Unchanged = []string{addr}
+			return rep, nil
+		}
+		rep.Applied = true
+		rep.Changes = []device.PortChange{{Port: addr, Field: "admin", Before: map[bool]string{true: "shutdown", false: "up"}[res.Before], After: map[bool]string{true: "shutdown", false: "up"}[down]}}
+		what := "shut down"
+		if !down {
+			what = "brought up"
+		}
+		in := ""
+		if vrf != "" && !strings.EqualFold(vrf, "default") {
+			in = " in VRF " + vrf
+		}
+		s.deviceEvent(dev, "change", addr, "BGP neighbor "+addr+in+" "+what, who)
+		return rep, nil
+	}
+	return rep, fmt.Errorf("no device %q", dev)
+}
+
+// SetPeerAdmin shuts a BGP neighbor down or brings it back, asked of the node that polls the device.
+func (s *Service) SetPeerAdmin(ctx context.Context, dev, addr, vrf, action, who string) (ChangeReply, error) {
+	return s.askOwner(ctx, queryMsg{Op: "peeradmin", Device: dev, Ports: []string{addr}, Value: vrf, Action: action, User: who}, portChangeWait+10*time.Second)
+}

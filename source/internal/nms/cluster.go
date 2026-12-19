@@ -208,6 +208,15 @@ func (s *Service) answer(m queryMsg) queryReply {
 			}
 			r.Chg = &c
 		}
+	case "peeradmin":
+		if s.ownsDevice(m.Device) {
+			r.Done = true
+			c, err := s.setPeerAdmin(m.Device, firstPort(m.Ports), m.Value, m.Action, m.User)
+			if err != nil {
+				r.Err = err.Error()
+			}
+			r.Chg = &c
+		}
 	case "recheck":
 		// the node that polls the device polls it again at the next round (2 s), the slow reads too
 		s.mu.Lock()

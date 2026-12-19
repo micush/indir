@@ -480,6 +480,7 @@ VIEWS.devices = (() => {
   const canDescribe = (platform) => canEdit() && !!writes && writes.description.includes(platform);
   const canClear = (platform) => canEdit() && !!writes && writes.clear.includes(platform);
   const canVLAN = (platform) => canEdit() && !!writes && writes.vlan.includes(platform);
+  const canPeer = (platform) => canEdit() && !!writes && (writes.peer || []).includes(platform);
   const canReboot = (platform) => canEdit() && !!writes && writes.reboot.includes(platform);
   // asks first; the answer (or why not) stays in the dialog
   // A change asked for runs in the background, and the page would show the old state until the device is polled again.  What was
@@ -492,6 +493,24 @@ VIEWS.devices = (() => {
     const done = (e.description === undefined || (p.description || "").trim() === e.description) && (e.admin_up === undefined || (p.admin_up !== false) === e.admin_up);
     if (done || Date.now() - e.t > 180000) { delete pend[k]; return p; }
     return Object.assign({}, p, e.description !== undefined ? { description: e.description } : {}, e.admin_up !== undefined ? { admin_up: e.admin_up } : {}, { pending: true });
+  }
+  function overlayPeer(dev, p) {
+    if (p.protocol !== "bgp") return p;
+    const k = dev + "|bgp|" + (p.vrf || "") + "|" + p.address, e = pend[k];
+    if (!e) return p;
+    if ((p.admin_down === true) === e.admin_down || Date.now() - e.t > 180000) { delete pend[k]; return p; }
+    return Object.assign({}, p, { admin_down: e.admin_down, up: false, state: e.admin_down ? "shutdown" : "starting", pending: true });
+  }
+  // shutdown or no shutdown of one BGP neighbor
+  function peerAdminDialog(name, p, down) {
+    dialog((down ? "Shut down BGP neighbor " : "No shutdown BGP neighbor ") + p.address + " on " + name + "?", (close) => [
+      h("p", {}, down ? "The session with " + p.address + " goes down and stays down until it is brought up again." : "Bring the session with " + p.address + " up?"),
+      h("div", { class: "toolbar" },
+        h("button", { class: "btn" + (down ? " danger" : " primary"), type: "button", onclick: async () => {
+          close();
+          try { await api("POST", "/api/nms/peeradmin", { name, address: p.address, vrf: p.vrf || "", action: down ? "shutdown" : "no_shutdown" }); asked(name, "bgp|" + (p.vrf || "") + "|" + p.address, { admin_down: down }); load(); } catch (ex) { /* a refusal is an event of the device */ }
+        } }, down ? "Shut down" : "No shutdown"),
+        h("button", { class: "btn", type: "button", onclick: close }, "Cancel"))]);
   }
   function asked(name, port, what) {
     const k = name + "|" + port;
@@ -523,7 +542,7 @@ VIEWS.devices = (() => {
       h("div", { class: "toolbar" },
         h("button", { class: "btn danger", type: "button", onclick: async () => {
           close();
-          try { await api("POST", "/api/nms/portchange", { name, action: down ? "shutdown" : "no_shutdown", ports: [port.name] }); asked(name, port.name, { admin_up: !down }); load(); } catch (ex) { dialog("Not changed", (c2) => [h("p", {}, ex.message), h("div", { class: "toolbar" }, h("button", { class: "btn", type: "button", onclick: c2 }, "Close"))]); }
+          try { await api("POST", "/api/nms/portchange", { name, action: down ? "shutdown" : "no_shutdown", ports: [port.name] }); asked(name, port.name, { admin_up: !down }); load(); } catch (ex) { /* a refusal is an event of the device */ }
         } }, down ? "Shut down" : "No shutdown"),
         h("button", { class: "btn", type: "button", onclick: close }, "Cancel"))]);
   }
@@ -533,7 +552,7 @@ VIEWS.devices = (() => {
       h("div", { class: "toolbar" },
         h("button", { class: "btn danger", type: "button", onclick: async () => {
           close();
-          try { await api("POST", "/api/nms/portchange", { name, action: "clear_counters", ports: [port.name] }); } catch (ex) { dialog("Not changed", (c2) => [h("p", {}, ex.message), h("div", { class: "toolbar" }, h("button", { class: "btn", type: "button", onclick: c2 }, "Close"))]); }
+          try { await api("POST", "/api/nms/portchange", { name, action: "clear_counters", ports: [port.name] }); } catch (ex) { /* a refusal is an event of the device */ }
         } }, "Clear counters"),
         h("button", { class: "btn", type: "button", onclick: close }, "Cancel"))]);
   }
@@ -568,10 +587,17 @@ VIEWS.devices = (() => {
   // a restart is asked for twice: the device's name is typed
   function rebootDialog(name) {
     const box = h("input", { type: "text", autocomplete: "off", spellcheck: "false", "aria-label": "Device name", placeholder: name });
-    const ready = (upd) => { box.addEventListener("input", upd); return h("label", { class: "f" }, "Type the name to confirm", box); };
-    ready.ok = () => box.value.trim().toLowerCase() === name.toLowerCase();
-    actDialog("Reboot " + name + "?", name + " restarts now and stops answering until it is back. Changes that are not saved on it are lost.", "Reboot", ready,
-      async () => { await api("POST", "/api/nms/reboot", { name, confirm: box.value.trim() }); return "Restart asked of " + name + "."; }, () => setTimeout(() => load(), 8000));
+    const go = h("button", { class: "btn danger", type: "button", disabled: true }, "Reboot");
+    box.addEventListener("input", () => { go.disabled = box.value.trim().toLowerCase() !== name.toLowerCase(); });
+    dialog("Reboot " + name + "?", (close) => {
+      go.onclick = async () => {
+        close();
+        try { await api("POST", "/api/nms/reboot", { name, confirm: box.value.trim() }); setTimeout(() => load(), 8000); } catch (ex) { /* a refusal is an event of the device */ }
+      };
+      return [h("p", {}, name + " restarts now and stops answering until it is back. Changes that are not saved on it are lost."),
+        h("label", { class: "f" }, "Type the name to confirm", box), h("div", { class: "toolbar" }, go, h("button", { class: "btn", type: "button", onclick: close }, "Cancel"))];
+    });
+    box.focus();
   }
   // Right-click a device of the platform SNMP ▸ SNMP walk: the variables under an OID, read with the device's own login by the node
   // that polls it (500 at most).  Numbers only: the MIB names are not known here.
@@ -1736,12 +1762,12 @@ VIEWS.devices = (() => {
         if (!c) nothing.push(DATAVIEW.title(k));
         else (isConf ? conf : isPaths ? paths : live).push(c);
       }
-      const peerState = (p) => h("span", { class: "pill " + (p.up ? "ok" : p.admin_down ? "" : "bad") }, p.admin_down && !p.up ? "off: " + p.state : p.state);
+      const peerState = (p) => h("span", { class: "pill " + (p.up ? "ok" : p.admin_down || p.pending ? "" : "bad") + (p.pending ? " muted" : "") }, p.admin_down && !p.up ? "off: " + p.state : p.state);
       const peerCard = tableCard("Routing neighbors", ["Protocol", "Neighbor", "AS / router ID", "Local address", "State", "BFD", "For", "Prefixes", "Interface", "VRF"],
-        peers.map((p) => h("tr", { oncontextmenu: p.address && p.address !== "?" ? rowMenu(netToolMenu(p.address)) : null },
+        peers.map((p0) => { const p = overlayPeer(dev, p0); return h("tr", { oncontextmenu: p.address && p.address !== "?" ? rowMenu([...netToolMenu(p.address), ...(p.protocol === "bgp" && canPeer(devData.platform) ? ["-", ["Shutdown", () => peerAdminDialog(dev, p, true), "danger"], ["No shutdown", () => peerAdminDialog(dev, p, false)]] : [])]) : null },
           h("td", {}, PROTO[p.protocol] || p.protocol), h("td", { class: "mono" }, p.address), h("td", { class: "mono" }, p.remote_as ? "AS " + p.remote_as : p.router_id || "–"), h("td", { class: "mono" }, p.local || "–"),
           h("td", {}, peerState(p)), h("td", {}, bfdOfPeer(p) ? h("span", { class: "pill " + (bfdOfPeer(p) === "up" ? "ok" : "bad") }, bfdOfPeer(p)) : p.bfd ? h("span", { class: "pill", title: "BFD is switched on for this neighbor in the configuration; this device does not report the session itself" }, "on") : "–"), h("td", { class: "num" }, p.up && p.up_s ? NMS.dur(p.up_s) : "–"), h("td", { class: "num" }, p.prefixes == null ? "–" : p.prefixes.toLocaleString()),
-          h("td", {}, p.interface || "–"), h("td", {}, p.vrf || ""))),
+          h("td", {}, p.interface || "–"), h("td", {}, p.vrf || "")); }),
         () => [["Protocol", "Neighbor", "Router ID", "Remote AS", "Local AS", "Local address", "State", "BFD", "Up", "Switched off", "Up for (s)", "Prefixes", "Interface", "VRF"], ...peers.map((p) => [p.protocol, p.address, p.router_id || "", p.remote_as || "", p.local_as || "", p.local || "", p.state, bfdOfPeer(p) || (p.bfd ? "on" : ""), p.up, !!p.admin_down, p.up_s || "", p.prefixes ?? "", p.interface || "", p.vrf || ""])], [6, 7]);
       const peerWhy = pr && pr.unavailable ? Object.entries(pr.unavailable).map(([k, v]) => (PROTO[k] || k) + " (" + DATAVIEW.reason(v) + ")").join(", ") : "";
       clear(el).append(

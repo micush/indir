@@ -19,6 +19,16 @@ type writeDrv struct {
 	chg     []device.Change
 	raws    []device.Raw
 	fails   error
+	peerRes device.PeerAdminResult
+	peerErr error
+	peers   []device.PeerRef
+}
+
+func (w *writeDrv) SetPeerAdmin(_ context.Context, ref device.PeerRef, down bool) (device.PeerAdminResult, error) {
+	w.peers = append(w.peers, ref)
+	r := w.peerRes
+	r.After = down
+	return r, w.peerErr
 }
 
 func (w *writeDrv) Interfaces(context.Context) ([]device.Interface, error) { return w.ifs, nil }
@@ -223,5 +233,38 @@ func TestSetAccessVLAN(t *testing.T) {
 	}
 	if len(d.vlans) != 1 {
 		t.Fatalf("%+v", d.vlans)
+	}
+}
+
+func TestSetPeerAdmin(t *testing.T) {
+	d := &writeDrv{}
+	s := writeSvc(t, "eos", d)
+	rep, err := s.setPeerAdmin("sw1", "10.0.0.2", "red", device.ActShutdown, "alice")
+	if err != nil || !rep.Applied || len(rep.Changes) != 1 || rep.Changes[0].After != "shutdown" || len(d.peers) != 1 || d.peers[0] != (device.PeerRef{Address: "10.0.0.2", VRF: "red"}) {
+		t.Fatalf("%+v %v %+v", rep, err, d.peers)
+	}
+	if evs := s.Store.Events("sw1", 0, 1<<40, 10); len(evs) != 1 || !strings.Contains(evs[0].Text, "BGP neighbor 10.0.0.2 in VRF red shut down by alice") {
+		t.Fatalf("%+v", evs)
+	}
+	// already as asked: no event
+	d2 := &writeDrv{peerRes: device.PeerAdminResult{Unchanged: true}}
+	s2 := writeSvc(t, "nxos", d2)
+	rep, err = s2.setPeerAdmin("sw1", "10.0.0.2", "", device.ActNoShutdown, "alice")
+	if err != nil || rep.Applied || len(rep.Unchanged) != 1 || len(s2.Store.Events("sw1", 0, 1<<40, 10)) != 0 {
+		t.Fatalf("%+v %v", rep, err)
+	}
+	// refused by the driver: no event
+	d3 := &writeDrv{peerErr: errors.New("the device lists no BGP neighbor 10.9.9.9")}
+	s3 := writeSvc(t, "eos", d3)
+	if _, err := s3.setPeerAdmin("sw1", "10.9.9.9", "", device.ActShutdown, ""); err == nil || len(s3.Store.Events("sw1", 0, 1<<40, 10)) != 0 {
+		t.Fatalf("%v", err)
+	}
+	for _, p := range []string{"junos", "panos", "bigip"} {
+		if _, err := writeSvc(t, p, d).setPeerAdmin("sw1", "10.0.0.2", "", device.ActShutdown, ""); err == nil {
+			t.Errorf("%s is not offered", p)
+		}
+	}
+	if _, err := s.setPeerAdmin("sw1", "10.0.0.2", "", "reload", ""); err == nil {
+		t.Error("a bad action")
 	}
 }
