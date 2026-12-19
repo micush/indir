@@ -249,7 +249,7 @@ VIEWS.devices = (() => {
   try { kept.view = localStorage.getItem("indir.devices.view") || "cards"; } catch (_) { kept.view = "cards"; }
   // right-click on a device of the list: Edit, Recheck and the network tools
   // the network tools, then Add, Edit, Delete, Recheck (a read-only session has no Add, Edit or Delete)
-  const devMenu = (r) => rowMenu([...(r.address ? [...netToolMenu(r.address), ...(r.platform === "ios" ? [["SNMP walk", () => snmpWalkDialog(r.name)]] : []), "-"] : []), ...(canEdit() ? [["Add", () => deviceDialog(null)], ["Duplicate", () => deviceDialog(null, r.name)], ["Edit", () => editDevice(r.name)], [r.disabled ? "Resume" : "Pause", () => setPaused(r.name, !r.disabled)], ["Delete", () => deleteDevice(r.name), "danger"]] : []), ...(canEdit() && IMPORT_FROM.has(r.platform) ? [["Import devices", () => importDevices(r.name, load)]] : []), ...(canEdit() ? [["Backup", () => NMS.backupNow(r.name)]] : []), ["Recheck", () => NMS.recheck(r.name)]]);
+  const devMenu = (r) => rowMenu([...(r.address ? [...netToolMenu(r.address), ...(r.platform === "ios" ? [["SNMP walk", () => snmpWalkDialog(r.name)]] : []), "-"] : []), ...(canEdit() ? [["Add", () => deviceDialog(null)], ["Duplicate", () => deviceDialog(null, r.name)], ["Edit", () => editDevice(r.name)], [r.disabled ? "Resume" : "Pause", () => setPaused(r.name, !r.disabled)], ["Delete", () => deleteDevice(r.name), "danger"]] : []), ...(canEdit() && IMPORT_FROM.has(r.platform) ? [["Import devices", () => importDevices(r.name, load)]] : []), ...(canEdit() ? [["Backup", () => NMS.backupNow(r.name)]] : []), ["Recheck", () => NMS.recheck(r.name)], ...(canReboot(r.platform) ? ["-", ["Reboot…", () => rebootDialog(r.name), "danger"]] : [])]);
   const countRows = () => { if (countEl) countEl.textContent = (pickOrder.length === shownAll ? shownAll + " devices" : pickOrder.length + " of " + shownAll) + (picked.size > 1 ? " · " + picked.size + " selected" : ""); };
   const paintPicked = () => { for (const el of body.querySelectorAll("[data-device]")) el.classList.toggle("picked", picked.has(el.dataset.device)); countRows(); };
   const unpick = () => { picked.clear(); anchor = null; paintPicked(); };
@@ -295,6 +295,7 @@ VIEWS.devices = (() => {
   });
 
   function drawList() {
+    loadWrites();
     const rows = list.devices || [];
     const counts = { ok: 0, warn: 0, bad: 0, none: 0, orphan: 0, off: 0 };
     for (const r of rows) counts[NMS.statusOf(r)]++;
@@ -471,6 +472,61 @@ VIEWS.devices = (() => {
   const setPaused = async (name, off) => {
     try { await invChange(name, { disabled: off }); NMS.flash((off ? "Paused " : "Resumed ") + name + ".", false); load(); } catch (e) { NMS.flash(e.message, true); }
   };
+  // What the pages may do to a device itself (a read/write account): shut a port down or bring it up, restart the device.  The platforms
+  // whose driver can come from the server; the poller node does it with the device's own login.
+  let writes = null;
+  const loadWrites = () => { if (!writes && canEdit()) api("GET", "/api/nms/writes").then((r) => { writes = r.data; }).catch(() => {}); };
+  const canShut = (platform) => canEdit() && !!writes && writes.shutdown.includes(platform);
+  const canDescribe = (platform) => canEdit() && !!writes && writes.description.includes(platform);
+  const canReboot = (platform) => canEdit() && !!writes && writes.reboot.includes(platform);
+  // asks first; the answer (or why not) stays in the dialog
+  function actDialog(title, text, okLabel, ready, run, done) {
+    const err = h("div", { "aria-live": "polite" }), out = h("p", { class: "hint" });
+    const go = h("button", { class: "btn danger", type: "button" }, okLabel), cancel = h("button", { class: "btn", type: "button" }, "Cancel");
+    const extra = ready ? ready(() => { go.disabled = !ready.ok(); }) : null;
+    go.disabled = !!ready && !ready.ok();
+    dialog(title, (close) => {
+      cancel.onclick = () => close();
+      go.onclick = async () => {
+        go.disabled = true; cancel.disabled = true; clear(err); out.textContent = "Working…";
+        try { out.textContent = await run(); go.hidden = true; cancel.disabled = false; cancel.textContent = "Close"; if (done) done(); }
+        catch (ex) { out.textContent = ""; errorBox(err, ex.message); cancel.disabled = false; go.disabled = !!ready && !ready.ok(); }
+      };
+      return [h("p", {}, text), ...(extra ? [extra] : []), out, err, h("div", { class: "toolbar" }, go, cancel)];
+    });
+    if (!ready) go.focus();
+  }
+  // shutdown or no shutdown of one port
+  function portAdminDialog(name, port) {
+    const down = port.admin_up !== false;
+    const run = async () => {
+      const r = (await api("POST", "/api/nms/portchange", { name, action: down ? "shutdown" : "no_shutdown", ports: [port.name] })).data;
+      return (r.unchanged || []).length && !(r.changes || []).length ? port.name + " already was " + (down ? "shut down" : "up") + "." : port.name + (down ? " is shut down." : " is up.");
+    };
+    const after = () => setTimeout(() => load(), 3000);
+    if (!down) { actDialog("No shutdown " + port.name + " on " + name, "Bring " + port.name + " up?", "No shutdown", null, run, after); return; }
+    actDialog("Shut down " + port.name + " on " + name + "?", "Traffic on " + port.name + " stops until it is brought up again.", "Shut down", null, run, after);
+  }
+  // the description of one port: empty removes it
+  function portDescDialog(name, port) {
+    const err = h("div", { "aria-live": "polite" }), box = h("input", { type: "text", maxlength: "200", value: port.description || "", spellcheck: "false", "aria-label": "Description" });
+    dialog("Description of " + port.name + " on " + name, (close) => [h("form", { onsubmit: async (e) => {
+      e.preventDefault();
+      const v = box.value.trim(), same = v === (port.description || "").trim();
+      if (same) { close(); return; }
+      try { await api("POST", "/api/nms/portchange", { name, action: v ? "description" : "clear_description", ports: [port.name], value: v }); close(); setTimeout(() => load(), 3000); } catch (ex) { errorBox(err, ex.message); }
+    } },
+    h("label", { class: "f" }, "Description", box), err,
+    h("div", { class: "toolbar" }, h("button", { class: "btn primary", type: "submit" }, "Save"), h("button", { class: "btn", type: "button", onclick: close }, "Cancel")))]);
+  }
+  // a restart is asked for twice: the device's name is typed
+  function rebootDialog(name) {
+    const box = h("input", { type: "text", autocomplete: "off", spellcheck: "false", "aria-label": "Device name", placeholder: name });
+    const ready = (upd) => { box.addEventListener("input", upd); return h("label", { class: "f" }, "Type the name to confirm", box); };
+    ready.ok = () => box.value.trim().toLowerCase() === name.toLowerCase();
+    actDialog("Reboot " + name + "?", name + " restarts now and stops answering until it is back. Changes that are not saved on it are lost.", "Reboot", ready,
+      async () => { const r = (await api("POST", "/api/nms/reboot", { name, confirm: box.value.trim() })).data; return r.note || "Restart asked of " + name + "."; }, () => setTimeout(() => load(), 8000));
+  }
   // Right-click a device of the platform SNMP ▸ SNMP walk: the variables under an OID, read with the device's own login by the node
   // that polls it (500 at most).  Numbers only: the MIB names are not known here.
   function snmpWalkDialog(name) {
@@ -1120,6 +1176,7 @@ VIEWS.devices = (() => {
     });
   }
   async function drawTab() {
+    loadWrites();
     unzoom();
     if (!tabEls || !devData || !devData.snap) return;
     const my = ++tabSeq, sn = devData.snap, el = tabEls;
@@ -1141,7 +1198,7 @@ VIEWS.devices = (() => {
       const rows = ports.flatMap((p) => {
         const r = rates[p.name], admin = p.admin_up === false, oper = p.oper_up, on = kept.ifSel === p.name;
         const lr = lrates[p.name];
-        const tr = h("tr", { class: "click" + (on ? " sel" : "") + (admin ? " muted" : ""), oncontextmenu: canEdit() ? rowMenu([["Set provider rate…", () => linkRateDialog(dev, p, lr)], ["Tags…", () => ifTagsDialog(dev, p, itags[p.name])]]) : null, "aria-expanded": on ? "true" : "false", onclick: () => { kept.ifSel = on ? null : p.name; drawTab(); } },
+        const tr = h("tr", { class: "click" + (on ? " sel" : "") + (admin ? " muted" : ""), oncontextmenu: canEdit() ? rowMenu([["Set provider rate…", () => linkRateDialog(dev, p, lr)], ["Tags…", () => ifTagsDialog(dev, p, itags[p.name])], ...(canDescribe(devData.platform) ? [["Description…", () => portDescDialog(dev, p)]] : []), ...(canShut(devData.platform) ? ["-", [admin ? "No shutdown" : "Shutdown", () => portAdminDialog(dev, p), admin ? "" : "danger"]] : [])]) : null, "aria-expanded": on ? "true" : "false", onclick: () => { kept.ifSel = on ? null : p.name; drawTab(); } },
           h("td", {}, h("strong", {}, p.name)), h("td", { class: "trunc", title: p.description || "" }, p.description || ""),
           h("td", {}, ...(itags[p.name] || []).map((t) => h("span", { class: "pill" }, t))), addrCell(p.addresses),
           h("td", {}, admin ? h("span", { class: "pill" }, "admin down") : oper == null ? "–" : h("span", { class: "pill " + (oper ? "ok" : "bad") }, oper ? "up" : "down")),

@@ -38,6 +38,10 @@ type queryMsg struct {
 	Bill   string    `json:"bill,omitempty"`    // billing: one bill (empty: all of them)
 	Fleet  *FleetReq `json:"fleet,omitempty"`   // fleet: the question (fleet.go)
 	OID    string    `json:"oid,omitempty"`     // snmpwalk: the subtree to read
+	Action string    `json:"action,omitempty"`  // portchange: shutdown or no_shutdown
+	Ports  []string  `json:"ports,omitempty"`   // portchange: the ports
+	Value  string    `json:"value,omitempty"`   // portchange: the description to set
+	User   string    `json:"user,omitempty"`    // portchange, reboot: the account that asked, for the event
 }
 
 type queryReply struct {
@@ -56,6 +60,7 @@ type queryReply struct {
 	Svcs    []device.Service       `json:"svcs,omitempty"`  // services: every service of the host, listed by the node that polls it
 	Err     string                 `json:"err,omitempty"`   // services and snmpwalk: why it could not be done
 	Text    string                 `json:"text,omitempty"`  // snmpwalk: the variables, one to a line
+	Chg     *ChangeReply           `json:"chg,omitempty"`   // portchange and reboot: what was done
 	node    string
 }
 
@@ -177,6 +182,21 @@ func (s *Service) answer(m queryMsg) queryReply {
 				r.Err = err.Error()
 			}
 			r.Text = t
+		}
+	case "portchange", "reboot":
+		if s.ownsDevice(m.Device) {
+			r.Done = true
+			var c ChangeReply
+			var err error
+			if m.Op == "reboot" {
+				c, err = s.rebootDevice(m.Device, m.User)
+			} else {
+				c, err = s.changePorts(m.Device, m.Action, m.Ports, m.Value, m.User)
+			}
+			if err != nil {
+				r.Err = err.Error()
+			}
+			r.Chg = &c
 		}
 	case "recheck":
 		// the node that polls the device polls it again at the next round (2 s), the slow reads too

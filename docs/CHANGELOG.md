@@ -1,5 +1,37 @@
 # Changelog
 
+## [v368] - 2026-12-19 — Shutdown, Description and Reboot from the Monitor pages
+
+### Added
+- **Right-click an interface on a device's Interfaces tab ▸ Shutdown or No shutdown** (a read/write account only). It works on
+  Aruba AOS-CX, Arista EOS, Cisco IOS-XE and NX-OS, Junos, FortiGate, F5 BIG-IP, and Linux and Windows hosts, through the
+  driver's own change (checkpoint, read back, the old state put back if it did not take). The port that holds the address indir
+  reaches the device on is refused (the drivers' own check of it is off by default). Shutdown asks first; No shutdown does not.
+- **Right-click an interface ▸ Description…** sets its description, or removes it when the box is emptied (a read/write
+  account only; AOS-CX, EOS, IOS-XE, NX-OS, Junos, FortiGate, BIG-IP and Linux hosts), through the same driver change.
+- **Right-click a device in the Devices list ▸ Reboot…** (a read/write account only): AOS-CX, EOS, IOS-XE, NX-OS, FortiGate,
+  BIG-IP and Palo Alto. The device's name is typed to confirm. The configuration is not saved first, so what the device has not
+  saved is lost.
+- Both are done by the node that polls the device, with the device's own login, and keep an event on the device's Events tab
+  with the account that asked. A read-only account cannot ask for either.
+
+### Verified
+- All release checks pass (race tests, cross-compiles, cgo off, node --check). `TestSessionHoldsOnEveryNode` failed once in
+  the cgo-off run while the machine was busy and passed on a rerun of the whole suite and in 15 repeats alone.
+- Unit tests: the restart request built for each platform is the one the restart matchers accept; shutdown and description
+  go to the driver and keep an event; the management port is refused; unsupported platforms and actions are refused; a
+  read-only account is refused.
+- Live: the real daemon with PAM login and Chromium (dark and light) against a fake FortiGate. A read/write account saw
+  Description, Shutdown or No shutdown on an interface and Reboot on a device; a read-only account saw none of them. A
+  description set and removed, a port shut down and brought up, and a restart each reached the FortiGate as the expected
+  request (PUT cmdb/system/interface, POST monitor/system/os/reboot); the port with the device's own address was refused
+  and nothing was sent; the Interfaces tab showed the new state a few seconds later.
+
+### Not verified
+- Not run against a real device: no shutdown, description or restart was sent to any switch, router or firewall, and only
+  the FortiGate driver was exercised live (through a fake). The other drivers' changes were already in the product (used by
+  the MCP tools); the restart request for each platform is checked against its matcher, not against a device.
+
 ## [v367] - 2026-12-17 — IOS-XE transceivers that are off
 
 ### Fixed
