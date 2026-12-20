@@ -209,7 +209,7 @@ const INDIR_HELP = {
     body: [
       "Every subnet an interface of any device is in, from the addresses the polls read: one row for each, with its gateways and how many devices are in it. Click a row for the devices, interfaces and addresses in it, in a list with a filter and pages of its own. Loopback and link-local addresses are left out.",
       ["h", "What you can do here"],
-      ["ul", ["Type words in the table's filter: a prefix (10.20), a device, an interface, with and, or and not. Type an address (10.20.1.7) to see the subnets that hold it, the narrowest first; a prefix (10.20.0.0/16) shows those that overlap it.", "**IPv4 and IPv6** narrows to one family.", "Click a subnet for the devices in it; a device there opens its interface.", "Download the list as a CSV file."]],
+      ["ul", ["Type words in the table's filter: a prefix (10.20), a device, an interface, with and, or and not. Type an address (10.20.1.7) to see the subnets that hold it, the narrowest first; a prefix (10.20.0.0/16) shows those that overlap it.", "Click a subnet for the devices in it; a device there opens its interface.", "Download the list as a CSV file."]],
       ["cli", "GET /api/nms/fleet?what=subnets"],
     ],
   },

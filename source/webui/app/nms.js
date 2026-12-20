@@ -2074,7 +2074,7 @@ VIEWS.events = (() => {
 // the table's own (the same words as everywhere: and, or, not).
 VIEWS.subnets = (() => {
   let bad, body, seq = 0, lastAt = 0, busy = 0, rows = [], nDevs = 0;
-  const kept = { fam: "", pg: {} };
+  const kept = { pg: {} };
   // does a subnet hold an address, or overlap a prefix: both as text, IPv4 or IPv6
   const SUBNET = (() => {
     const big = (a) => {
@@ -2093,7 +2093,7 @@ VIEWS.subnets = (() => {
       const host = (1n << BigInt(w - bits)) - 1n, lo = n & ~host;
       return { w, lo, hi: lo | host };
     };
-    return { holds(prefix, q) {
+    return { valid: (q) => !!range(q), holds(prefix, q) {
       const p = range(prefix), x = range(q);
       return !!p && !!x && p.w === x.w && p.lo <= x.hi && x.lo <= p.hi;
     } };
@@ -2142,7 +2142,7 @@ VIEWS.subnets = (() => {
     d.classList.add("nettool-wide");
   }
   function render() {
-    const all = group(rows), vis = all.filter((g) => !kept.fam || g.family === kept.fam);
+    const all = group(rows), vis = all;
     const v4 = all.filter((g) => g.family === "IPv4").length, v6 = all.length - v4;
     const trs = vis.map((g) => {
       const tr = h("tr", { class: "go", tabindex: "0", role: "link", title: "Show the devices in " + g.prefix, onclick: () => members(g),
@@ -2156,7 +2156,7 @@ VIEWS.subnets = (() => {
     const pg = DATAVIEW.pager(() => paint(), 50, kept.pg);
     const tbody = h("tbody", {});
     // an address (or a prefix) in the filter box finds the subnets that hold it (the longest first), whatever else the rows say
-    const isAddr = (q) => /^[0-9a-f:.]+(\/\d{1,3})?$/i.test(q) && (q.includes(".") || q.includes(":"));
+    const isAddr = (q) => /^[0-9a-f:.]+(\/\d{1,3})?$/i.test(q) && SUBNET.valid(q);   // only a whole address or prefix; a start such as 10.129 is plain text
     function paint() {
       const q = (kept.pg.q || "").trim();
       if (isAddr(q)) {
@@ -2193,10 +2193,7 @@ VIEWS.subnets = (() => {
   return {
     mount(main) {
       bad = h("div", { "aria-live": "polite" }); body = h("div", {});
-      const fam = h("select", { "aria-label": "Which subnets", onchange: (e) => { kept.fam = e.target.value; kept.pg.page = 0; render(); } },
-        h("option", { value: "" }, "IPv4 and IPv6"), h("option", { value: "IPv4" }, "IPv4"), h("option", { value: "IPv6" }, "IPv6"));
-      fam.value = kept.fam;
-      main.append(bad, h("div", { class: "toolbar qbar" }, h("span", { class: "grow" }), fam, h("button", { type: "button", class: "btn", onclick: load }, "Refresh")), body);
+      main.append(bad, body);
       if (rows.length) render();
       load();
     },

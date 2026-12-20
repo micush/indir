@@ -1,5 +1,22 @@
 # Changelog
 
+## [v386] - 2026-12-20 — Subnets: no family selector, no Refresh
+
+### Changed
+- Monitor ▸ Subnets: the IPv4/IPv6 selector and the Refresh button are gone. The filter does the same (`!.` leaves out IPv4,
+  `!:` leaves out IPv6); the page reads again by itself every minute.
+
+### Fixed
+- Monitor ▸ Subnets: a start of an address in the filter (`10.129`) found nothing, because it was taken for a whole address. Only a
+  whole address or prefix (`10.129.4.7`, `10.129.0.0/16`) looks for the subnets that hold it; anything else is plain text, so
+  `10.129` lists every subnet that has it.
+
+### Verified
+- The page drawn in Chromium with made-up rows (`10.255`, `192.168.5`, `192.168.5.20`, `!.`); the release checks of CLAUDE.md.
+
+### Not verified
+- Not run against a real cluster.
+
 ## [v385] - 2026-12-20 — Subnets: equal columns
 
 ### Changed
