@@ -506,7 +506,7 @@ const DEVS = "Devices";     // Monitor ▸ Devices, on its own under the Dashboa
 const NAV_GROUPS = [
   ["Configure", [["cfg_general", "Settings"], ["cfg_groups", "Gateways"], ["cfg_mcp", "MCP"], ["cfg_privacy", "Privacy"], ["cfg_devices", "Devices"], ["cfg_web", "Web GUI"], ["cfg_monitoring", "Monitoring"], ["cfg_alerts", "Alerts"], ["cfg_billing", "Billing"], ["cfg_backup", "Backup"], ["anycast", "Anycast"], ["users", "Users"]]],
   ["Operate", [["node", "Node"], ["cluster", "Cluster"], ["anycastop", "Anycast"], ["scheduler", "Scheduler"], ["history", "History"], ["updates", "Upgrade"]]],
-  ["Monitor", [["events", "Events"], ["subnets", "Subnets"], ["logs", "Device logs"], ["mcpusage", "MCP"], ["host", "Node"], ["gateways", "Gateways"], ["nodes", "Cluster"], ["anycaststatus", "Anycast"], ["alerts", "Alerts"], ["billing", "Billing"], ["capture", "Capture"], ["log", "Log"]]],
+  ["Monitor", [["events", "Events"], ["logs", "Device logs"], ["mcpusage", "MCP"], ["host", "Node"], ["gateways", "Gateways"], ["nodes", "Cluster"], ["anycaststatus", "Anycast"], ["subnets", "Subnets"], ["alerts", "Alerts"], ["billing", "Billing"], ["capture", "Capture"], ["log", "Log"]]],
 ];
 const TABS = [["dashboard", DASH], ["devices", DEVS], ["topology", TOPO]].concat(NAV_GROUPS.flatMap(([, items]) => items));
 const groupOf = (id) => (id === "dashboard" ? DASH : id === "devices" ? DEVS : id === "topology" ? TOPO : (NAV_GROUPS.find(([, items]) => items.some(([i]) => i === id)) || [null])[0]);

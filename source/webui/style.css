@@ -1527,3 +1527,7 @@ svg.cv.map .shape.internet rect { fill: var(--surface-2); stroke: var(--accent);
 svg.cv.map text.map-port { font: 600 11px var(--mono); fill: var(--muted); }
 svg.cv.map .shape.dim { opacity: .2; }
 tr.nosel { user-select: none; }
+
+/* Monitor ▸ Subnets: columns of equal width, the whole width of the card */
+table.subnets { width: 100%; table-layout: fixed; }
+table.subnets th, table.subnets td { text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

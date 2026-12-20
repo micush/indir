@@ -2121,7 +2121,8 @@ VIEWS.subnets = (() => {
   // the devices, interfaces and addresses in one subnet: a table of its own, with its filter and pages
   function members(g) {
     const kept2 = {};
-    const list = g.at.slice().sort((a, b) => num(a.device, b.device) || num(a.interface, b.interface));
+    const nat = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true });
+    const list = g.at.slice().sort((a, b) => nat(a.device, b.device) || nat(a.interface, b.interface));
     const d = dialog("Subnet " + g.prefix, (close) => {
       const pg = DATAVIEW.pager(() => paint(), 25, kept2);
       const trs = list.map((x) => {
@@ -2133,9 +2134,10 @@ VIEWS.subnets = (() => {
       const tbody = h("tbody", {});
       function paint() { clear(tbody).append(...pg.slice(trs, (tr) => tr.dataset.text)); }
       paint();
-      return [h("div", {}, pg.el, csvButton("Subnet " + g.prefix, () => [["Subnet", "Device", "Interface", "Address", "Gateways"], ...list.map((x) => [g.prefix, x.device, x.interface, x.address, (x.gateways || []).join(" ")])])),
-        h("div", { class: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, ["Device", "Interface", "Address", "Gateways"].map((c) => h("th", {}, c)))), tbody)),
-        h("div", { class: "toolbar" }, h("button", { class: "btn", type: "button", onclick: close }, "Close"))];
+      const csv = (csvButton("Subnet " + g.prefix, () => [["Subnet", "Device", "Interface", "Address", "Gateways"], ...list.map((x) => [g.prefix, x.device, x.interface, x.address, (x.gateways || []).join(" ")])]));
+      return [h("div", {}, pg.el),
+        h("div", { class: "scroll" }, h("table", { class: "subnets" }, h("thead", {}, h("tr", {}, ["Device", "Interface", "Address", "Gateways"].map((c) => h("th", {}, c)))), tbody)),
+        h("div", { class: "toolbar" }, csv, h("button", { class: "btn", type: "button", onclick: close }, "Close"))];
     });
     d.classList.add("nettool-wide");
   }
@@ -2146,8 +2148,8 @@ VIEWS.subnets = (() => {
       const tr = h("tr", { class: "go", tabindex: "0", role: "link", title: "Show the devices in " + g.prefix, onclick: () => members(g),
         onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); members(g); } } },
         h("td", { class: "mono" }, g.prefix),
-        h("td", { class: "num" }, g.devices),
-        h("td", {}, [...g.gws].sort(num).join(", ") || h("span", { class: "muted" }, "none")));
+        h("td", {}, g.devices),
+        h("td", { title: [...g.gws].sort(num).join(", ") }, [...g.gws].sort(num).join(", ") || h("span", { class: "muted" }, "none")));
       tr.dataset.text = g.prefix + " " + [...g.gws].join(" ") + " " + g.at.map((x) => x.device + " " + x.interface).join(" ");
       return tr;
     });
@@ -2171,7 +2173,7 @@ VIEWS.subnets = (() => {
       { tone: "t7", icon: "dev", label: "Devices", value: nDevs.toLocaleString(), sub: "looked at" }]),
     h("div", { class: "card" }, h("header", { class: "bar" }, h("h2", {}, tc("Subnets")), h("span", { class: "grow" }), pg.el,
       csvButton("Subnets", () => [["Subnet", "Devices", "Gateways", "Device", "Interface", "Address"], ...vis.flatMap((g) => g.at.map((x) => [g.prefix, g.devices, [...g.gws].join(" "), x.device, x.interface, x.address]))])),
-    all.length ? h("div", { class: "body flush" }, h("div", { class: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, ["Subnet", "Devices", "Gateways"].map((c, i) => h("th", { class: i === 1 ? "num" : "" }, c)))), tbody)))
+    all.length ? h("div", { class: "body flush" }, h("div", { class: "scroll" }, h("table", { class: "subnets" }, h("thead", {}, h("tr", {}, ["Subnet", "Devices", "Gateways"].map((c) => h("th", {}, c)))), tbody)))
       : h("div", { class: "body" }, h("div", { class: "empty" }, "No device has told an address yet."))));
   }
   async function load() {

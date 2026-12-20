@@ -1,5 +1,44 @@
 # Changelog
 
+## [v385] - 2026-12-20 — Subnets: equal columns
+
+### Changed
+- Monitor ▸ Subnets: the three columns (Subnet, Devices, Gateways) are of equal width, across the card; the dialog of a subnet
+  likewise. A long gateway list is cut with "…" and shown whole when pointed at.
+
+### Verified
+- The page drawn in Chromium with made-up rows; the release checks of CLAUDE.md.
+
+### Not verified
+- Not run against a real cluster.
+
+## [v384] - 2026-12-20 — Subnets: the dialog
+
+### Fixed
+- The dialog of a subnet: the CSV button no longer falls off the filter bar (it sits beside Close), and devices sort with numbers as
+  numbers (dev2 before dev10).
+
+### Verified
+- The page and the dialog drawn in Chromium with made-up rows; the release checks of CLAUDE.md.
+
+### Not verified
+- Not run against a real cluster.
+
+## [v383] - 2026-12-20 — Subnets: spacing
+
+### Changed
+- Monitor ▸ Subnets sits below Anycast in the menu.
+
+### Fixed
+- Monitor ▸ Subnets: the columns were spread over the whole width of the card, far apart. They now sit side by side, next to
+  their text, in the table and in the dialog of a subnet.
+
+### Verified
+- The release checks of CLAUDE.md; `node --check`.
+
+### Not verified
+- Not looked at in a browser.
+
 ## [v382] - 2026-12-20 — Subnets: a subnet opens its devices
 
 ### Changed
