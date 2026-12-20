@@ -2112,10 +2112,9 @@ VIEWS.subnets = (() => {
     const by = new Map();
     for (const r of list) {
       let g = by.get(r.prefix);
-      if (!g) by.set(r.prefix, g = { prefix: r.prefix, family: r.family, bits: r.bits, at: [], up: 0, gws: new Set() });
+      if (!g) by.set(r.prefix, g = { prefix: r.prefix, family: r.family, bits: r.bits, at: [], gws: new Set() });
       for (const w of r.gateways || []) g.gws.add(w);
       g.at.push(r);
-      if (r.state === "up") g.up++;
     }
     return [...by.values()].map((g) => ({ ...g, devices: new Set(g.at.map((x) => x.device)).size, k: key(g.prefix) })).sort((a, b) => num(a.k, b.k));
   }
@@ -2124,13 +2123,22 @@ VIEWS.subnets = (() => {
     const v4 = all.filter((g) => g.family === "IPv4").length, v6 = all.length - v4;
     const trs = vis.map((g) => {
       const where = g.at.slice().sort((a, b) => num(a.device, b.device) || num(a.interface, b.interface));
+      // a few of them in the row; the rest open from "+ N more" and close again
+      const one = (x) => h("span", {}, h("a", { href: "#", title: x.address + " on " + x.interface, onclick: (ev) => { ev.preventDefault(); NMS.open(x.device); } }, x.device), " ", h("span", { class: "muted small" }, x.interface));
+      const cell = h("td", {}), SHOWN = 3;
+      const fill = (all) => {
+        clear(cell);
+        const list = all ? where : where.slice(0, SHOWN);
+        cell.append(...list.flatMap((x, i) => [i ? ", " : null, one(x)]));
+        if (where.length > SHOWN) cell.append(" ", h("a", { href: "#", onclick: (ev) => { ev.preventDefault(); fill(!all); } }, all ? "fewer" : "+ " + (where.length - SHOWN) + " more"));
+      };
+      fill(false);
       const tr = h("tr", {},
         h("td", { class: "mono" }, g.prefix),
         h("td", { class: "num" }, g.devices),
-        h("td", {}, NMS.statePill(g.up ? (g.up === g.at.length ? "up" : "partly up") : "down")),
         h("td", {}, [...g.gws].sort(num).join(", ") || h("span", { class: "muted" }, "none")),
-        h("td", {}, ...where.flatMap((x, i) => [i ? ", " : null, h("a", { href: "#", title: x.address + " on " + x.interface, onclick: (ev) => { ev.preventDefault(); NMS.open(x.device); } }, x.device), " ",
-          h("span", { class: "muted small" }, x.interface + (x.state !== "up" ? " (" + x.state.replace("_", " ") + ")" : ""))])));
+        cell);
+      tr.dataset.text = g.prefix + " " + [...g.gws].join(" ") + " " + where.map((x) => x.device + " " + x.interface).join(" ");
       return tr;
     });
     const pg = DATAVIEW.pager(() => paint(), 50, kept.pg);
@@ -2143,7 +2151,7 @@ VIEWS.subnets = (() => {
         const hit = new Set(vis.filter((g) => SUBNET.holds(g.prefix, q)));
         const order = vis.map((g, i) => [g, trs[i]]).filter(([g]) => hit.has(g)).sort((a, b) => b[0].bits - a[0].bits).map(([, tr]) => tr);
         clear(tbody).append(...pg.slice(order, () => q));
-      } else clear(tbody).append(...pg.slice(trs, (tr) => tr.textContent));
+      } else clear(tbody).append(...pg.slice(trs, (tr) => tr.dataset.text));
     }
     paint();
     clear(body).append(KIT.tiles([
@@ -2152,8 +2160,8 @@ VIEWS.subnets = (() => {
       { tone: "t6", icon: "dev", label: "IPv6", value: v6.toLocaleString(), sub: "subnets" },
       { tone: "t7", icon: "dev", label: "Devices", value: nDevs.toLocaleString(), sub: "looked at" }]),
     h("div", { class: "card" }, h("header", { class: "bar" }, h("h2", {}, tc("Subnets")), h("span", { class: "grow" }), pg.el,
-      csvButton("Subnets", () => [["Subnet", "Devices", "Gateways", "Device", "Interface", "Address", "State"], ...vis.flatMap((g) => g.at.map((x) => [g.prefix, g.devices, [...g.gws].join(" "), x.device, x.interface, x.address, x.state]))])),
-    all.length ? h("div", { class: "body flush" }, h("div", { class: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, ["Subnet", "Devices", "State", "Gateways", "Where"].map((c, i) => h("th", { class: i === 1 ? "num" : "" }, c)))), tbody)))
+      csvButton("Subnets", () => [["Subnet", "Devices", "Gateways", "Device", "Interface", "Address"], ...vis.flatMap((g) => g.at.map((x) => [g.prefix, g.devices, [...g.gws].join(" "), x.device, x.interface, x.address]))])),
+    all.length ? h("div", { class: "body flush" }, h("div", { class: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, ["Subnet", "Devices", "Gateways", "Where"].map((c, i) => h("th", { class: i === 1 ? "num" : "" }, c)))), tbody)))
       : h("div", { class: "body" }, h("div", { class: "empty" }, "No device has told an address yet."))));
   }
   async function load() {
