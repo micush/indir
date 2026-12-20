@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/netip"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -13,7 +14,7 @@ import (
 // newest snapshot it keeps of each device; the rows are the same as the device's own pages show.
 
 // FleetWhat are the kinds of row a fleet question can ask for.
-var FleetWhat = []string{"devices", "interfaces", "neighbors", "peers", "inventory", "macs", "arp", "vlans", "routes", "probes", "health", "sensors", "services", "tcp", "wireless", "errors"}
+var FleetWhat = []string{"devices", "interfaces", "neighbors", "peers", "inventory", "macs", "arp", "vlans", "routes", "probes", "health", "sensors", "services", "tcp", "wireless", "errors", "subnets"}
 
 // FleetReq is the question.  Words must all be in a row (any field, case ignored); Devices narrows to the devices whose name, platform,
 // address or tags hold all of its words; State narrows by what a kind calls its state (see fleetState); Min is a percent for health.
@@ -200,6 +201,36 @@ func fleetRows(sn *Snapshot, what string) []any {
 				}
 			}
 			add(m)
+		}
+	case "subnets":
+		for _, p := range sn.Ports {
+			for _, a := range p.Addresses {
+				pf, err := netip.ParsePrefix(strings.TrimSpace(a))
+				ad := pf.Addr().Unmap()
+				if err != nil || !usable(ad) {
+					continue
+				}
+				if ad.Is4() && pf.Bits() > 32 {
+					continue
+				}
+				bits := pf.Bits()
+				if pf.Addr().Is4In6() {
+					bits -= 96
+				}
+				net := netip.PrefixFrom(ad, bits).Masked()
+				st := "up"
+				switch {
+				case p.AdminUp != nil && !*p.AdminUp:
+					st = "admin_down"
+				case p.OperUp != nil && !*p.OperUp:
+					st = "down"
+				}
+				fam := "IPv6"
+				if ad.Is4() {
+					fam = "IPv4"
+				}
+				add(map[string]any{"prefix": net.String(), "address": ad.String(), "bits": bits, "family": fam, "interface": p.Name, "state": st})
+			}
 		}
 	case "neighbors":
 		for _, n := range sn.Neighbors {
@@ -429,12 +460,19 @@ func (s *Service) Fleet(ctx context.Context, r FleetReq) (FleetReply, error) {
 		names = append(names, n)
 	}
 	sort.Strings(names)
+	var gwOf map[string][]string
+	if r.What == "subnets" {
+		gwOf = s.gatewaysOf()
+	}
 	for _, n := range names {
 		fd := best[n]
 		if fd.Light {
 			rep.Partial = append(rep.Partial, n)
 		}
 		for _, m := range fd.Rows {
+			if gw := gwOf[n]; len(gw) > 0 {
+				m["gateways"] = gw
+			}
 			rep.Count++
 			if len(rep.Rows) < max {
 				rep.Rows = append(rep.Rows, m)
@@ -445,6 +483,28 @@ func (s *Service) Fleet(ctx context.Context, r FleetReq) (FleetReply, error) {
 	}
 	rep.Devices = len(best)
 	return rep, nil
+}
+
+// gatewaysOf names the gateways of each device, as the GUI does: the label, else the first address, else "gateway N".
+func (s *Service) gatewaysOf() map[string][]string {
+	_, _, groups := s.inventory()
+	out := map[string][]string{}
+	for _, g := range groups {
+		name := g.Name
+		if name == "" {
+			name, _, _ = strings.Cut(g.VIP4, "/")
+		}
+		if name == "" {
+			name, _, _ = strings.Cut(g.VIP6, "/")
+		}
+		if name == "" {
+			name = "gateway " + strconv.Itoa(g.GroupID)
+		}
+		for _, d := range g.Devices {
+			out[d] = append(out[d], name)
+		}
+	}
+	return out
 }
 
 // inventoryNames are the devices of the inventory, nil when there is no inventory to ask (nothing is left out then).

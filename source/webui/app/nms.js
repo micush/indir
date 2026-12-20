@@ -2069,6 +2069,121 @@ VIEWS.events = (() => {
   };
 })();
 
+// ── Monitor ▸ Subnets  (API: GET /api/nms/fleet?what=subnets) ─────
+// Every subnet an interface of any device is in: one row each, with the devices and interfaces in it.  The filter and the pages are
+// the table's own (the same words as everywhere: and, or, not).
+VIEWS.subnets = (() => {
+  let bad, body, seq = 0, lastAt = 0, busy = 0, rows = [], nDevs = 0;
+  const kept = { fam: "", pg: {} };
+  // does a subnet hold an address, or overlap a prefix: both as text, IPv4 or IPv6
+  const SUBNET = (() => {
+    const big = (a) => {
+      if (a.includes(":")) {
+        const [l, r = ""] = a.split("::"), L = l ? l.split(":") : [], R = r ? r.split(":") : [], g = a.includes("::") ? L.concat(new Array(Math.max(0, 8 - L.length - R.length)).fill("0"), R) : L;
+        if (g.length !== 8 || g.some((x) => !/^[0-9a-f]{1,4}$/i.test(x))) return null;
+        return g.reduce((n, x) => (n << 16n) | BigInt(parseInt(x, 16)), 0n);
+      }
+      const o = a.split(".");
+      if (o.length !== 4 || o.some((x) => !/^\d{1,3}$/.test(x) || +x > 255)) return null;
+      return o.reduce((n, x) => (n << 8n) | BigInt(+x), 0n);
+    };
+    const range = (t) => {
+      const [a, l] = t.split("/"), n = big(a), w = a.includes(":") ? 128 : 32, bits = l === undefined ? w : +l;
+      if (n === null || !(bits >= 0 && bits <= w)) return null;
+      const host = (1n << BigInt(w - bits)) - 1n, lo = n & ~host;
+      return { w, lo, hi: lo | host };
+    };
+    return { holds(prefix, q) {
+      const p = range(prefix), x = range(q);
+      return !!p && !!x && p.w === x.w && p.lo <= x.hi && x.lo <= p.hi;
+    } };
+  })();
+  const num = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  // an address as a number to sort by: IPv4 before IPv6, then by address, then by length
+  const key = (p) => {
+    const [a, l] = p.split("/");
+    const parts = a.includes(":") ? a.split("::").map((x) => x.split(":").filter(Boolean)) : [a.split(".")];
+    let k;
+    if (a.includes(":")) { const L = parts[0], R = parts[1] || [], g = L.concat(new Array(Math.max(0, 8 - L.length - R.length)).fill("0"), R); k = "6" + g.map((x) => x.padStart(4, "0")).join(""); }
+    else k = "4" + parts[0].map((x) => x.padStart(3, "0")).join("");
+    return k + String(l).padStart(3, "0");
+  };
+  function group(list) {
+    const by = new Map();
+    for (const r of list) {
+      let g = by.get(r.prefix);
+      if (!g) by.set(r.prefix, g = { prefix: r.prefix, family: r.family, bits: r.bits, at: [], up: 0, gws: new Set() });
+      for (const w of r.gateways || []) g.gws.add(w);
+      g.at.push(r);
+      if (r.state === "up") g.up++;
+    }
+    return [...by.values()].map((g) => ({ ...g, devices: new Set(g.at.map((x) => x.device)).size, k: key(g.prefix) })).sort((a, b) => num(a.k, b.k));
+  }
+  function render() {
+    const all = group(rows), vis = all.filter((g) => !kept.fam || g.family === kept.fam);
+    const v4 = all.filter((g) => g.family === "IPv4").length, v6 = all.length - v4;
+    const trs = vis.map((g) => {
+      const where = g.at.slice().sort((a, b) => num(a.device, b.device) || num(a.interface, b.interface));
+      const tr = h("tr", {},
+        h("td", { class: "mono" }, g.prefix),
+        h("td", { class: "num" }, g.devices),
+        h("td", {}, NMS.statePill(g.up ? (g.up === g.at.length ? "up" : "partly up") : "down")),
+        h("td", {}, [...g.gws].sort(num).join(", ") || h("span", { class: "muted" }, "none")),
+        h("td", {}, ...where.flatMap((x, i) => [i ? ", " : null, h("a", { href: "#", title: x.address + " on " + x.interface, onclick: (ev) => { ev.preventDefault(); NMS.open(x.device); } }, x.device), " ",
+          h("span", { class: "muted small" }, x.interface + (x.state !== "up" ? " (" + x.state.replace("_", " ") + ")" : ""))])));
+      return tr;
+    });
+    const pg = DATAVIEW.pager(() => paint(), 50, kept.pg);
+    const tbody = h("tbody", {});
+    // an address (or a prefix) in the filter box finds the subnets that hold it (the longest first), whatever else the rows say
+    const isAddr = (q) => /^[0-9a-f:.]+(\/\d{1,3})?$/i.test(q) && (q.includes(".") || q.includes(":"));
+    function paint() {
+      const q = (kept.pg.q || "").trim();
+      if (isAddr(q)) {
+        const hit = new Set(vis.filter((g) => SUBNET.holds(g.prefix, q)));
+        const order = vis.map((g, i) => [g, trs[i]]).filter(([g]) => hit.has(g)).sort((a, b) => b[0].bits - a[0].bits).map(([, tr]) => tr);
+        clear(tbody).append(...pg.slice(order, () => q));
+      } else clear(tbody).append(...pg.slice(trs, (tr) => tr.textContent));
+    }
+    paint();
+    clear(body).append(KIT.tiles([
+      { tone: "t1", icon: "list", label: "Subnets", value: all.length.toLocaleString(), sub: "in use" },
+      { tone: "t5", icon: "dev", label: "IPv4", value: v4.toLocaleString(), sub: "subnets" },
+      { tone: "t6", icon: "dev", label: "IPv6", value: v6.toLocaleString(), sub: "subnets" },
+      { tone: "t7", icon: "dev", label: "Devices", value: nDevs.toLocaleString(), sub: "looked at" }]),
+    h("div", { class: "card" }, h("header", { class: "bar" }, h("h2", {}, tc("Subnets")), h("span", { class: "grow" }), pg.el,
+      csvButton("Subnets", () => [["Subnet", "Devices", "Gateways", "Device", "Interface", "Address", "State"], ...vis.flatMap((g) => g.at.map((x) => [g.prefix, g.devices, [...g.gws].join(" "), x.device, x.interface, x.address, x.state]))])),
+    all.length ? h("div", { class: "body flush" }, h("div", { class: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, ["Subnet", "Devices", "State", "Gateways", "Where"].map((c, i) => h("th", { class: i === 1 ? "num" : "" }, c)))), tbody)))
+      : h("div", { class: "body" }, h("div", { class: "empty" }, "No device has told an address yet."))));
+  }
+  async function load() {
+    busy++;
+    const my = ++seq;
+    try {
+      const r = (await api("GET", "/api/nms/fleet?what=subnets&max=5000")).data;
+      if (my !== seq) return;
+      rows = r.rows || [];
+      nDevs = r.devices || 0;
+      if (r.truncated) toLog("Subnets: more than " + rows.length + " addresses, the list is cut", true);
+      clear(bad);
+      render();
+      lastAt = Date.now();
+    } catch (e) { if (my === seq) fail(bad)(e); } finally { busy--; }
+  }
+  return {
+    mount(main) {
+      bad = h("div", { "aria-live": "polite" }); body = h("div", {});
+      const fam = h("select", { "aria-label": "Which subnets", onchange: (e) => { kept.fam = e.target.value; kept.pg.page = 0; render(); } },
+        h("option", { value: "" }, "IPv4 and IPv6"), h("option", { value: "IPv4" }, "IPv4"), h("option", { value: "IPv6" }, "IPv6"));
+      fam.value = kept.fam;
+      main.append(bad, h("div", { class: "toolbar qbar" }, h("span", { class: "grow" }), fam, h("button", { type: "button", class: "btn", onclick: load }, "Refresh")), body);
+      if (rows.length) render();
+      load();
+    },
+    async poll() { if (!busy && Date.now() - lastAt >= 60000) await load(); },
+  };
+})();
+
 // ── Monitor ▸ Logs  (API: GET /api/nms/logs, no device) ─────
 // What the LogDirector clusters of the inventory received from every device: the counts over the range and the newest messages,
 // each naming its device where the sender is one.  The same filter words as a device's Logs tab.

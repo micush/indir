@@ -110,3 +110,41 @@ func TestFleetLeavesOutRemovedDevices(t *testing.T) {
 		}
 	}
 }
+
+func TestFleetSubnets(t *testing.T) {
+	up, down := true, false
+	sn := &Snapshot{Device: "r1", Ports: []device.Port{
+		{Interface: device.Interface{Name: "Vlan10", AdminUp: &up, OperUp: &up, Addresses: []string{"10.1.10.1/24", "fe80::1/64", "2001:db8:0:5::1/64"}}},
+		{Interface: device.Interface{Name: "Gi1/0/2", AdminUp: &up, OperUp: &down, Addresses: []string{"10.1.10.2/24", "bogus", "10.9.9.9"}}},
+		{Interface: device.Interface{Name: "Loopback0", AdminUp: &up, OperUp: &up, Addresses: []string{"127.0.0.1/8", "10.255.0.1/32"}}},
+	}}
+	rows := fleetRows(sn, "subnets")
+	got := map[string]string{}
+	for _, r := range rows {
+		m := r.(map[string]any)
+		got[m["prefix"].(string)+" "+m["interface"].(string)] = m["state"].(string)
+	}
+	want := map[string]string{"10.1.10.0/24 Vlan10": "up", "10.1.10.0/24 Gi1/0/2": "down", "2001:db8:0:5::/64 Vlan10": "up", "10.255.0.1/32 Loopback0": "up"}
+	if len(got) != len(want) {
+		t.Fatalf("rows %v", got)
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Fatalf("%s = %q, rows %v", k, got[k], got)
+		}
+	}
+}
+
+func TestFleetSubnetsNameTheirGateways(t *testing.T) {
+	s := fleetService(t)
+	s.invFn = func() ([]device.Device, map[string]device.Credential, []core.GroupConfig) {
+		return nil, nil, []core.GroupConfig{{GroupID: 1, Name: "core", Devices: []string{"edge1"}}, {GroupID: 2, VIP4: "10.0.0.5/24", Devices: []string{"edge1"}}, {GroupID: 3, Devices: []string{"edge2"}}}
+	}
+	got := s.gatewaysOf()
+	if g := got["edge1"]; len(g) != 2 || g[0] != "core" || g[1] != "10.0.0.5" {
+		t.Fatalf("edge1 %v", g)
+	}
+	if g := got["edge2"]; len(g) != 1 || g[0] != "gateway 3" {
+		t.Fatalf("edge2 %v", g)
+	}
+}

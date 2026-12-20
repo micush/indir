@@ -1,5 +1,20 @@
 # Changelog
 
+## [v380] - 2026-12-20 — Monitor ▸ Subnets
+
+### Added
+- **Monitor ▸ Subnets**: every subnet an interface of any device is in, one row each: the subnet, how many devices, whether they
+  are up, the gateways of those devices, and which device and interface. Filter (prefix, device, interface, gateway; and, or,
+  not), pages and a CSV download. An address in the filter (10.20.1.7) finds the subnets that hold it, the narrowest first; a prefix
+  finds those that overlap it; **IPv4 and IPv6** narrows to one family. Loopback and link-local addresses are left out.
+- `nms_fleet` (MCP) and `GET /api/nms/fleet?what=subnets` give the same rows.
+
+### Verified
+- Go tests for the rows (state per interface, bare and link-local addresses skipped, the subnet of each address) and the gateway names; the release checks of CLAUDE.md; `node --check`.
+
+### Not verified
+- Not run in a browser.
+
 ## [v379] - 2026-12-19 — Flows and Logs charts leave out the minute still being filled
 
 ### Fixed

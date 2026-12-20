@@ -17,7 +17,7 @@ import (
 // Dashboard, the alerts, and a device's configurations, logs and flows.  They read the same API as the pages do (so every node answers
 // for the whole cluster, and a read-only caller sees what a read-only account sees).
 
-var nmsFleetWhat = []string{"interfaces", "neighbors", "peers", "inventory", "macs", "arp", "vlans", "routes", "probes", "health", "sensors", "services", "tcp", "wireless", "errors"}
+var nmsFleetWhat = []string{"interfaces", "neighbors", "peers", "inventory", "macs", "arp", "vlans", "routes", "probes", "health", "sensors", "services", "tcp", "wireless", "errors", "subnets"}
 
 func nmsFleetTools() []mcpTool {
 	return []mcpTool{
@@ -33,7 +33,7 @@ func nmsFleetTools() []mcpTool {
 				"peers (BGP/OSPF/OSPFv3/BFD sessions; state=down is not up and not switched off), inventory (components, models, serial numbers, software), macs and arp (where a MAC or IP is: pass it as filter), vlans, " +
 				"routes (filter an address for the routes that hold it, a prefix for those that overlap it), probes (SLA: state=failing), health (CPU, memory and storage per device; min_percent keeps the devices at or above it), " +
 				"sensors (power supplies, fans, temperatures; state=bad), services (Linux and Windows services; state=stopped), tcp (the TCP port checks; state=failing), wireless (access points and clients), " +
-				"errors (the reads that failed at the last poll of each device, and why). `filter`: words that must all be in the row (case ignored). `devices`: words that must all be in the device's name, vendor, model or address. " +
+				"errors (the reads that failed at the last poll of each device, and why), subnets (each addressed interface with its subnet: prefix, address, interface, state; loopback and link-local left out). `filter`: words that must all be in the row (case ignored). `devices`: words that must all be in the device's name, vendor, model or address. " +
 				"The answer has rows, count (before the cut), truncated, the number of devices looked at, and partial (devices whose copy here lacks its long tables).",
 			props: []core.McpProp{{Name: "what", Typ: "string", Desc: "The kind of row.", Enum: nmsFleetWhat, Required: true},
 				{Name: "filter", Typ: "string", Desc: "Words that must all appear in the row (e.g. a MAC, an IP, a description, a VLAN)."},
