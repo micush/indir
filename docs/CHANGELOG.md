@@ -1,5 +1,21 @@
 # Changelog
 
+## [v387] - 2026-12-20 — Alerts: a device alert is one row, not one per node
+
+### Fixed
+- Alerts: a device on several gateways is polled by a node of each, and each node opened its own alert for what it found (a Meraki
+  access point offline showed twice). The copies of one device alert are now one row; its tooltip names the nodes. Acknowledge,
+  silence and resolve on it go to every node that holds a copy. Alerts of a node itself (its polls late, a node down) stay one to
+  a node. Where the copies differ, the row is acknowledged only when all are, silenced only when all are (until the earliest
+  ends), and opened at the earliest time.
+
+### Verified
+- The Alerts page drawn in Chromium with two nodes' alerts: the duplicates are one row; one Acknowledge sent a request to each
+  node. The release checks of CLAUDE.md.
+
+### Not verified
+- Not run against a real cluster.
+
 ## [v386] - 2026-12-20 — Subnets: no family selector, no Refresh
 
 ### Changed

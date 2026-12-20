@@ -552,13 +552,38 @@ async function alertsAll() {
     for (const a of v.alerts || []) out.alerts.push({ ...a, _addr: n.addr, _self: !!n.self, _node: nodeLabel(n.addr ? n : null) === "this node" ? v.node : nodeLabel(n) });
     for (const s of v.silences || []) out.silences.push({ ...s, _node: nodeLabel(n.addr ? n : null) === "this node" ? v.node : nodeLabel(n) });
   }
+  out.alerts = mergeAlerts(out.alerts);
   const rank = { critical: 0, warning: 1, info: 2 };
   out.alerts.sort((a, b) => (!!a.closed - !!b.closed) || ((rank[a.severity] ?? 3) - (rank[b.severity] ?? 3)) || b.opened - a.opened);
   if (asked >= (alertsAll.kept || 0)) { alertsAll.kept = asked; alertsAll.last = out; }   // a late answer to an older question is not kept
   return out;
 }
-// an alert action on the node that holds the alert
-const alertAction = (a, path, body) => api("POST", viaNode({ self: a._self !== false, addr: a._addr }, "/api/alerts/" + path), body, true);
+// A device that several nodes poll (it is on several gateways) is alerted on by each of them: the copies of one device alert are one row,
+// naming the nodes, and an action on it goes to every copy.  Alerts of a node itself (its polls late, a node down) stay one to a node.
+function mergeAlerts(list) {
+  const by = new Map(), out = [];
+  for (const a of list) {
+    const k = /^device_/.test(a.rule || "") && a.subject ? a.rule + "\u0000" + a.subject + "\u0000" + (a.closed ? 1 : 0) : "";
+    const one = { id: a.id, _addr: a._addr, _self: a._self, _node: a._node };
+    if (!k) { out.push(a); continue; }
+    const m = by.get(k);
+    if (!m) { const c = { ...a, _copies: [one] }; by.set(k, c); out.push(c); continue; }
+    m._copies.push(one);
+    m._node = m._copies.map((c) => c._node).join(", ");
+    m.opened = Math.min(m.opened, a.opened);
+    m.acked = m.acked && a.acked;
+    m.recovering = m.recovering && a.recovering;
+    m.silenced_until = m.silenced_until && a.silenced_until ? Math.min(m.silenced_until, a.silenced_until) : 0;
+    if (a._self && !m._self) { m._self = a._self; m._addr = a._addr; m.id = a.id; }
+  }
+  return out;
+}
+// an alert action on the node that holds the alert (on every node that holds a copy of it)
+async function alertAction(a, path, body) {
+  let r;
+  for (const c of a._copies || [a]) r = await api("POST", viaNode({ self: c._self !== false, addr: c._addr }, "/api/alerts/" + path), c === a ? body : { ...body, id: c.id }, true);
+  return r;
+}
 // Which devices each gateway lists (group id -> names), for the triangles in the Topology list; read again every minute, and at once
 // after the topology page saves (gatewayDevices.at = 0).
 async function gatewayDevices() {
