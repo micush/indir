@@ -1,5 +1,17 @@
 # Changelog
 
+## [v382] - 2026-12-20 — Subnets: a subnet opens its devices
+
+### Changed
+- Monitor ▸ Subnets: the Where column is gone (with thousands of devices in a subnet it made the table unmanageably wide). A row
+  opens the subnet: its devices, interfaces, addresses and gateways, in a list with a filter, pages and a CSV download of its own. A device there opens its Interfaces tab with that interface open.
+
+### Verified
+- The release checks of CLAUDE.md; `node --check`.
+
+### Not verified
+- Not run in a browser.
+
 ## [v381] - 2026-12-20 — Monitor ▸ Subnets
 
 ### Added
