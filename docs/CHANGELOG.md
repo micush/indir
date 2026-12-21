@@ -1,5 +1,18 @@
 # Changelog
 
+## [v393] - 2026-12-21 — The Flows, Logs and Configs links open the collector at its configured address
+
+### Fixed
+- The chart tiles and rows of a device's Flows and Logs tabs, and the menu on its Configs tab, opened the collector's web page on
+  the primary node of its cluster (the first node of its node list that answered), wherever you were. They now open the
+  address the collector is configured at (`https://address`, the port of its API) when its web interface answers there, so the
+  gateway you are on answers with its own node. A collector that does not serve the page on that address (an older one, or
+  "Also on the gateways' addresses" off) is linked to as before, by node. This covers FlowDirector, LogDirector and ConfigDirector;
+  it needs the collector to serve its page on the gateways' addresses (FlowDirector v89, LogDirector v84; ConfigDirector not checked).
+
+### Not verified
+- On a real cluster. The test answers a page on the configured address and a 404 on another; the gateways were not tried.
+
 ## [v392] - 2026-12-21 — ArubaOS-CX: the BFD sessions are read one by one, with no wait for the collection
 
 ### Changed

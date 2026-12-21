@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"fmt"
 	"net"
+	"net/http"
 	"net/netip"
 	"regexp"
 	"sort"
@@ -892,7 +893,8 @@ func collectorGUI(d device.Device) string {
 // port list_nodes gives (FlowDirector 19996, LogDirector 11154, ConfigDirector 11111).  The link is made to an IP address, not to a
 // name: a node calls itself by its host name, which need not resolve.  The address the collector has here comes first, then the
 // nodes' (the primary's before the others', then their addresses on the gateways); the first one that answers on that port is used.  (An address of one of its gateways
-// does not serve the web interface, so asking is the only way to know.)  The answer is kept for ten minutes, or one when nothing
+// serves the web interface only when the collector has "Also on the gateways' addresses" on, so asking is the only way to know.)
+// That address is tried first, on the port of the API, before any of this: see collectorGUINode.  The answer is kept for ten minutes, or one when nothing
 // answered.
 var (
 	guiMu    sync.Mutex
@@ -934,6 +936,16 @@ func collectorGUINode(ctx context.Context, rd device.CollectorReader, d device.D
 		return e.url
 	}
 	guiMu.Unlock()
+	// The address the collector is configured at is, on a cluster with gateways, an address of the gateway: the node that answers
+	// there is the one of the gateway the person is on (the network decides, as it does for the collector's API).  A collector that
+	// serves its web interface there (its "Also on the gateways' addresses" setting) is linked to by that address, on the port of
+	// its API; only when it does not is a node picked from the node list below.
+	if base := collectorGUI(d); base != "" && guiServes(ctx, base) {
+		guiMu.Lock()
+		guiCache[key] = guiEntry{base, time.Now()}
+		guiMu.Unlock()
+		return base
+	}
 	var nodes []string
 	port := 0
 	if v, err := rd.Read(ctx, "list_nodes", nil); err == nil {
@@ -980,6 +992,27 @@ func guiMembers(v any) (ips []string) {
 		}
 	}
 	return ips
+}
+
+// guiServes: the collector's web interface answers at base (https://host[:port], the address it is configured at): GET / is a page, not
+// the 404 of an API-only listener.  The certificate is not checked.  (Tests replace it.)
+var guiServes = func(ctx context.Context, base string) bool {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/", nil)
+	if err != nil {
+		return false
+	}
+	hc := &http.Client{
+		Transport:     &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, DisableKeepAlives: true},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	res, err := hc.Do(req)
+	if err != nil {
+		return false
+	}
+	defer res.Body.Close()
+	return res.StatusCode == http.StatusOK && strings.HasPrefix(res.Header.Get("Content-Type"), "text/html")
 }
 
 // guiPick gives https://IP:port for the first of hosts that answers there, else for the first that has an IP address.

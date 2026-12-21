@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -489,5 +490,51 @@ func TestGUIAnswers(t *testing.T) {
 	}
 	if realGUIAnswers(context.Background(), plain.Listener.Addr().String()) || realGUIAnswers(context.Background(), "127.0.0.1:1") {
 		t.Error("answered without TLS")
+	}
+}
+
+// The tests never reach a real address: the collector's own address serves no web interface unless a test says so.
+var realGUIServes = guiServes
+
+func init() { guiServes = func(context.Context, string) bool { return false } }
+
+// The address the collector is configured at is linked to when its web interface answers there (the gateway's address: the node of the
+// gateway the person is on answers); the node list is then not asked at all.
+func TestGUIOnTheConfiguredAddress(t *testing.T) {
+	serves := guiServes
+	t.Cleanup(func() { guiServes = serves })
+	guiServes = realGUIServes
+	page := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte("<html>flowdir</html>"))
+	}))
+	defer page.Close()
+	apiOnly := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) }))
+	defer apiOnly.Close()
+	addr := func(u string) device.Device {
+		h, p, _ := strings.Cut(strings.TrimPrefix(u, "https://"), ":")
+		port, _ := strconv.Atoi(p)
+		return device.Device{Name: "f" + p, Address: h, Port: port}
+	}
+	var mu sync.Mutex
+	var calls []string
+	var args []map[string]any
+	rd := topoCollector{fakeCollector{kind: "flow", mu: &mu, calls: &calls, args: &args}, nil}
+	guiMu.Lock()
+	guiCache = map[string]guiEntry{}
+	guiMu.Unlock()
+	d := addr(page.URL)
+	if got := collectorGUINode(context.Background(), rd, d); got != page.URL {
+		t.Errorf("a configured address that serves the page: %q, want %q", got, page.URL)
+	}
+	if len(calls) != 0 {
+		t.Errorf("the node list was asked although the configured address serves the page: %v", calls)
+	}
+	// an API-only listener (404 on /) is not linked to: the node list decides, as before
+	if guiServes(context.Background(), apiOnly.URL) {
+		t.Errorf("a 404 on / is not a web interface")
+	}
+	if !guiServes(context.Background(), page.URL) {
+		t.Errorf("a page is a web interface")
 	}
 }
