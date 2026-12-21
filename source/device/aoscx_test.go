@@ -532,3 +532,42 @@ func TestAOSCXNoInterfaces(t *testing.T) {
 		t.Fatalf("no error for no interfaces: %+v", ps)
 	}
 }
+
+// A switch that never answers for the BFD sessions of a VRF as one collection costs the routing read the part's time limit, not the
+// poll's: the sessions are then read one by one, and the parts after it are still read.
+func TestAOSCXRoutingBFDSessionsOneByOneWhenTheCollectionHangs(t *testing.T) {
+	old := routingPartCap
+	routingPartCap = 200 * time.Millisecond
+	defer func() { routingPartCap = old }()
+	const v = "/system/vrfs/default/"
+	d, st := cxStub(t, map[string]any{
+		"/system/vrfs?depth=1":                       J{"default": "/rest/v10.09/system/vrfs/default"},
+		v + "bfd_sessions?depth=3&selector=status":   cxDelay{d: 1500 * time.Millisecond, answer: J{}},
+		v + "bfd_sessions?depth=1":                   J{"s1": "/rest/v10.09/system/vrfs/default/bfd_sessions/s1"},
+		v + "bfd_sessions/s1?selector=status":        J{"state": "up"},
+		v + "bfd_sessions/s1?selector=configuration": J{"min_rx_interval": 300},
+		"/system/prefix_lists?depth=3":               J{"pl1": J{"name": "pl1"}},
+	})
+	drv, err := Open(d, cxCred)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t0 := time.Now()
+	rt, err := drv.(Router).Routing(context.Background())
+	if err != nil {
+		t.Fatalf("routing: %v", err)
+	}
+	if took := time.Since(t0); took > 1200*time.Millisecond {
+		t.Errorf("the read waited for the hanging request: %v", took)
+	}
+	b, _ := rt.Protocols["bfd_sessions_default"].(map[string]any)["s1"].(map[string]any)
+	if b["state"] != "up" || b["min_rx_interval"] != float64(300) {
+		t.Errorf("bfd sessions: %+v", rt.Protocols["bfd_sessions_default"])
+	}
+	if rt.Protocols["prefix_lists"] == nil {
+		t.Errorf("the part after the slow one was not read: %+v", rt.Protocols)
+	}
+	if !st.saw("bfd_sessions?depth=1") {
+		t.Errorf("the sessions were not listed")
+	}
+}

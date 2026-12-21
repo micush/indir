@@ -692,17 +692,30 @@ func (a *aoscx) Routing(ctx context.Context) (Routing, error) {
 	var late []LatePart
 	var lateErr error
 	rt, err := gather(parts, func(p string) (any, error) {
+		// a part that is one request (BFD sessions, static routes, route maps, prefix lists) is given routingPartCap: a request the
+		// switch never answers costs that, not the rest of the poll (it was 45 to 60 s and took the VRFs, route maps and prefix
+		// lists behind it with it).  The BGP and OSPF routers are many requests and keep the poll's own limit.
+		pctx, cancel := ctx, context.CancelFunc(func() {})
+		if !strings.Contains(p, "/bgp_routers") && !strings.Contains(p, "/ospf") {
+			pctx, cancel = context.WithTimeout(ctx, routingPartCap)
+		}
+		defer cancel()
 		var v any
 		var err error
 		switch {
 		case strings.Contains(p, "/bfd_sessions"): // the session state is a status attribute, the key and the timers configuration: both are read
-			v, err = a.getSel(ctx, strings.TrimSuffix(p, "&selector=status"), "status", "configuration")
+			base := strings.TrimSuffix(p, "?depth=3&selector=status")
+			v, err = a.getSel(pctx, strings.TrimSuffix(p, "&selector=status"), "status", "configuration")
+			if err != nil && ctx.Err() == nil && cxTimeout(err) {
+				// a switch with many sessions may not answer for all of them at once: they are then read one by one
+				v, err = a.bfdEach(ctx, base)
+			}
 		case strings.Contains(p, "/bgp_routers"):
-			v, err = a.routerTree(ctx, p, []string{"bgp_neighbors"})
+			v, err = a.routerTree(pctx, p, []string{"bgp_neighbors"})
 		case strings.Contains(p, "/ospf_routers") || strings.Contains(p, "/ospfv3_routers"):
-			v, err = a.routerTree(ctx, p, []string{"areas"}, []string{"ospf_interfaces", "ospfv3_interfaces"}, []string{"ospf_neighbors", "ospfv3_neighbors"})
+			v, err = a.routerTree(pctx, p, []string{"areas"}, []string{"ospf_interfaces", "ospfv3_interfaces"}, []string{"ospf_neighbors", "ospfv3_neighbors"})
 		default:
-			v, err = a.get(ctx, p)
+			v, err = a.get(pctx, p)
 		}
 		var ne net.Error
 		if err == nil || ctx.Err() != nil || !errors.As(err, &ne) || !ne.Timeout() {
@@ -718,6 +731,40 @@ func (a *aoscx) Routing(ctx context.Context) (Routing, error) {
 		err = &LateError{Parts: late, Err: lateErr}
 	}
 	return rt, err
+}
+
+// routingPartCap is the time a part of the routing read that is one request (the BFD sessions of a VRF, its static routes, the route maps) has.
+var routingPartCap = 15 * time.Second // a variable for the tests
+
+func cxTimeout(err error) bool {
+	var ne net.Error
+	return errors.As(err, &ne) && ne.Timeout()
+}
+
+// bfdEach reads the BFD sessions of a VRF one by one: the list of their names, then each at its own time limit.  It is the way
+// round a switch that does not answer for the whole collection; a session that is refused is left out, one that gets no answer
+// in time ends the read (the part is then late, as any other).
+func (a *aoscx) bfdEach(ctx context.Context, base string) (any, error) {
+	cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	list, err := a.get(cctx, base+"?depth=1")
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]any{}
+	for _, k := range cxKeys(list) {
+		mctx, stop := context.WithTimeout(cctx, 5*time.Second)
+		m, err := a.getSel(mctx, base+"/"+cxEsc(k), "status", "configuration")
+		stop()
+		if err != nil {
+			if isDeviceRefusal(err) {
+				continue
+			}
+			return nil, err
+		}
+		out[cxEsc(k)] = m
+	}
+	return out, nil
 }
 
 // latePartOf is the protocol and VRF a routing path reads: /system/vrfs/<vrf>/<protocol>_...

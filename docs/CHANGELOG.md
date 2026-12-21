@@ -1,5 +1,19 @@
 # Changelog
 
+## [v390] - 2026-12-21 — An Aruba switch that does not answer for one part no longer holds up the whole routing read
+
+### Fixed
+- ArubaOS-CX: the `routing` read of a switch whose default VRF never answered the BFD sessions request (`bfd_sessions?depth=3`) waited
+  for it until the poll ran out (45 to 60 s), lost the VRFs, route maps and prefix lists behind it, and marked the poll "not every
+  read ok" every 5 minutes. A part that is one request (BFD sessions, static routes, route maps, prefix lists) now has 15 seconds; the
+  BFD sessions of a VRF that gets no answer in that time are read one by one (the list, then each session with 5 seconds), and
+  the parts after it are read. The BGP and OSPF routers keep the poll's own limit.
+
+### Not verified
+- On a real switch. The stub in the tests hangs the collection and answers the sessions one by one; whether `nptxcoreswi03`
+  answers a list at depth 1 and a single session is not known. If it does not, the part is marked late (as before) after 15 s
+  plus the time the listing takes, and the Reads table shows which request it was.
+
 ## [v389] - 2026-12-21 — The device page shows which request makes a slow read slow
 
 ### Added
