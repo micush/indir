@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"indir/internal/core"
@@ -119,6 +120,7 @@ type AlertEngine struct {
 	st          *StatusServer // what the rules read
 	mg          *Mgmt
 	cnt         map[string][]cntPoint
+	phase       atomic.Value // what a round of checks is doing ("reading the state", "rules", "saving"): said when a list had to wait for the lock
 }
 
 func NewAlertEngine(stateDir, node string, cfg func() *core.AlertsConfig) *AlertEngine {
@@ -194,12 +196,19 @@ func (e *AlertEngine) Run(ctx context.Context) {
 
 // Tick makes one round of checks.
 func (e *AlertEngine) Tick() {
+	t0 := time.Now()
 	now := e.now()
 	var samples []alertSample
+	e.phase.Store("reading the state")
 	if e.sample != nil {
 		samples = e.sample(now)
 	}
+	read := time.Since(t0)
 	e.apply(now, samples)
+	e.phase.Store("")
+	if d := time.Since(t0); d >= time.Second { // a slow round is what makes the lists wait: the Log says where the time went
+		core.Warnf("alerts: a round of checks took %s: reading the state %s, the rules and saving %s", d.Round(time.Millisecond), read.Round(time.Millisecond), (d - read).Round(time.Millisecond))
+	}
 }
 
 type alertNote struct {
@@ -212,6 +221,7 @@ func (e *AlertEngine) apply(now time.Time, samples []alertSample) {
 	cfg := e.cfg()
 	var notes []alertNote
 	e.mu.Lock()
+	e.phase.Store("the rules")
 	seen := map[string]bool{}
 	if e.since.IsZero() {
 		e.since = now
@@ -273,8 +283,14 @@ func (e *AlertEngine) apply(now time.Time, samples []alertSample) {
 		}
 	}
 	e.trimLocked(now)
+	e.phase.Store("saving")
+	t0 := time.Now()
 	e.saveLocked()
+	if d := time.Since(t0); d >= 500*time.Millisecond {
+		core.Warnf("alerts: saving %s took %s (the lock is held meanwhile)", e.path, d.Round(time.Millisecond))
+	}
 	e.mu.Unlock()
+	e.phase.Store("notifying")
 	e.notify(cfg, notes)
 }
 
@@ -609,8 +625,13 @@ type AlertView struct {
 func (e *AlertEngine) View() AlertView {
 	now := e.now()
 	cfg := e.cfg()
+	t0 := time.Now()
+	holder, _ := e.phase.Load().(string)
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if d := time.Since(t0); d >= 500*time.Millisecond {
+		core.Warnf("alerts: a list waited %s for the alerts lock (a round of checks was: %s)", d.Round(time.Millisecond), core.FirstNonEmpty(holder, "not running when it began"))
+	}
 	v := AlertView{Node: e.node, Now: now.Unix(), Alerts: []Alert{}, Silences: []Silence{}}
 	for _, a := range e.alerts {
 		c := *a

@@ -704,12 +704,7 @@ func (a *aoscx) Routing(ctx context.Context) (Routing, error) {
 		var err error
 		switch {
 		case strings.Contains(p, "/bfd_sessions"): // the session state is a status attribute, the key and the timers configuration: both are read
-			base := strings.TrimSuffix(p, "?depth=3&selector=status")
-			v, err = a.getSel(pctx, strings.TrimSuffix(p, "&selector=status"), "status", "configuration")
-			if err != nil && ctx.Err() == nil && cxTimeout(err) {
-				// a switch with many sessions may not answer for all of them at once: they are then read one by one
-				v, err = a.bfdEach(ctx, base)
-			}
+			v, err = a.bfdSessions(pctx, strings.TrimSuffix(p, "?depth=3&selector=status"))
 		case strings.Contains(p, "/bgp_routers"):
 			v, err = a.routerTree(pctx, p, []string{"bgp_neighbors"})
 		case strings.Contains(p, "/ospf_routers") || strings.Contains(p, "/ospfv3_routers"):
@@ -741,19 +736,26 @@ func cxTimeout(err error) bool {
 	return errors.As(err, &ne) && ne.Timeout()
 }
 
-// bfdEach reads the BFD sessions of a VRF one by one: the list of their names, then each at its own time limit.  It is the way
-// round a switch that does not answer for the whole collection; a session that is refused is left out, one that gets no answer
-// in time ends the read (the part is then late, as any other).
-func (a *aoscx) bfdEach(ctx context.Context, base string) (any, error) {
-	cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	list, err := a.get(cctx, base+"?depth=1")
+// bfdOneByOneMax is how many BFD sessions a VRF may have to be read one by one; with more, the collection is read as one.
+var bfdOneByOneMax = 500
+
+// bfdSessions reads the BFD sessions of a VRF.  The list of their names is read first (it is cheap), then each session at its own
+// time limit: a switch that never answers for the whole collection (nptxcoreswi03's default VRF: 60 s of waiting every poll) answers
+// for the sessions one by one in a fraction of a second.  A VRF with more than bfdOneByOneMax sessions is read as one collection (a
+// request for each of them would be too many); a session that is refused is left out; one that gets no answer in time ends the read
+// (the part is then late, as any other).
+func (a *aoscx) bfdSessions(ctx context.Context, base string) (any, error) {
+	list, err := a.get(ctx, base+"?depth=1")
 	if err != nil {
 		return nil, err
 	}
+	keys := cxKeys(list)
+	if len(keys) > bfdOneByOneMax {
+		return a.getSel(ctx, base+"?depth=3", "status", "configuration")
+	}
 	out := map[string]any{}
-	for _, k := range cxKeys(list) {
-		mctx, stop := context.WithTimeout(cctx, 5*time.Second)
+	for _, k := range keys {
+		mctx, stop := context.WithTimeout(ctx, 5*time.Second)
 		m, err := a.getSel(mctx, base+"/"+cxEsc(k), "status", "configuration")
 		stop()
 		if err != nil {

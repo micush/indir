@@ -3,6 +3,7 @@ package device
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -533,21 +534,24 @@ func TestAOSCXNoInterfaces(t *testing.T) {
 	}
 }
 
-// A switch that never answers for the BFD sessions of a VRF as one collection costs the routing read the part's time limit, not the
-// poll's: the sessions are then read one by one, and the parts after it are still read.
-func TestAOSCXRoutingBFDSessionsOneByOneWhenTheCollectionHangs(t *testing.T) {
-	old := routingPartCap
-	routingPartCap = 200 * time.Millisecond
-	defer func() { routingPartCap = old }()
+// The BFD sessions of a VRF are read one by one (the list of names, then each session): a switch that never answers for the
+// collection as one costs nothing, and the parts after it are read.  A VRF with more sessions than the limit is read as a collection.
+func TestAOSCXRoutingBFDSessionsOneByOne(t *testing.T) {
 	const v = "/system/vrfs/default/"
-	d, st := cxStub(t, map[string]any{
-		"/system/vrfs?depth=1":                       J{"default": "/rest/v10.09/system/vrfs/default"},
-		v + "bfd_sessions?depth=3&selector=status":   cxDelay{d: 1500 * time.Millisecond, answer: J{}},
-		v + "bfd_sessions?depth=1":                   J{"s1": "/rest/v10.09/system/vrfs/default/bfd_sessions/s1"},
-		v + "bfd_sessions/s1?selector=status":        J{"state": "up"},
-		v + "bfd_sessions/s1?selector=configuration": J{"min_rx_interval": 300},
-		"/system/prefix_lists?depth=3":               J{"pl1": J{"name": "pl1"}},
-	})
+	answers := func() map[string]any {
+		return map[string]any{
+			"/system/vrfs?depth=1":                            J{"default": "/rest/v10.09/system/vrfs/default"},
+			v + "bfd_sessions?depth=3&selector=status":        cxDelay{d: 1500 * time.Millisecond, answer: J{}}, // never answered in time
+			v + "bfd_sessions?depth=3&selector=configuration": J{},
+			v + "bfd_sessions?depth=1":                        J{"s1": "/rest/v10.09/system/vrfs/default/bfd_sessions/s1", "s2": "/rest/v10.09/system/vrfs/default/bfd_sessions/s2"},
+			v + "bfd_sessions/s1?selector=status":             J{"state": "up"},
+			v + "bfd_sessions/s1?selector=configuration":      J{"min_rx_interval": 300},
+			v + "bfd_sessions/s2?selector=status":             J{"state": "down"},
+			v + "bfd_sessions/s2?selector=configuration":      J{"min_rx_interval": 500},
+			"/system/prefix_lists?depth=3":                    J{"pl1": J{"name": "pl1"}},
+		}
+	}
+	d, st := cxStub(t, answers())
 	drv, err := Open(d, cxCred)
 	if err != nil {
 		t.Fatal(err)
@@ -558,16 +562,33 @@ func TestAOSCXRoutingBFDSessionsOneByOneWhenTheCollectionHangs(t *testing.T) {
 		t.Fatalf("routing: %v", err)
 	}
 	if took := time.Since(t0); took > 1200*time.Millisecond {
-		t.Errorf("the read waited for the hanging request: %v", took)
+		t.Errorf("the read waited for the collection: %v", took)
 	}
-	b, _ := rt.Protocols["bfd_sessions_default"].(map[string]any)["s1"].(map[string]any)
-	if b["state"] != "up" || b["min_rx_interval"] != float64(300) {
+	bs, _ := rt.Protocols["bfd_sessions_default"].(map[string]any)
+	s1, _ := bs["s1"].(map[string]any)
+	s2, _ := bs["s2"].(map[string]any)
+	if len(bs) != 2 || s1["state"] != "up" || s1["min_rx_interval"] != float64(300) || s2["state"] != "down" {
 		t.Errorf("bfd sessions: %+v", rt.Protocols["bfd_sessions_default"])
 	}
 	if rt.Protocols["prefix_lists"] == nil {
-		t.Errorf("the part after the slow one was not read: %+v", rt.Protocols)
+		t.Errorf("the part after the BFD sessions was not read: %+v", rt.Protocols)
 	}
-	if !st.saw("bfd_sessions?depth=1") {
-		t.Errorf("the sessions were not listed")
+	if st.saw("bfd_sessions?depth=3") {
+		t.Errorf("the collection was asked for although the sessions were read one by one")
+	}
+
+	// more sessions than the limit: the collection is read as one (and a collection that is not answered in time is late)
+	old, oldCap := bfdOneByOneMax, routingPartCap
+	bfdOneByOneMax, routingPartCap = 1, 200*time.Millisecond
+	defer func() { bfdOneByOneMax, routingPartCap = old, oldCap }()
+	d, st = cxStub(t, answers())
+	drv, err = Open(d, cxCred)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = drv.(Router).Routing(context.Background())
+	var late *LateError
+	if !errors.As(err, &late) || len(late.Parts) != 1 || late.Parts[0].Protocol != "bfd" || !st.saw("bfd_sessions?depth=3") {
+		t.Errorf("a collection past the limit is read as one and late when it does not answer: %v", err)
 	}
 }

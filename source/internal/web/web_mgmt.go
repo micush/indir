@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"indir/internal/cluster"
 	"indir/internal/core"
@@ -146,7 +147,9 @@ func (w *WebServer) op(cmd string, query []string) func(http.ResponseWriter, *ht
 		if cmd == "versions.restore" || cmd == "cluster.promote" || cmd == "cluster.leave" || cmd == "cluster.join" || cmd == "update.apply" || cmd == "power.do" || cmd == "node.pause" || cmd == "node.rename" || cmd == "schedule.run" || cmd == "schedule.set" || cmd == "schedule.del" || strings.HasPrefix(cmd, "users.") && cmd != "users.list" {
 			core.Warnf("web: %q ran %s (from %s)", s.User, cmd, core.ClientIP(r))
 		}
+		t0 := time.Now()
 		data, err := w.Mg.Op(cmd, args, s.User)
+		slowStep(r, t0, "ran "+cmd)
 		if err != nil {
 			code := http.StatusUnprocessableEntity
 			if errors.Is(err, cluster.ErrNoVersion) {

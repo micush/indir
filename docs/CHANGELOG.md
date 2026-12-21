@@ -1,5 +1,31 @@
 # Changelog
 
+## [v392] - 2026-12-21 — ArubaOS-CX: the BFD sessions are read one by one, with no wait for the collection
+
+### Changed
+- The `routing` read of an ArubaOS-CX switch lists the BFD sessions of a VRF (cheap) and reads each one, instead of asking for the
+  whole collection (`bfd_sessions?depth=3`) first. v390 did this only after the collection had had its 15 seconds; on a switch
+  that never answers for the collection (nptxcoreswi03's default VRF) that wait, and a request that failed, were in every
+  `routing` read. A VRF with more than 500 sessions is still read as one collection. A session the switch refuses is left out;
+  one that gets no answer in 5 seconds ends the read, as any part that is late.
+
+### Not verified
+- On a real switch. The tests answer the sessions one by one and leave the collection unanswered; that nptxcoreswi03 answers each
+  session as quickly as the 0.5 s v390 spent on all of them is read from the Reads table, not tried.
+
+## [v391] - 2026-12-21 — The Log says where a slow page request spent its time
+
+### Added
+- The slow-request line in the Log (`web: slow request GET /api/alerts took 4.2s … steps: …`) now lists, for the requests that
+  take 100 ms or more of it: waiting for the web lock, asking the other nodes for a sign-in, checking the sign-in group, and
+  running the command itself. Before, `/api/alerts` showed `steps:` empty.
+- Alerts: a round of checks that takes a second or more says where it went (reading the state, the rules and saving), saving the
+  alerts file when it takes 500 ms or more, and a list that waited 500 ms or more for the alerts lock says what the round was doing.
+
+### Not verified
+- That any of this is the cause. On the reporting cluster one node (the one the GUI is used from) answers `/api/alerts`, `/api/config` and
+  the relays to the other nodes in 3 to 9 s in bursts, with the host at 8 % CPU. These lines are to show which part waits.
+
 ## [v390] - 2026-12-21 — An Aruba switch that does not answer for one part no longer holds up the whole routing read
 
 ### Fixed

@@ -579,16 +579,23 @@ func (w *WebServer) Lookup(r *http.Request) *Session {
 	}
 	pol := w.Policy.Load()
 	now := time.Now()
+	t0 := time.Now()
 	w.Mu.Lock()
+	slowStep(r, t0, "waited for the web lock")
 	key := SessKey(c.Value)
 	s := w.Sessions[key]
 	if s == nil {
 		w.Mu.Unlock()
 		// signed in on another node (the address moved to this one, or a node took over): ask the others for it
-		if s = w.adoptShared(key); s == nil {
+		t0 = time.Now()
+		s = w.adoptShared(key)
+		slowStep(r, t0, "asked the other nodes for the session")
+		if s == nil {
 			return nil
 		}
+		t0 = time.Now()
 		w.Mu.Lock()
+		slowStep(r, t0, "waited for the web lock")
 	}
 	if now.Sub(s.Last) > pol.SessionIdle() || now.Sub(s.Created) > sessionMaxAge {
 		delete(w.Sessions, key)
@@ -612,6 +619,7 @@ func (w *WebServer) Lookup(r *http.Request) *Session {
 	}
 
 	if recheck {
+		defer func(t0 time.Time) { slowStep(r, t0, "checked the sign-in group") }(time.Now())
 		var ok, ro bool
 		var err error
 		if s.sso {
@@ -642,6 +650,13 @@ func (w *WebServer) Lookup(r *http.Request) *Session {
 		w.Mu.Unlock()
 	}
 	return s
+}
+
+// slowStep notes in the request's trace (the "steps:" of the slow-request line in the Log) a part of it that took 100 ms or more.
+func slowStep(r *http.Request, since time.Time, what string) {
+	if time.Since(since) >= 100*time.Millisecond {
+		core.TraceFrom(r.Context()).Step(since, "%s", what)
+	}
 }
 
 func randToken() string {
