@@ -696,8 +696,10 @@ func (s *Service) read(ctx context.Context, d device.Device, c device.Credential
 		}
 		return false
 	}
-	start, stop := readTimer(nu)
-	defer stop()
+	ctx, ct := device.WithCallTimes(ctx) // what each request to the device takes, for the reads that are slow
+	start0, stop := readTimer(nu)
+	start := func(what string) { ct.Mark(what); start0(what) }
+	defer func() { stop(); noteCalls(nu, ct) }()
 	if len(d.PortChecks) > 0 {
 		start("port checks")
 	}

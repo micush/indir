@@ -1,5 +1,18 @@
 # Changelog
 
+## [v389] - 2026-12-21 — The device page shows which request makes a slow read slow
+
+### Added
+- Device ▸ Polling ▸ Reads: a read that took 3 seconds or more is followed by the requests it sent to the device, the slowest
+  first (up to 6 paths): how many, how long all together and the slowest one, how much came back, and how many failed or were
+  cut off by the poll's time limit. For an Aruba AOS-CX switch whose `routing` read takes 45 s this names the VRF and protocol
+  that takes the time. The lines of a read go when it runs again fast; a read that did not run in a poll keeps its lines.
+  Every driver that talks REST is covered (the timing is in the request code); drivers that run commands over SSH show the
+  read's time only.
+
+### Not verified
+- On a real switch. The request timing is tested against a local server; what the AOS-CX routing read spends its 45 s on is not known yet.
+
 ## [v388] - 2026-12-21 — Alert counts hold still when a node is slow to answer
 
 ### Fixed

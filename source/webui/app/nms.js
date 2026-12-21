@@ -1428,12 +1428,19 @@ VIEWS.devices = (() => {
     }
     case "Polling": {
       const top = h("div", {}), charts = h("div", { class: "hostcharts" });
-      const reads = Object.entries(sn.reads || {}).sort((a, b) => b[1].ms - a[1].ms), errs = sn.errors || {};
+      // a slow read is followed by the requests it sent (key "read › path"), the slowest first
+      const all = Object.entries(sn.reads || {}), errs = sn.errors || {};
+      const kids = (k) => all.filter(([, r]) => r.read === k).sort((a, b) => b[1].ms - a[1].ms);
+      const reads = all.filter(([, r]) => !r.read).sort((a, b) => b[1].ms - a[1].ms).flatMap((e) => [e, ...kids(e[0])]);
       const took = (ms) => (ms < 1000 ? ms + " ms" : (ms / 1000).toFixed(1) + " s");
+      const size = (b) => (b < 1024 ? b + " B" : b < 1048576 ? (b / 1024).toFixed(0) + " KB" : (b / 1048576).toFixed(1) + " MB");
       const why = (k) => errs[k] || (k === "l2" && sn.l2_err) || (k === "routes" && sn.routes_err) || "";
+      // what a request line says: how many were sent, the slowest, how much came back, how many failed or were cut off
+      const detail = (r) => r.n + (r.n === 1 ? " request" : " requests") + (r.n > 1 ? ", slowest " + took(r.max) : "") + ", " + size(r.bytes || 0) + (r.bad ? ", " + r.bad + " failed or cut off" : "");
+      const name = (k, r) => (r.read ? h("span", { class: "muted", title: k }, "↳ " + k.slice(r.read.length + 3)) : k);
       const cols = ["Read", "Took", "Last run", "Result"];
-      clear(el).append(top, charts, tableCard("Reads", cols, reads.map(([k, r]) => h("tr", {}, h("td", {}, k), h("td", { class: "num" }, took(r.ms)), h("td", {}, NMS.ago(r.at)), h("td", { class: why(k) ? "trunc bad" : "", title: why(k) }, why(k) || "ok"))),
-        () => [cols, ...reads.map(([k, r]) => [k, r.ms, new Date(r.at * 1000).toISOString(), why(k) || "ok"])], [1]));
+      clear(el).append(top, charts, tableCard("Reads", cols, reads.map(([k, r]) => h("tr", {}, h("td", {}, name(k, r)), h("td", { class: "num" }, took(r.ms)), h("td", {}, NMS.ago(r.at)), h("td", { class: why(k) || r.bad ? "trunc bad" : "", title: why(k) || (r.read ? detail(r) : "") }, why(k) || (r.read ? detail(r) : "ok")))),
+        () => [cols, ...reads.map(([k, r]) => [k, r.ms, new Date(r.at * 1000).toISOString(), why(k) || (r.read ? detail(r) : "ok")])], [1]));
       try {
         const r = (await api("GET", "/api/nms/series?device=" + encodeURIComponent(dev) + "&kind=poll&" + NMS.rangeQuery(kept.range))).data;
         if (!fresh()) return;

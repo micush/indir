@@ -69,10 +69,15 @@ func (e *statusError) Error() string {
 }
 
 // do sends one request and returns the body of a 2xx answer.  body is sent as is when it is []byte or string, else as
-// JSON.
-// do sends one request and returns the body of a 2xx answer.  body is sent as is when it is []byte or string, else as
-// JSON.
+// JSON.  When the context carries a CallTimes (WithCallTimes), the request's time, size and result are noted there.
 func (c *apiClient) do(ctx context.Context, method, path string, body any, hdr http.Header) ([]byte, error) {
+	t0 := time.Now()
+	out, err := c.send(ctx, method, path, body, hdr)
+	noteCall(ctx, method, path, time.Since(t0), len(out), err)
+	return out, err
+}
+
+func (c *apiClient) send(ctx context.Context, method, path string, body any, hdr http.Header) ([]byte, error) {
 	var rd io.Reader
 	ct := ""
 	switch b := body.(type) {

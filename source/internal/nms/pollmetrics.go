@@ -1,6 +1,8 @@
 package nms
 
 import (
+	"indir/device"
+	"maps"
 	"slices"
 	"time"
 )
@@ -25,6 +27,46 @@ type PollSample struct {
 type ReadStat struct {
 	MS int64 `json:"ms"`
 	At int64 `json:"at"`
+	// A line below a slow read: the requests to one path of the device that the read sent (N of them, Bytes of answer,
+	// Bad that failed or were cut off), MS being all of them added and Max the slowest.  Read is the read it belongs to.
+	Read  string `json:"read,omitempty"`
+	N     int    `json:"n,omitempty"`
+	Max   int64  `json:"max,omitempty"`
+	Bytes int64  `json:"bytes,omitempty"`
+	Bad   int    `json:"bad,omitempty"`
+}
+
+const (
+	slowRead   = 3000 // ms: a read that took this long or more is broken down into the requests it sent
+	slowShown  = 6    // how many requests (paths) are listed under one slow read
+	callPrefix = " › "
+)
+
+// noteCalls puts, under each read of this poll that was slow, the paths it spent its time on (Snapshot.Reads, key "read › path").
+// The lines a read had from its last run go away when it runs again (a read that is fast now has none); a read that did not run
+// in this poll keeps its lines, as it keeps its own time.
+func noteCalls(nu *Snapshot, ct *device.CallTimes) {
+	ran := map[string]bool{}
+	for k, r := range nu.Reads {
+		if r.Read == "" && r.At == nu.At {
+			ran[k] = true
+		}
+	}
+	for k, r := range nu.Reads {
+		if r.Read != "" && ran[r.Read] {
+			delete(nu.Reads, k)
+		}
+	}
+	add := map[string]ReadStat{}
+	for k := range ran {
+		if nu.Reads[k].MS < slowRead {
+			continue
+		}
+		for _, c := range ct.Top(k, slowShown) {
+			add[k+callPrefix+c.Path] = ReadStat{MS: c.MS, At: nu.At, Read: k, N: c.Calls, Max: c.MaxMS, Bytes: c.Bytes, Bad: c.Bad}
+		}
+	}
+	maps.Copy(nu.Reads, add)
 }
 
 func pollOf(sn *Snapshot) *PollSample {
