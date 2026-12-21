@@ -534,6 +534,7 @@ const alertMark = () => {
 // Alerts are kept by each node (about itself and the devices it polls), so the page and the mark ask every node and join the answers;
 // an action goes to the node that holds the alert.  Not in a cluster: this node's own.  The last answer is kept (alertsAll.last), so
 // that a view can draw at once and not wait for the slowest node.
+const ALERTS_HELD = 120000;   // how long a silent node's last alerts stay on the page (ms)
 const viaNode = (n, path) => (n.self ? path : "/api/proxy?node=" + encodeURIComponent(n.addr) + "&path=" + encodeURIComponent(path));
 async function alertsAll() {
   const asked = (alertsAll.asked || 0) + 1;
@@ -544,11 +545,21 @@ async function alertsAll() {
     const ac = new AbortController(), t = n.self ? 0 : setTimeout(() => ac.abort(), 4000);
     return api("GET", viaNode(n, "/api/alerts"), undefined, true, false, ac.signal).then((r) => ({ n, v: r.data })).catch((e) => ({ n, err: e.name === "AbortError" ? "no answer" : e.message })).finally(() => clearTimeout(t));
   }));
-  const ok = got.filter((x) => x.v);
+  // A node that misses one question keeps its last answer for a while: left out, its alerts would come and go with each poll and
+  // the counts would jump.  An answer older than ALERTS_HELD is dropped, so a node that is really gone leaves the list.
+  const held = (alertsAll.held = alertsAll.held || new Map());
+  for (const x of got) {
+    if (x.n.self) continue;
+    const h = held.get(x.n.addr);
+    if (x.v) held.set(x.n.addr, { v: x.v, at: Date.now() });
+    else if (h && Date.now() - h.at < ALERTS_HELD) x.old = h.v;
+  }
+  const ok = got.filter((x) => x.v || x.old);
   if (!ok.length) throw new Error((got[0] && got[0].err) || "no node answered");
   const first = ok.find((x) => x.n.self) || ok[0];
-  const out = { node: first.v.node, now: first.v.now, rules: first.v.rules, alerts: [], silences: [], down: got.filter((x) => !x.v).map((x) => ({ node: nodeLabel(x.n), error: x.err })), clustered: nodes.length > 1 };
-  for (const { n, v } of ok) {
+  const out = { node: first.v.node, now: first.v.now, rules: first.v.rules, alerts: [], silences: [], down: got.filter((x) => !x.v).map((x) => ({ node: nodeLabel(x.n), error: x.err + (x.old ? "; its last answer is shown" : "") })), clustered: nodes.length > 1 };
+  for (const { n, v: now, old } of ok) {
+    const v = now || old;
     for (const a of v.alerts || []) out.alerts.push({ ...a, _addr: n.addr, _self: !!n.self, _node: nodeLabel(n.addr ? n : null) === "this node" ? v.node : nodeLabel(n) });
     for (const s of v.silences || []) out.silences.push({ ...s, _node: nodeLabel(n.addr ? n : null) === "this node" ? v.node : nodeLabel(n) });
   }

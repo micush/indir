@@ -1,5 +1,17 @@
 # Changelog
 
+## [v388] - 2026-12-21 — Alert counts hold still when a node is slow to answer
+
+### Fixed
+- Monitor ▸ Alerts and the Dashboard ask every node for its alerts and left out any node that did not answer within 4 seconds,
+  so the counts jumped (12, 24, 12). A silent node's last answer is now kept for 2 minutes; the Log still names the node.
+
+### Not verified
+- On the reporting cluster. Why a node answers late or not at all is not known.
+
+### Changed
+- `TestSessionHoldsOnEveryNode` no longer fails at random on the timing of a session push (test only).
+
 ## [v387] - 2026-12-20 — Alerts: a device alert is one row, not one per node
 
 ### Fixed

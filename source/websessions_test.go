@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -66,7 +67,13 @@ func TestSessionHoldsOnEveryNode(t *testing.T) {
 		t.Fatalf("login %d", r.code)
 	}
 	c := cookie
-	waitSess(t, "the other node never had the session", func() bool { return b.ws.Lookup(reqWith(c)) != nil })
+	// the table itself is looked at: Lookup would ask the first node for a push that is still on its way
+	key := web.SessKey(strings.TrimPrefix(c, web.SessionCookie+"="))
+	waitSess(t, "the other node never had the session", func() bool {
+		b.ws.Mu.Lock()
+		defer b.ws.Mu.Unlock()
+		return b.ws.Sessions[key] != nil
+	})
 	if n := ba.fetches.Load(); n != 0 {
 		t.Fatalf("the pushed session was asked for %d times", n)
 	}
