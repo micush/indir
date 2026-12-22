@@ -1342,6 +1342,8 @@ VIEWS.devices = (() => {
             const r = await api("GET", "/api/nms/flows/interface?device=" + encodeURIComponent(dev) + "&interface=" + encodeURIComponent(ifn) + "&" + NMS.rangeQuery(kept.range));
             if (!fresh() || kept.ifSel !== ifn || !charts.isConnected) return;
             const part = (r.data.parts || []).find((x) => x.data && x.data.series);
+            const why = (r.data.parts || []).map((x) => x.note || x.error).filter(Boolean)[0];
+            if (!part && why) charts.append(h("p", { class: "hint", style: "grid-column: 1 / -1; margin: 0" }, "No Flows chart: " + why + "."));
             const ser = part && ((part.data.series || {}).series || []);
             const dirOf = (x) => ((x.group || {}).direction || "");
             const pick = (dir) => { const x = (ser || []).find((y) => dirOf(y) === dir); return x ? closedPts(x.points) : []; };

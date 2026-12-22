@@ -24,6 +24,7 @@ func (f ifFake) Read(ctx context.Context, tool string, args map[string]any) (any
 		return map[string]any{"rows": []any{
 			map[string]any{"group": map[string]any{"exporter": "10.0.0.1", "ifindex": "7", "direction": "in"}, "names": map[string]any{"interface": "1/1/1"}},
 			map[string]any{"group": map[string]any{"exporter": "10.0.0.1", "ifindex": "7", "direction": "out"}, "names": map[string]any{"interface": "1/1/1"}},
+			map[string]any{"group": map[string]any{"exporter": "10.0.0.1", "ifindex": "21"}, "names": map[string]any{"interface": "HundredGigE1/0/21"}},
 			map[string]any{"group": map[string]any{"exporter": "10.0.0.1", "ifindex": "9"}, "names": map[string]any{}}, // no name: unknown
 		}}, nil
 	}
@@ -84,6 +85,11 @@ func TestInterfaceFlows(t *testing.T) {
 	if len(top) != 1 {
 		t.Fatalf("the interface names are asked once, not %d times", len(top))
 	}
+	// the exporter writes the type in full, the device in short
+	rep, _ = s.InterfaceFlows(context.Background(), "sw1", "Hu1/0/21", 1000, 4600)
+	if rep.Parts[0].Data == nil || rep.Parts[0].Data.(map[string]any)["ifindex"] != "21" {
+		t.Fatalf("Hu1/0/21 is HundredGigE1/0/21: %+v", rep.Parts)
+	}
 	// a device that no exporter is: nothing
 	devs[0].Address = "10.9.9.9"
 	rep, _ = s.InterfaceFlows(context.Background(), "sw1", "1/1/1", 1000, 4600)
@@ -91,5 +97,11 @@ func TestInterfaceFlows(t *testing.T) {
 		if p.Data != nil {
 			t.Fatalf("no exporter is this device: %+v", p)
 		}
+	}
+}
+
+func TestIfKeyLongAndShort(t *testing.T) {
+	if ifKey("HundredGigE1/0/21") != ifKey("Hu1/0/21") || ifKey("Hu1/0/21") == ifKey("Hu1/0/22") {
+		t.Errorf("%q %q", ifKey("HundredGigE1/0/21"), ifKey("Hu1/0/21"))
 	}
 }

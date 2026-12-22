@@ -1,5 +1,21 @@
 # Changelog
 
+## [v398] - 2026-12-21 — The interface's Flows chart says why it is missing; AOS-CX ifIndex
+
+### Added
+- When an interface has no Flows chart although a FlowDirector is in the inventory, a line under its charts says why: no exporter of
+  the device is known to the FlowDirector, the device gave no ifIndex and the exporter names no interface that way (with the names
+  it does give, or "it sends ifIndex numbers only"), or there are no flows on that ifIndex in the range.
+- The ifIndex of a port is also read from an AOS-CX interface's status or configuration (`ifindex`), when the switch reports it.
+
+## [v397] - 2026-12-21 — The interface's Flows chart for ports whose exporter names them in full
+
+### Fixed
+- The Flows chart of an interface (v396) showed nothing for a port such as `Hu1/0/21`: the exporter names it `HundredGigE1/0/21`.
+  The names are now compared with the type written either way (Te/TenGigabitEthernet, Hu/HundredGigE, …), as the rest of the page does.
+- A port whose device gives its ifIndex (the IOS and other SNMP drivers) is asked for by that ifIndex, with no name needed.
+  An interface with no flows in the range is no longer returned as an empty series.
+
 ## [v396] - 2026-12-21 — The flows of an interface, among its charts
 
 ### Added

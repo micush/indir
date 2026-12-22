@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -52,7 +53,7 @@ func ifNames(ctx context.Context, rd device.CollectorReader, collector string, e
 			r, _ := x.(map[string]any)
 			g, _ := r["group"].(map[string]any)
 			n, _ := r["names"].(map[string]any)
-			name := strings.ToLower(str(n, "interface"))
+			name := ifKey(str(n, "interface"))
 			if name == "" || str(g, "ifindex") == "" {
 				continue
 			}
@@ -70,7 +71,8 @@ func ifNames(ctx context.Context, rd device.CollectorReader, collector string, e
 // InterfaceFlows is the traffic over time, in and out, that the FlowDirector clusters saw on one interface of a device from..to.
 // A part with no Data has nothing: no exporter of the device, no name that is this interface, or no flows in the range.
 func (s *Service) InterfaceFlows(ctx context.Context, name, ifname string, from, to int64) (CollectReply, error) {
-	want := strings.ToLower(strings.TrimSpace(ifname))
+	want := ifKey(ifname)
+	idx := portIfIndex(s, ctx, name, ifname) // the port's own ifIndex, when the device gave it: no name is needed then
 	return s.collect(ctx, name, "flow", func(ctx context.Context, rd device.CollectorReader, d device.Device, addrs []netip.Addr, _ []string) CollectorPart {
 		var part CollectorPart
 		l, err := list(ctx, rd, d.Name, "flow_exporters", "exporters")
@@ -84,16 +86,34 @@ func (s *Service) InterfaceFlows(ctx context.Context, name, ifname string, from,
 			part.Matched = append(part.Matched, str(e, "addr"))
 		}
 		if len(m) == 0 || want == "" {
+			part.Note = "no exporter of " + name + " is known to " + d.Name
 			return part
 		}
-		names, err := ifNames(ctx, rd, d.Name, part.Matched, to)
-		if err != nil {
-			part.Error = err.Error()
-			return part
-		}
-		e, ok := names[want]
-		if !ok {
-			return part
+		e := ifEntry{exporter: strings.Join(part.Matched, ","), index: idx}
+		if idx == "" {
+			names, err := ifNames(ctx, rd, d.Name, part.Matched, to)
+			if err != nil {
+				part.Error = err.Error()
+				return part
+			}
+			var ok bool
+			if e, ok = names[want]; !ok {
+				known := make([]string, 0, len(names))
+				for n := range names {
+					known = append(known, n)
+				}
+				sort.Strings(known)
+				if len(known) > 6 {
+					known = known[:6]
+				}
+				part.Note = "the device gave no ifIndex for " + ifname + ", and its exporter names no interface that way"
+				if len(known) > 0 {
+					part.Note += " (it names " + strings.Join(known, ", ") + ")"
+				} else {
+					part.Note += " (it names none: it sends ifIndex numbers only)"
+				}
+				return part
+			}
 		}
 		v, err := rd.Read(ctx, "flow_timeseries", map[string]any{"by": "interface", "exporter": e.exporter, "interface": e.index,
 			"from": fmt.Sprint(from), "to": fmt.Sprint(to)})
@@ -101,7 +121,46 @@ func (s *Service) InterfaceFlows(ctx context.Context, name, ifname string, from,
 			part.Error = err.Error()
 			return part
 		}
+		if m, _ := v.(map[string]any); m == nil || len(asList(m["series"])) == 0 { // no flows on it in this range
+			part.Note = "no flows on ifIndex " + e.index + " in this range"
+			return part
+		}
 		part.Data = map[string]any{"exporter": e.exporter, "ifindex": e.index, "series": v}
 		return part
 	})
+}
+
+func asList(v any) []any { l, _ := v.([]any); return l }
+
+// portIfIndex is the ifIndex a device gives for a port: the SNMP drivers' if_index, or the ifindex of an AOS-CX interface's status or
+// configuration.  "" when it gave none.
+func portIfIndex(s *Service, ctx context.Context, name, ifname string) string {
+	sn, _, _, _ := s.Device(ctx, name)
+	if sn == nil {
+		return ""
+	}
+	for _, p := range sn.Ports {
+		if p.Name != ifname {
+			continue
+		}
+		maps := []map[string]any{p.Properties}
+		for _, k := range []string{"status", "configuration"} {
+			if m, ok := p.Properties[k].(map[string]any); ok {
+				maps = append(maps, m)
+			}
+		}
+		for _, m := range maps {
+			for _, k := range []string{"if_index", "ifindex", "ifIndex"} {
+				if v, ok := m[k]; ok && v != nil {
+					if f, ok := v.(float64); ok {
+						return fmt.Sprint(int64(f))
+					}
+					if x := strings.TrimSpace(fmt.Sprint(v)); x != "" && x != "0" {
+						return x
+					}
+				}
+			}
+		}
+	}
+	return ""
 }

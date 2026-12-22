@@ -36,6 +36,7 @@ type CollectorPart struct {
 	Hidden    int      `json:"hidden,omitempty"`  // exporters or senders whose address the key's privacy level hides
 	Data      any      `json:"data,omitempty"`
 	Error     string   `json:"error,omitempty"`
+	Note      string   `json:"note,omitempty"` // why there is nothing to show, when there is nothing and it is no error
 }
 
 // CollectReply is the answer to a device's Flows or Logs.
