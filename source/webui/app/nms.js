@@ -1348,7 +1348,8 @@ VIEWS.devices = (() => {
         // can take a while), and only when the inventory has a FlowDirector.
         if (flowReq) {
           const ifn = ifn0, d0 = dev;
-          const alive = () => charts.isConnected && kept.ifSel === ifn && dev === d0;   // not fresh(): a refresh draws the charts again at once, and this one is drawn on the new ones
+          // Not charts.isConnected: a refresh draws the tab aside and swaps it in when it is done, so its charts are not on the page yet.
+          const alive = () => fresh() && kept.ifSel === ifn && dev === d0;
           let flowMake = null;
           const note = (t) => charts.append(h("p", { class: "hint ifflow", style: "grid-column: 1 / -1; margin: 0" }, "No Flows chart: " + t + "."));
           const paint = (data) => {
@@ -1381,9 +1382,10 @@ VIEWS.devices = (() => {
             c.classList.add("ifflow");
             charts.append(c);
           };
-          const draw = (data) => { try { paint(data); } catch (e) { note("it could not be drawn (" + (e && e.message || e) + ")"); } };
-          const r = await flowReq;
-          if (alive()) draw(r);
+          const draw = (data) => { try { if (data) paint(data); else note("FlowDirector did not answer"); } catch (e) { note("it could not be drawn (" + (e && e.message || e) + ")"); } };
+          // a refresh waits for it a moment only; a slower answer is drawn on the page when it comes (as long as it is still this drawing)
+          const r = await Promise.race([flowReq, new Promise((res) => setTimeout(() => res(undefined), 1500))]);
+          if (r !== undefined) { if (alive()) draw(r); } else flowReq.then((x) => { if (alive()) draw(x); });
         }
       } catch (e) { if (fresh()) fail(charts)(e); }
       return;

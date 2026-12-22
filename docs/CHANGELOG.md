@@ -1,5 +1,13 @@
 # Changelog
 
+## [v401] - 2026-12-21 — The Flows chart of an interface survives the refresh
+
+### Fixed
+- The Flows chart was drawn at the first opening and left out at every refresh. A refresh draws the tab aside and puts it on the page
+  when it is done, and the chart was only added to charts that were already on the page. It is now added to the drawing it belongs to
+  (the refresh waits for it at most 1.5 seconds; a slower answer is drawn when it comes), and when FlowDirector does not answer a
+  line says so.
+
 ## [v400] - 2026-12-21 — Click a chart for the large one, the large Flows chart for the flows
 
 ### Changed
