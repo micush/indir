@@ -1,5 +1,12 @@
 # Changelog
 
+## [v409] - 2026-12-22 — One memory chart on a device's Health tab
+
+### Changed
+- The memory was drawn twice on Devices ▸ a device ▸ Health: in "CPU and memory" and in "Memory use" beside the Memory table. The first is
+  now **CPU** alone; "Memory use" has every memory of the device, the swap included. A device that reports only an overall figure, with
+  nothing for "Memory use" to draw, still has its line with the CPU. Looked at in Chromium.
+
 ## [v408] - 2026-12-22 — A rebuilt node gets its chart history back
 
 ### Added

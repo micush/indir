@@ -1442,21 +1442,26 @@ VIEWS.devices = (() => {
       const useChart = (box, title, ser, names, none) => {
         const gx = NMS.grid(ser, pollS);
         const have = gx ? names.filter((n) => gx.col(n).some((v) => v >= 0)) : [];
-        if (!have.length) { clear(box).append(card(title, h("div", { class: "empty" }, none))); return; }
+        if (!have.length) { clear(box).append(card(title, h("div", { class: "empty" }, none))); return false; }
         const cls = ["t1", "t3", "t2", "t4", "t5", "t6", "t7", "t8"];
         clear(box).append(QCHARTS.lineChart(title, gx.d, have.slice(0, 8).map((n, k) => { const v = gx.col(n); return { label: n, cls: cls[k], values: v, text: (i) => NMS.pct(v[i]) }; }),
           { unit: "%", fixedMax: 100, axis: pctAxis, legend: true, legendBelow: true, pick: { sel: null } }));
+        return true;
       };
       const since = "Not enough samples in this range yet: each poll keeps it from v32 on.";
       try {
         const [hs, ss, ms, ds, us] = await Promise.all([series("health"), series("sensors"), series("memory"), disks.length ? series("storage") : null, series("uptime").catch(() => null)]);
         if (!fresh()) return;
-        useChart(memChart, "Memory use", ms, mems.map((m) => m.name || "memory"), since);
+        const memDrawn = useChart(memChart, "Memory use", ms, mems.map((m) => m.name || "memory"), since);
         if (disks.length) useChart(diskChart, "Storage use", ds, disks.map((d) => d.name), since);
         const g = NMS.grid(hs, pollS);
         if (g && ["cpu", "mem"].some((k) => g.col(k).some((v) => v >= 0))) {
           const cpu = g.col("cpu"), mem = g.col("mem");
-          charts.append(QCHARTS.lineChart("CPU and memory", g.d, [{ label: "CPU", cls: "t1", values: cpu, text: (i) => NMS.pct(cpu[i]) }, { label: "Memory", cls: "t3", values: mem, text: (i) => NMS.pct(mem[i]) }], { unit: "%", fixedMax: 100, axis: pctAxis }));
+          // the memory has its own chart beside its table; its line is drawn here only when that chart has nothing to show
+          const lines = [], some = (v) => v.some((x) => x >= 0);
+          if (some(cpu)) lines.push({ label: "CPU", cls: "t1", values: cpu, text: (i) => NMS.pct(cpu[i]) });
+          if (!memDrawn && some(mem)) lines.push({ label: "Memory", cls: "t3", values: mem, text: (i) => NMS.pct(mem[i]) });
+          if (lines.length) charts.append(QCHARTS.lineChart(lines.map((l) => l.label).join(" and ").replace("and M", "and m"), g.d, lines, { unit: "%", fixedMax: 100, axis: pctAxis }));
         }
         const gs = NMS.grid(ss, pollS), temps = sens.filter((s) => s.kind === "temperature" && s.reading != null).map((s) => s.name);
         if (gs && temps.length) {
