@@ -71,6 +71,8 @@ type BackupTarget struct {
 // BackupConfig is the "backup" block of the shared settings (Configure ▸ Backup).
 type BackupConfig struct {
 	Targets []BackupTarget `json:"targets,omitempty"`
+	// ExcludeCharts leaves the device charts' history (nms/series) out of the archives: most of their size, and kept on two nodes anyway.
+	ExcludeCharts bool `json:"exclude_charts,omitempty"`
 	// Password is what the archives of v184-v187 were sealed with.  It is no longer set or used for new archives; a restore
 	// tries it when an archive does not open without one.
 	Password string `json:"password,omitempty"`
@@ -199,7 +201,7 @@ func (c *BackupConfig) Validate() error {
 }
 
 func (c *BackupConfig) empty() bool {
-	return c == nil || (!c.Enabled && len(c.Targets) == 0 && c.Hours == 0 && c.At == "" && c.Password == "")
+	return c == nil || (!c.Enabled && len(c.Targets) == 0 && c.Hours == 0 && c.At == "" && c.Password == "" && !c.ExcludeCharts)
 }
 
 // ── the sealed stream ────────────────────────────────────────────────────────
@@ -383,7 +385,16 @@ type backupManifest struct {
 	Node    string `json:"node"`
 	Created string `json:"created"`
 	Conf    string `json:"conf"` // where the configuration file is in the archive
+	// NoCharts: made without the chart history.  A restore leaves the history that is on the node where it is.
+	NoCharts bool `json:"no_charts,omitempty"`
 }
+
+// backupCharts is where the chart history is in the state directory (internal/nms, Store); the rest of nms/ (the events, the billing
+// records, each device's latest state) is always in a backup.
+const backupCharts = "nms/series"
+
+// backupNoCharts is in the name of an archive that was made without the chart history, before the extension.
+const backupNoCharts = "-nocharts"
 
 const backupManifestName = "MANIFEST.json"
 const backupExternalConf = "_config/"
@@ -423,13 +434,18 @@ func tarAdd(tw *tar.Writer, name string, mode int64, data []byte, mod time.Time)
 
 // writeBackupArchive packs the state directory (and the configuration file, when it is somewhere else) into w, sealed.
 func writeBackupArchive(w io.Writer, password, stateDir, confFile, node string, now time.Time) (files int, err error) {
+	return writeBackup(w, password, stateDir, confFile, node, now, false)
+}
+
+// writeBackup is writeBackupArchive, without the chart history when noCharts is set.
+func writeBackup(w io.Writer, password, stateDir, confFile, node string, now time.Time, noCharts bool) (files int, err error) {
 	sw, err := newSealWriter(w, password)
 	if err != nil {
 		return 0, err
 	}
 	gz := gzip.NewWriter(sw)
 	tw := tar.NewWriter(gz)
-	man := backupManifest{Format: 1, Product: backupProduct, Version: Version(), Node: node, Created: now.UTC().Format(time.RFC3339), Conf: backupConfName}
+	man := backupManifest{Format: 1, Product: backupProduct, Version: Version(), Node: node, Created: now.UTC().Format(time.RFC3339), Conf: backupConfName, NoCharts: noCharts}
 	inside := false
 	if rel, err := filepath.Rel(stateDir, confFile); err == nil && !strings.HasPrefix(rel, "..") {
 		man.Conf, inside = filepath.ToSlash(rel), true
@@ -452,7 +468,7 @@ func writeBackupArchive(w io.Writer, password, stateDir, confFile, node string, 
 		if rel == "." {
 			return nil
 		}
-		if backupSkip(rel) {
+		if backupSkip(rel) || noCharts && rel == backupCharts {
 			if d.IsDir() {
 				return filepath.SkipDir
 			}
@@ -669,6 +685,18 @@ func installStaged(stage string, man *backupManifest, stateDir, confFile string)
 			return "", err
 		}
 	}
+	if man.NoCharts { // the history that was here comes back from what was set aside
+		from, to := filepath.Join(aside, filepath.FromSlash(backupCharts)), filepath.Join(stateDir, filepath.FromSlash(backupCharts))
+		if _, err := os.Stat(from); err == nil {
+			err := os.MkdirAll(filepath.Dir(to), 0o750)
+			if err == nil {
+				err = os.Rename(from, to)
+			}
+			if err != nil {
+				Warnf("backup: the chart history could not be put back (it is in %s): %v", from, err)
+			}
+		}
+	}
 	if strings.HasPrefix(man.Conf, backupExternalConf) { // the configuration file was outside the state directory
 		src := filepath.Join(stage, filepath.FromSlash(man.Conf))
 		if _, err := os.Stat(src); err == nil {
@@ -878,16 +906,20 @@ func (e *BackupEngine) NodeName() string {
 	return n
 }
 
-func (e *BackupEngine) fileName(t time.Time) string {
-	return e.NodeName() + "-" + t.Format("20060102-150405") + backupExt
+func (e *BackupEngine) fileName(t time.Time, noCharts bool) string {
+	kind := ""
+	if noCharts {
+		kind = backupNoCharts
+	}
+	return e.NodeName() + "-" + t.Format("20060102-150405") + kind + backupExt
 }
 
 func (e *BackupEngine) nameRe() *regexp.Regexp {
-	return regexp.MustCompile(`^` + regexp.QuoteMeta(e.NodeName()) + `-[0-9]{8}-[0-9]{6}` + regexp.QuoteMeta(backupExt) + `$`)
+	return regexp.MustCompile(`^` + regexp.QuoteMeta(e.NodeName()) + `-[0-9]{8}-[0-9]{6}(?:` + backupNoCharts + `)?` + regexp.QuoteMeta(backupExt) + `$`)
 }
 
 // anyNameRe matches the name of a backup of any node.
-var backupAnyRe = regexp.MustCompile(`^(.+)-([0-9]{8})-([0-9]{6})` + regexp.QuoteMeta(backupExt) + `$`)
+var backupAnyRe = regexp.MustCompile(`^(.+)-([0-9]{8})-([0-9]{6})(` + backupNoCharts + `)?` + regexp.QuoteMeta(backupExt) + `$`)
 
 func (e *BackupEngine) saveStatusLocked() {
 	if err := os.MkdirAll(e.Dir, 0o700); err != nil {
@@ -927,7 +959,8 @@ func (e *BackupEngine) Status() map[string]any {
 		}
 	}
 	sched := e.isScheduled()
-	out := map[string]any{"status": e.status, "targets": ts, "running": e.running, "node": e.NodeName(), "public_key": strings.TrimSpace(string(pub)), "enabled": sched}
+	out := map[string]any{"status": e.status, "targets": ts, "running": e.running, "node": e.NodeName(), "public_key": strings.TrimSpace(string(pub)), "enabled": sched,
+		"exclude_charts": c != nil && c.ExcludeCharts}
 	if c != nil && sched && !e.running {
 		if _, next := e.retryLocked(c); !next.IsZero() {
 			out["retry"] = next.Unix()
@@ -1230,14 +1263,14 @@ func (e *BackupEngine) backup(c *BackupConfig, targets []BackupTarget) error {
 	if err := os.MkdirAll(work, 0o700); err != nil {
 		return fail(err)
 	}
-	name := e.fileName(began)
+	name := e.fileName(began, c.ExcludeCharts)
 	local := filepath.Join(work, name)
 	defer os.Remove(local)
 	f, err := os.OpenFile(local, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
 		return fail(err)
 	}
-	files, err := writeBackupArchive(f, "", e.stateDir, e.confFile, e.NodeName(), began)
+	files, err := writeBackup(f, "", e.stateDir, e.confFile, e.NodeName(), began, c.ExcludeCharts)
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
@@ -1534,7 +1567,7 @@ func (e *BackupEngine) pendingSummary() map[string]any {
 		return nil
 	}
 	return map[string]any{"node": p.Manifest.Node, "created": p.Manifest.Created, "version": p.Manifest.Version, "files": p.Files, "by": p.By,
-		"same_node": strings.EqualFold(p.Manifest.Node, e.NodeName()), "newer": VersionGreater(p.Manifest.Version, Version()), "ready": p.Ready}
+		"same_node": strings.EqualFold(p.Manifest.Node, e.NodeName()), "newer": VersionGreater(p.Manifest.Version, Version()), "no_charts": p.Manifest.NoCharts, "ready": p.Ready}
 }
 
 // PrepareRestore opens the backup file with the password and keeps what is in it, checked, for the restart.
@@ -1632,9 +1665,10 @@ func ApplyPendingRestore(stateDir, confFile string) {
 
 // RemoteBackup is a backup file on a server.
 type RemoteBackup struct {
-	Name string `json:"name"`
-	Node string `json:"node"`
-	Time string `json:"time"`
+	Name     string `json:"name"`
+	Node     string `json:"node"`
+	Time     string `json:"time"`
+	NoCharts bool   `json:"no_charts,omitempty"` // made without the chart history
 }
 
 // ListRemote lists the backups of every node on a server (the page shows this node's own unless "All nodes" is ticked).
@@ -1659,7 +1693,7 @@ func (e *BackupEngine) ListRemote(t *BackupTarget, password string) ([]RemoteBac
 	for _, n := range all {
 		if m := backupAnyRe.FindStringSubmatch(n); m != nil {
 			ts, _ := time.ParseInLocation("20060102150405", m[2]+m[3], time.Local)
-			out = append(out, RemoteBackup{Name: n, Node: m[1], Time: ts.Format(time.RFC3339)})
+			out = append(out, RemoteBackup{Name: n, Node: m[1], Time: ts.Format(time.RFC3339), NoCharts: m[4] != ""})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name > out[j].Name })
@@ -1742,6 +1776,7 @@ func ShowBackupStatus(sock string) {
 		Running   bool         `json:"running"`
 		PublicKey string       `json:"public_key"`
 		Retry     int64        `json:"retry"`
+		NoCharts  bool         `json:"exclude_charts"`
 		Status    BackupStatus `json:"status"`
 		Targets   []struct {
 			Label  string             `json:"label"`
@@ -1760,6 +1795,9 @@ func ShowBackupStatus(sock string) {
 		return time.Unix(u, 0).Format("2006-01-02 15:04:05")
 	}
 	fmt.Printf("Backups:       %s\n", map[bool]string{true: "scheduled (a \"Back up this node\" task in --schedule)", false: "not scheduled: add a task with the action backup (--schedule-set)"}[v.Enabled])
+	if v.NoCharts {
+		fmt.Println("Chart history: left out of the backups (--backup-charts include)")
+	}
 	if v.Running {
 		fmt.Println("Running now:   yes")
 	}

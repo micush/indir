@@ -42,26 +42,31 @@ type queryMsg struct {
 	Ports  []string  `json:"ports,omitempty"`   // portchange: the ports
 	Value  string    `json:"value,omitempty"`   // portchange: the description to set
 	VLAN   int       `json:"vlan,omitempty"`    // portvlan: the access VLAN to set
+	Devs   []string  `json:"devs,omitempty"`    // days: the devices asked about
+	Day    string    `json:"day,omitempty"`     // day: which one (YYYY-MM-DD)
 	User   string    `json:"user,omitempty"`    // portchange, reboot: the account that asked, for the event
 }
 
 type queryReply struct {
-	Snap    *Snapshot              `json:"snap,omitempty"`
-	Snaps   []*Snapshot            `json:"snaps,omitempty"`
-	Samples []Sample               `json:"samples,omitempty"`
-	Events  []Event                `json:"events,omitempty"`
-	Costs   map[string]float64     `json:"costs,omitempty"` // costs: the seconds a poll takes, of the devices this node polls
-	Done    bool                   `json:"done,omitempty"`  // recheck: this node polls the device and has queued it
-	Owner   string                 `json:"owner,omitempty"` // who this node thinks polls the device (snap)
-	Dash    []dashPart             `json:"dash,omitempty"`  // dash: the Dashboard's figures of the devices this node keeps
-	Hits    []Hit                  `json:"hits,omitempty"`  // search: what this node found (search.go)
-	Fleet   []FleetDev             `json:"fleet,omitempty"` // fleet: what this node found (fleet.go)
-	Map     []MapData              `json:"map,omitempty"`   // map: what a drawing needs of each device (netmap.go)
-	Roll    map[string][]RollPoint `json:"roll,omitempty"`  // billing: the five-minute rollups of every billed interface, by bill|interface
-	Svcs    []device.Service       `json:"svcs,omitempty"`  // services: every service of the host, listed by the node that polls it
-	Err     string                 `json:"err,omitempty"`   // services and snmpwalk: why it could not be done
-	Text    string                 `json:"text,omitempty"`  // snmpwalk: the variables, one to a line
-	Chg     *ChangeReply           `json:"chg,omitempty"`   // portchange and reboot: what was done
+	Snap    *Snapshot                      `json:"snap,omitempty"`
+	Snaps   []*Snapshot                    `json:"snaps,omitempty"`
+	Samples []Sample                       `json:"samples,omitempty"`
+	Events  []Event                        `json:"events,omitempty"`
+	Costs   map[string]float64             `json:"costs,omitempty"` // costs: the seconds a poll takes, of the devices this node polls
+	Done    bool                           `json:"done,omitempty"`  // recheck: this node polls the device and has queued it
+	Owner   string                         `json:"owner,omitempty"` // who this node thinks polls the device (snap)
+	Dash    []dashPart                     `json:"dash,omitempty"`  // dash: the Dashboard's figures of the devices this node keeps
+	Hits    []Hit                          `json:"hits,omitempty"`  // search: what this node found (search.go)
+	Fleet   []FleetDev                     `json:"fleet,omitempty"` // fleet: what this node found (fleet.go)
+	Map     []MapData                      `json:"map,omitempty"`   // map: what a drawing needs of each device (netmap.go)
+	Roll    map[string][]RollPoint         `json:"roll,omitempty"`  // billing: the five-minute rollups of every billed interface, by bill|interface
+	Svcs    []device.Service               `json:"svcs,omitempty"`  // services: every service of the host, listed by the node that polls it
+	Err     string                         `json:"err,omitempty"`   // services and snmpwalk: why it could not be done
+	Text    string                         `json:"text,omitempty"`  // snmpwalk: the variables, one to a line
+	Chg     *ChangeReply                   `json:"chg,omitempty"`   // portchange and reboot: what was done
+	Days    map[string]map[string]dayCount `json:"days,omitempty"`  // days: the samples held, by device and day (Done: all is counted)
+	Blob    []byte                         `json:"blob,omitempty"`  // day: the samples, gzipped
+	Hour    bool                           `json:"hour,omitempty"`  // day: they are hourly ones
 	node    string
 }
 
@@ -225,6 +230,14 @@ func (s *Service) answer(m queryMsg) queryReply {
 			r.Done = true
 		}
 		s.mu.Unlock()
+	case "days": // the chart history another node looks for (refill.go)
+		r.Days, r.Done = s.Store.daysOf(m.Devs)
+	case "day":
+		b, hour, err := s.Store.dayBlob(m.Device, m.Day)
+		if err != nil {
+			r.Err = err.Error()
+		}
+		r.Blob, r.Hour = b, hour
 	case "overview": // what the Devices list and the Dashboard show of the devices this node keeps, in one answer
 		r.Snaps = s.Store.LightSnapshots()
 		r.Dash = s.dashCached() // never waited for: the caller gives this answer a few seconds only

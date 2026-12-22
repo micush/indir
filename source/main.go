@@ -127,6 +127,9 @@ the web GUI):
   Upgrade          --update-status  --update-history  --update-upload FILE
   Backup           --backup-status  --backup-now  --restore FILE [--restore-password-file F]
                    --backup-cluster   (every node keeps the backups of the others)
+                   --backup-charts exclude|include   (leave the device charts' history out of the backups, or not)
+                   --chart-copies   (whether this node has all the chart history that the other nodes have of its devices: look
+                                         on one node of a site before the other one is rebuilt)
                    --update-apply  --update-push all|ADDR,...
                    --update-cancel all|ADDR,...  --update-auto on|off
                    --update-repo URL|default   (where "fetch online" downloads from;
@@ -259,6 +262,8 @@ func main() {
 		backupNow    = fs.Bool("backup-now", false, "")
 		backupStat   = fs.Bool("backup-status", false, "")
 		backupClus   = fs.Bool("backup-cluster", false, "")
+		chartCopies  = fs.Bool("chart-copies", false, "")
+		backupCharts = fs.String("backup-charts", "", "")
 		cli          = registerCLIFlags(fs)
 	)
 	if err := fs.Parse(os.Args[1:]); err != nil {
@@ -311,6 +316,13 @@ func main() {
 	case *backupNow:
 		core.Op(*sock, "backup.run", nil)
 		fmt.Println("A backup has started on this node. See how it went with: indir --backup-status")
+		return
+	case *chartCopies:
+		showChartCopies(*sock)
+		return
+	case *backupCharts != "":
+		core.Op(*sock, "backup.charts", map[string]string{"charts": *backupCharts})
+		fmt.Println(map[string]string{"exclude": "The chart history is left out from each node's next backup on.", "include": "The chart history is in each node's next backup again."}[*backupCharts])
 		return
 	case *backupClus:
 		cluster.RunBackupCluster(*sock)

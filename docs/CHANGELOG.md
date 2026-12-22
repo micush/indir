@@ -1,5 +1,49 @@
 # Changelog
 
+## [v408] - 2026-12-22 — A rebuilt node gets its chart history back
+
+### Added
+- The chart history is kept on two nodes of a device's site, but the second copy began with each new poll: a node that was rebuilt, or away
+  for more than four hours, never got what was polled before, and it was on one node only from then on. Each node now looks at what the
+  others hold of the devices it keeps (a few minutes after the start, then hourly) and copies the days, or parts of days, it lacks. What it
+  has itself stays; samples are put together by their time and node, so nothing is there twice.
+- `indir --chart-copies` says whether a node has all that the others have: **look on one node of a site before the other is rebuilt**.
+  The Log says when copying starts and ends.
+- Copying stops while less than 1 GB or 5% of the disk is free, and says so. Not done with `nms_copies` 1, and a day that two other nodes
+  hold already is not copied to a third.
+
+### Good to know
+- Both copies are on nodes of the same site: a whole site lost is lost, unless the chart history is in the backups. The events are not
+  copied back (they are in every backup). Nodes on a version before this one are not asked; copying needs both nodes on it.
+
+### Verified
+- Race tests: a rebuilt node, two halves, damaged and foreign data, a node that goes away in the middle, a restart. Two clustered daemons:
+  12 days of 40 devices, all deleted on one node, came back in 77 seconds, every file the same as on the other.
+
+### Not verified
+- 90 days of hundreds of devices, and the load that makes on a WAN between nodes of one site.
+
+## [v407] - 2026-12-22 — Backups without the chart history, for who wants that
+
+### Added
+- Configure ▸ Backup ▸ **Exclude chart history** (`settings.backup.exclude_charts`, shared, off by default): from each node's next backup on,
+  the history behind the device charts (`nms/series`) is left out of the archives. Everything else stays in: settings, keys, events,
+  billing records, each device's latest state. Command line: `indir --backup-charts exclude|include`.
+- Such an archive has `-nocharts` in its name, is marked **no chart history** under its server and in the Restore list, and the restore's
+  question says so. Restoring one leaves the chart history that is on the node where it is. **Keep** counts both kinds alike.
+
+### Changed
+- Versions before this one do not list or remove archives named `-nocharts`, and refuse a configuration file that has `exclude_charts`:
+  upgrade every node before ticking the box, and untick it before going back.
+
+### Verified
+- Race tests, vet; two clustered daemons with real PAM and a real sshd: ticked in Chromium (dark and light), the setting reached both
+  nodes, a backup with and one without the history were made and listed, and one without was restored from the command line with the
+  node's chart history kept.
+
+### Not verified
+- How much smaller the archives of a large site become; the restore through the page up to the restart.
+
 ## [v406] - 2026-12-22 — Keeping fewer backups holds on every node at once
 
 ### Fixed

@@ -1284,6 +1284,7 @@ const backupForm = (bcfg, setSchedule) => {
       else stat.append(h("span", { class: "muted" }, "No backup yet"));
       const n = (s.remote || []).length;
       if (n) stat.append(h("span", { class: "muted", title: s.remote.slice().reverse().join("\n") }, " · " + n + " on the server"));
+      if (s.last_ok && /-nocharts\.netbak$/.test(s.last_file || "")) stat.append(h("span", { class: "muted" }, " · no chart history"));
       if (s.last_error && !(msg.className === "bad-text" && msg.textContent)) stat.append(h("span", { class: "bad-text" }, " · Failed: " + s.last_error));
     };
     tbody.append(tr, statRow);
@@ -1349,7 +1350,8 @@ const backupForm = (bcfg, setSchedule) => {
     finally { clusterBtn.disabled = false; clusterBtn.textContent = "Use the cluster nodes"; }
   });
   pickRow(null);
-  const bar = notSetting(h("div", { class: "toolbar tight" }, addBtn, testBtn, keyBtn, delBtn, ...(state.clustered ? [clusterBtn, clusterOut] : [])));
+  const noCharts = h("input", { type: "checkbox", checked: !!bcfg.exclude_charts });
+  const bar = h("div", { class: "toolbar tight" }, addBtn, testBtn, keyBtn, delBtn, ...(state.clustered ? [clusterBtn, clusterOut] : []), h("label", { class: "check bk-nocharts" }, noCharts, "Exclude chart history"));
   notSetting(keyForm);
   const table = h("div", { class: "scroll" }, h("table", { class: "tight bk-table" },
     h("thead", {}, h("tr", {}, BACKUP_COLS.map((c) => h("th", {}, c[1])))), tbody));
@@ -1404,7 +1406,7 @@ const backupForm = (bcfg, setSchedule) => {
     let files = [], myNode = "";
     const showFiles = () => {
       const mine = files.filter((f) => allIn.checked || f.node === myNode);
-      clear(list).append(...mine.map((f) => h("option", { value: f.name }, (allIn.checked ? f.node + " — " : "") + dateTime(f.time, { hour: "numeric", minute: "2-digit" }))));
+      clear(list).append(...mine.map((f) => h("option", { value: f.name }, (allIn.checked ? f.node + " — " : "") + dateTime(f.time, { hour: "numeric", minute: "2-digit" }) + (f.no_charts ? " (no chart history)" : ""))));
       list.hidden = !mine.length;
       allBox.hidden = !files.length;   // only once there is a list to widen
       lerr.textContent = mine.length ? "" : files.length ? "No backups of this node there: tick All nodes to see the others." : "No backups there.";
@@ -1451,7 +1453,7 @@ const backupForm = (bcfg, setSchedule) => {
         // one question; for another node's backup it is the "are you sure" one
         const newer = r.newer ? "\n\nIt was made by a newer version (" + r.version + ") than this node runs." : "";
         const ok = confirm(r.same_node
-          ? "Restore the backup of " + r.node + " made " + r.created + "?\n\nThis node's settings and keys are replaced and it restarts. The old ones are kept next to its state directory." + newer
+          ? "Restore the backup of " + r.node + " made " + r.created + "?\n\nThis node's settings and keys are replaced and it restarts. The old ones are kept next to its state directory." + (r.no_charts ? " The backup has no chart history: what this node has of it stays." : "") + newer
           : "Are you sure? This is a backup of " + r.node + " (made " + r.created + "), not of this node (" + (myNode || "this node") + ").\n\nThis node becomes " + r.node + ": its identity, keys and certificates, and it restarts. Do this only to replace " + r.node + " when it is gone, never while it is still running." + newer);
         if (!ok) throw new Error("");   // declined: drop what was opened
         await api("POST", "/api/backup/restore/apply", {});
@@ -1506,6 +1508,7 @@ const backupForm = (bcfg, setSchedule) => {
       const b = bcfg.password ? { password: bcfg.password } : {};   // the old archive password, kept to open old archives
       const ts = rows().map((tr) => tr._get()).filter((t) => Object.keys(t).length);
       if (ts.length) b.targets = ts;
+      if (noCharts.checked) b.exclude_charts = true;
       return Object.keys(b).length ? b : undefined;
     },
   };

@@ -81,6 +81,11 @@ type Service struct {
 	viewedAt  time.Time                                                                           // when a page last asked for the overview
 	fanFn     func(ctx context.Context, m queryMsg, to time.Duration) ([]queryReply, []NodeError) // tests: the cluster's answers
 
+	histMu   sync.Mutex // who rewrites the history's files of past days: the tidying, or refill.go
+	refillMu sync.Mutex
+	refill   CopiesStatus
+	askDay   func(ctx context.Context, p cluster.ClusterPeer, m queryMsg) (queryReply, error) // tests: another node's answer
+
 	cancel context.CancelFunc
 	base   context.Context // ends with Stop: what a read that has its own time limit hangs from
 	wg     sync.WaitGroup
@@ -142,6 +147,8 @@ func (s *Service) Start() {
 	s.started = s.now()
 	s.wg.Add(1)
 	go func() { defer s.wg.Done(); s.viewLoop(ctx) }()
+	s.wg.Add(1)
+	go func() { defer s.wg.Done(); s.refillLoop(ctx) }()
 	s.dashCached() // the dashboard's interface and traffic figures are worked out now, not when the page first asks (they took minutes after a start)
 	s.wg.Add(1)
 	go func() {
@@ -264,6 +271,8 @@ func (s *Service) tidy() {
 			}
 		}
 	}
+	s.histMu.Lock() // refill.go puts days in place
+	defer s.histMu.Unlock()
 	// first, so that a day past full detail has its hours before Tidy removes it
 	if err := s.Store.Summarize(); err != nil {
 		core.Warnf("nms: summarizing the history: %v", err)

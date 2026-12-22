@@ -730,3 +730,64 @@ func TestBackupMakesRoomBeforeTheUpload(t *testing.T) {
 		t.Fatalf("%d kept, %d cut short: %v", n, parts, srv.files)
 	}
 }
+
+// Without the chart history an archive has all the rest, says so in its name and to who restores it, and a restore leaves the
+// history that is on the node alone.
+func TestBackupWithoutChartHistory(t *testing.T) {
+	cfg := &BackupConfig{ExcludeCharts: true, Targets: []BackupTarget{{Host: "h", User: "u", Dir: "bk", Keep: 3}}}
+	e, srv, clock := newBackupRig(t, cfg)
+	writeTree(t, e.stateDir, map[string]string{"nms/series/sw1/2026-10-24.jsonl.gz": "OLD", "nms/snap/sw1.json": "SNAP", "nms/events.jsonl": "EV", "nms/billing/b/m": "BILL", "nms/seriesx": "X"})
+	var file string
+	run := backupSFTP
+	backupSFTP = func(ctx context.Context, tg *BackupTarget, dir, script, pw string) (string, error) {
+		for _, l := range strings.Split(script, "\n") {
+			if strings.HasPrefix(l, "put ") {
+				b, _ := os.ReadFile(strings.Trim(strings.Split(l, `" "`)[0][4:], `"`))
+				file = filepath.Join(t.TempDir(), "x.netbak")
+				os.WriteFile(file, b, 0o600)
+			}
+		}
+		return run(ctx, tg, dir, script, pw)
+	}
+	// both kinds count alike
+	for i := 0; i < 5; i++ {
+		cfg.ExcludeCharts = i > 2
+		*clock = clock.Add(24 * time.Hour)
+		if err := e.backup(cfg, cfg.Targets); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l, err := e.ListRemote(&cfg.Targets[0], "")
+	if err != nil || len(l) != 3 || !l[0].NoCharts || !l[1].NoCharts || l[2].NoCharts || l[0].Node != "ns1.example" || !strings.Contains(l[0].Name, "-nocharts") {
+		t.Fatalf("%v %+v", err, l)
+	}
+	if n, _ := mineOn(srv); n != 3 {
+		t.Fatalf("%d kept", n)
+	}
+	// newer history came since: it stays, the rest is the backup's
+	writeTree(t, e.stateDir, map[string]string{"nms/series/sw1/2026-10-25.jsonl": "NEW", "nms/events.jsonl": "LATER"})
+	p, err := e.PrepareRestore(file, "", "t")
+	if err != nil || p["no_charts"] != true {
+		t.Fatalf("%v %v", err, p)
+	}
+	if _, err := os.Stat(filepath.Join(pendingDir(e.stateDir), "data", "nms", "series")); err == nil {
+		t.Fatal("the chart history is in the backup")
+	}
+	if err := e.MarkReady(); err != nil {
+		t.Fatal(err)
+	}
+	ApplyPendingRestore(e.stateDir, e.confFile)
+	for f, want := range map[string]string{"nms/series/sw1/2026-10-24.jsonl.gz": "OLD", "nms/series/sw1/2026-10-25.jsonl": "NEW", "nms/snap/sw1.json": "SNAP", "nms/events.jsonl": "EV", "nms/billing/b/m": "BILL", "nms/seriesx": "X"} {
+		if b, _ := os.ReadFile(filepath.Join(e.stateDir, f)); string(b) != want {
+			t.Errorf("%s: %q, want %q", f, b, want)
+		}
+	}
+	// on a new node, from the command line, there is none to keep
+	state := filepath.Join(t.TempDir(), "new")
+	if man, _, err := restoreBackup(file, "", state, filepath.Join(state, "indir.conf")); err != nil || !man.NoCharts {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(state, "nms/snap/sw1.json")); string(b) != "SNAP" {
+		t.Fatal("not restored on the new node")
+	}
+}

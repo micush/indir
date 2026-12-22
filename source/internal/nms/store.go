@@ -146,6 +146,8 @@ type Store struct {
 	evSig   string
 	evAt    time.Time
 
+	days dayIndex // refill.go: how many samples there are of each day
+
 	lightMu   sync.Mutex // the short form of each snapshot, so that listing the devices reads none of them: kept when one is saved
 	light     map[string]lightEntry
 	lightLoad sync.Mutex // one reader of the files that have no short form yet (after a start); lightMu is not held meanwhile

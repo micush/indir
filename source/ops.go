@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"indir/internal/core"
+	"indir/internal/nms"
 )
 
 // Op is the single entry point the CLI uses (through the status socket) for
@@ -343,6 +344,11 @@ func (m *Mgmt) Op(cmd string, raw json.RawMessage, actor string) (any, error) {
 			return nil, err
 		}
 		return core.NetToolGetOpts(a.NetKind, a.QClient, o)
+	case "nms.copies": // the chart history's second copies, as this node last found them (internal/nms/refill.go)
+		if nms.Svc == nil {
+			return nil, errors.New("this node runs no poller")
+		}
+		return nms.Svc.CopiesStatus(), nil
 	case "portcheck.get":
 		return core.PortCheck(a.QClient, a.PPorts, a.PFam)
 	case "tlscheck.get":

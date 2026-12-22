@@ -63,6 +63,7 @@ func (m *Mgmt) backupOp(cmd string, raw json.RawMessage, actor string) (any, err
 		File     string   `json:"file"`
 		Source   string   `json:"source"` // "upload" or "server"
 		Keys     []string `json:"keys"`   // backup.provision: the backup keys of the nodes
+		Charts   string   `json:"charts"` // backup.charts: "include" or "exclude"
 	}
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &a); err != nil {
@@ -120,6 +121,26 @@ func (m *Mgmt) backupOp(cmd string, raw json.RawMessage, actor string) (any, err
 			res["connected"], res["test_error"] = false, terr.Error()
 		}
 		return res, nil
+	case "backup.charts": // the tick box "Exclude chart history", from the command line
+		if a.Charts != "include" && a.Charts != "exclude" {
+			return nil, errors.New("say include or exclude")
+		}
+		dc, _, err := m.LiveConfig()
+		if err != nil {
+			return nil, err
+		}
+		bc := dc.Settings.Backup.Clone()
+		if bc == nil {
+			bc = &core.BackupConfig{}
+		}
+		if bc.ExcludeCharts != (a.Charts == "exclude") {
+			bc.ExcludeCharts = a.Charts == "exclude"
+			dc.Settings.Backup = bc
+			if err := m.PutConfig(dc, actor, "backup: "+a.Charts+" the chart history"); err != nil {
+				return nil, err
+			}
+		}
+		return map[string]any{"ok": true}, nil
 	case "backup.cluster":
 		return m.BackupCluster(actor)
 	case "backup.provision":
