@@ -130,3 +130,24 @@ func TestInterfaceFlowsAnswerIsKeptHalfAMinute(t *testing.T) {
 		t.Fatalf("asked %d times", n)
 	}
 }
+
+func TestPortIfIndexFromFortiGateAndAOSCX(t *testing.T) {
+	s, err := NewService(nil, nil, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = s
+	for _, c := range []struct {
+		props map[string]any
+		want  string
+	}{
+		{map[string]any{"snmp-index": float64(13), "name": "port13"}, "13"},
+		{map[string]any{"status": map[string]any{"ifindex": float64(5)}}, "5"},
+		{map[string]any{"if_index": "7"}, "7"},
+		{map[string]any{"snmp-index": float64(0)}, ""},
+	} {
+		if got := ifIndexOf(c.props); got != c.want {
+			t.Errorf("%v: %q, want %q", c.props, got, c.want)
+		}
+	}
+}

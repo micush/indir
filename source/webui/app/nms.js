@@ -1351,7 +1351,7 @@ VIEWS.devices = (() => {
           // Not charts.isConnected: a refresh draws the tab aside and swaps it in when it is done, so its charts are not on the page yet.
           const alive = () => fresh() && kept.ifSel === ifn && dev === d0;
           let flowMake = null;
-          const note = (t) => charts.append(h("p", { class: "hint ifflow", style: "grid-column: 1 / -1; margin: 0" }, "No Flows chart: " + t + "."));
+          const note = () => {};   // no chart is all there is to say: nothing is written under the charts
           const paint = (data) => {
             for (const o of charts.querySelectorAll(".ifflow")) o.remove();
             if (!data) return;

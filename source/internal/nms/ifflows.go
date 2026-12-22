@@ -162,7 +162,7 @@ func (s *Service) interfaceFlows(ctx context.Context, name, ifname string, from,
 func asList(v any) []any { l, _ := v.([]any); return l }
 
 // portIfIndex is the ifIndex a device gives for a port: the SNMP drivers' if_index, or the ifindex of an AOS-CX interface's status or
-// configuration.  "" when it gave none.
+// configuration (ifindex), or a FortiGate interface's snmp-index.  "" when it gave none.
 func portIfIndex(s *Service, ctx context.Context, name, ifname string) string {
 	sn, _, _, _ := s.Device(ctx, name)
 	if sn == nil {
@@ -172,21 +172,27 @@ func portIfIndex(s *Service, ctx context.Context, name, ifname string) string {
 		if p.Name != ifname {
 			continue
 		}
-		maps := []map[string]any{p.Properties}
-		for _, k := range []string{"status", "configuration"} {
-			if m, ok := p.Properties[k].(map[string]any); ok {
-				maps = append(maps, m)
-			}
+		return ifIndexOf(p.Properties)
+	}
+	return ""
+}
+
+// ifIndexOf looks for the ifIndex among a port's properties and its status and configuration.
+func ifIndexOf(props map[string]any) string {
+	maps := []map[string]any{props}
+	for _, k := range []string{"status", "configuration"} {
+		if m, ok := props[k].(map[string]any); ok {
+			maps = append(maps, m)
 		}
-		for _, m := range maps {
-			for _, k := range []string{"if_index", "ifindex", "ifIndex"} {
-				if v, ok := m[k]; ok && v != nil {
-					if f, ok := v.(float64); ok {
-						return fmt.Sprint(int64(f))
-					}
-					if x := strings.TrimSpace(fmt.Sprint(v)); x != "" && x != "0" {
-						return x
-					}
+	}
+	for _, m := range maps {
+		for _, k := range []string{"if_index", "ifindex", "ifIndex", "snmp-index", "snmp_index"} {
+			if v, ok := m[k]; ok && v != nil {
+				if f, ok := v.(float64); ok && f > 0 {
+					return fmt.Sprint(int64(f))
+				}
+				if x := strings.TrimSpace(fmt.Sprint(v)); x != "" && x != "0" {
+					return x
 				}
 			}
 		}

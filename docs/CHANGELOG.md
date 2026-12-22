@@ -1,5 +1,17 @@
 # Changelog
 
+## [v403] - 2026-12-21 — The Flows chart of a FortiGate interface
+
+### Fixed
+- A FortiGate interface got no Flows chart: its exporter sends ifIndex numbers only, and the ifIndex was not looked for in what the
+  FortiGate gives. It is the interface's `snmp-index` (in its configuration), which is now used, as is the AOS-CX `ifindex`.
+
+## [v402] - 2026-12-21 — No words under an interface's charts
+
+### Changed
+- An interface that has no Flows chart shows nothing about it: the lines that said why (v398, v401) are gone. The chart is there when
+  FlowDirector has flows on the interface, and not otherwise.
+
 ## [v401] - 2026-12-21 — The Flows chart of an interface survives the refresh
 
 ### Fixed
