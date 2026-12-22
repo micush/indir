@@ -1930,7 +1930,9 @@ VIEWS.devices = (() => {
         if (!sel().includes(v.id)) { cfgSel[p.collector] = [v.id]; cfgAnchor[p.collector] = v.id; paintRows(); update(); }
         const list = sel();
         const gui = /^https:\/\/[^/?#\s]+$/.test(p.gui || "") ? [["ConfigDirector", () => window.open(p.gui + "/#backups/" + encodeURIComponent(p.backup), "_blank", "noopener")]] : [];
-        rowMenu([...(list.length > 1 ? [["Diff", () => showDiff()]] : [["View", () => showText(byId(list[0]), 0)]]), ...gui])(e);
+        // Backup: the ConfigDirector that holds the device pulls its configuration now; the list is drawn again when it is done
+        const name = dev, backup = [["Backup", async () => { await NMS.backupNow(name); if (dev === name && TABS[kept.tab] === "Configs") drawTab(); }]];
+        rowMenu([...(list.length > 1 ? [["Diff", () => showDiff()]] : [["View", () => showText(byId(list[0]), 0)]]), ...backup, ...gui])(e);
       };
       const update = () => {
         shown++;

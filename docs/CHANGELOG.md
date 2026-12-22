@@ -1,5 +1,16 @@
 # Changelog
 
+## [v394] - 2026-12-21 — Backup in the right-click menu of the Configs tab
+
+### Added
+- Device ▸ Configs: right-click a version, and the menu has **Backup** between **View** (or **Diff**) and **ConfigDirector**. It has the
+  ConfigDirector that holds the device back it up now (the same as Backup in the Topology menu), says in a message what happened
+  (a new version stored, no change, or why not), and draws the list again, so a new version shows at once. A read-only account
+  cannot start a backup, as before.
+
+### Not verified
+- Against a live ConfigDirector. The menu item and the request it sends are the ones the Topology menu already uses.
+
 ## [v393] - 2026-12-21 — The Flows, Logs and Configs links open the collector at its configured address
 
 ### Fixed
