@@ -145,8 +145,8 @@ const NMS = (() => {
   // Backup: the ConfigDirector that holds the device pulls its configuration now
   const backupNow = async (name) => {
     flash("Backing up " + name + "…");
-    try { flash((await api("POST", "/api/nms/backup?name=" + encodeURIComponent(name), {})).data.message); }
-    catch (e) { flash(e.message || String(e), true); }
+    try { const m = (await api("POST", "/api/nms/backup?name=" + encodeURIComponent(name), {})).data.message; flash(m); return m; }
+    catch (e) { flash(e.message || String(e), true); return null; }
   };
   return { flash, recheck, backupNow, bits, pct, num, perSec, ago, dur, when, statusOf, statusPill, statePill, stateClass, grid, rangeBar, rangeQuery, rangeSpan, customRange, eventsTable, open, memPct, localBox, useLocal, health, healthWhy, deviceMarks };
 })();
@@ -1930,8 +1930,25 @@ VIEWS.devices = (() => {
         if (!sel().includes(v.id)) { cfgSel[p.collector] = [v.id]; cfgAnchor[p.collector] = v.id; paintRows(); update(); }
         const list = sel();
         const gui = /^https:\/\/[^/?#\s]+$/.test(p.gui || "") ? [["ConfigDirector", () => window.open(p.gui + "/#backups/" + encodeURIComponent(p.backup), "_blank", "noopener")]] : [];
-        // Backup: the ConfigDirector that holds the device pulls its configuration now; the list is drawn again when it is done
-        const name = dev, backup = [["Backup", async () => { await NMS.backupNow(name); if (dev === name && TABS[kept.tab] === "Configs") drawTab(); }]];
+        // Backup: the ConfigDirector that holds the device pulls its configuration now.  The version is not always in the list at once (the
+        // node that answers the list may not have it yet: the versions spread between the nodes), so the list is asked again, a few times,
+        // until its newest version is another than the one shown, and drawn again then.
+        const name = dev, was = all.length ? all[0].id : "";
+        const backup = [["Backup", async () => {
+          const msg = await NMS.backupNow(name);
+          if (!msg) return;
+          const here = () => dev === name && TABS[kept.tab] === "Configs";
+          for (const wait of /new version/.test(msg) ? [0, 2000, 3000, 5000, 8000] : [0]) {
+            if (wait) await new Promise((r) => setTimeout(r, wait));
+            if (!here()) return;
+            try {
+              const rep = (await api("GET", "/api/nms/configs?device=" + encodeURIComponent(name))).data;
+              const part = (rep.parts || []).find((x) => x.collector === p.collector), vers = (part && part.data && part.data.versions) || [];
+              if (vers.length && vers[vers.length - 1].id !== was) break;
+            } catch (e) { /* asked again, or drawn as it is below */ }
+          }
+          if (here()) drawTab();
+        }]];
         rowMenu([...(list.length > 1 ? [["Diff", () => showDiff()]] : [["View", () => showText(byId(list[0]), 0)]]), ...backup, ...gui])(e);
       };
       const update = () => {

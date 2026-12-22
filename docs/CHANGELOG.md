@@ -1,5 +1,16 @@
 # Changelog
 
+## [v395] - 2026-12-21 — A backup started from the Configs menu shows in the list
+
+### Fixed
+- Right-click ▸ **Backup** on the Configs tab stored the version, but the list did not show it until the tab was left and
+  opened again: the ConfigDirector that answers the list may not have the version yet (it was stored on one node and spreads to the
+  others). The list is now asked again, up to four more times over about 18 seconds, until its newest version is another one, and then
+  drawn again. When the backup finds no change it is not asked again.
+
+### Not verified
+- Against a live ConfigDirector; the cause (a node that does not have the version yet) is read from how it behaves, not seen.
+
 ## [v394] - 2026-12-21 — Backup in the right-click menu of the Configs tab
 
 ### Added
