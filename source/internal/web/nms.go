@@ -60,8 +60,16 @@ func (w *WebServer) handleNMSDevices(rw http.ResponseWriter, r *http.Request, s 
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	rep := nms.Svc.Devices(ctx)
-	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"devices": rep.Devices, "node_errors": rep.Errors, "self": rep.Self,
-		"nodes": w.nmsNodeNames(), "poll_s": int(nms.Svc.PollEvery() / time.Second)}})
+	out := map[string]any{"node_errors": rep.Errors, "self": rep.Self, "nodes": w.nmsNodeNames(), "poll_s": int(nms.Svc.PollEvery() / time.Second)}
+	if q := r.URL.Query(); q.Has("have") { // a page: it says which list it has ("": none yet) and is sent what changed (devdelta.go)
+		if err := w.devToks.devicesAnswer(out, rep.Devices, q.Get("have")); err != nil {
+			core.JsonError(rw, http.StatusInternalServerError, err.Error())
+			return
+		}
+	} else {
+		out["devices"] = rep.Devices
+	}
+	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": out})
 }
 
 // GET /api/nms/dashboard: the Dashboard page (the whole cluster), with the node names for its poller column.

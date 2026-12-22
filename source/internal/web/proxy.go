@@ -31,7 +31,7 @@ type ProxyCtxKey struct{}
 // bundle) ask every node from wherever they are opened; the flow collector is gone (v7).  Every other page and action can be
 // driven on any node.
 var proxyLocal = []string{"/api/login", "/api/logout", "/api/session", "/api/sso", "/api/proxy",
-	"/api/clustercapture", "/api/clusterhost", "/api/tshoot/download", "/api/flow"}
+	"/api/clustercapture", "/api/clusterhost", "/api/alerts/all", "/api/tshoot/download", "/api/flow"}
 
 // proxyLocalExact are never relayed either, but only the path itself: /api/tshoot is the cluster-wide bundle, /api/tshoot/node
 // one node's part of it.

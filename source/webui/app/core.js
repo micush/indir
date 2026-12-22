@@ -536,18 +536,23 @@ const alertMark = () => {
 // that a view can draw at once and not wait for the slowest node.
 const ALERTS_HELD = 120000;   // how long a silent node's last alerts stay on the page (ms)
 const viaNode = (n, path) => (n.self ? path : "/api/proxy?node=" + encodeURIComponent(n.addr) + "&path=" + encodeURIComponent(path));
-async function alertsAll() {
-  const asked = (alertsAll.asked || 0) + 1;
-  alertsAll.asked = asked;
-  const nodes = state.clustered && state.nodes.length ? state.nodes : [{ addr: "", self: true }];
-  // a node that is rebooting must not hold the page: the others are waited for a few seconds only (and this node's own answer is not cut)
-  const got = await Promise.all(nodes.map((n) => {
-    const ac = new AbortController(), t = n.self ? 0 : setTimeout(() => ac.abort(), 4000);
-    return api("GET", viaNode(n, "/api/alerts"), undefined, true, false, ac.signal).then((r) => ({ n, v: r.data })).catch((e) => ({ n, err: e.name === "AbortError" ? "no answer" : e.message })).finally(() => clearTimeout(t));
-  }));
+// The node the page is on asks the others (GET /api/alerts/all): one answer, and a short one when nothing changed.
+// closed: the closed alerts too (only the lists that show them ask for those); fresh: ask the nodes now (after an action).
+async function alertsAll({ closed = false, fresh = false } = {}) {
+  const kinds = (alertsAll.kinds = alertsAll.kinds || {}), k = (kinds[closed] = kinds[closed] || { asked: 0, kept: 0, held: new Map() });
+  const asked = ++k.asked, prev = k.last;
+  const names = JSON.stringify(state.nodes.map((n) => [n.addr, n.hostname, n.self]));   // the rows say the nodes' names
+  const have = prev && !prev.down.length && k.names === names ? k.sig : "";
+  const r = (await api("GET", "/api/alerts/all?closed=" + (closed ? 1 : 0) + (fresh ? "&fresh=1" : "") + (have ? "&have=" + have : ""), undefined, true)).data;
+  if (r.same) {
+    const out = { ...prev, now: r.now };
+    if (asked >= k.kept) { k.kept = asked; k.last = out; if (!closed) alertsAll.last = out; }
+    return out;
+  }
+  const got = r.nodes.map((x) => ({ n: state.nodes.find((n) => n.addr === x.addr) || { addr: x.addr, hostname: x.name, self: !!x.self }, v: x.v, err: x.error }));
   // A node that misses one question keeps its last answer for a while: left out, its alerts would come and go with each poll and
   // the counts would jump.  An answer older than ALERTS_HELD is dropped, so a node that is really gone leaves the list.
-  const held = (alertsAll.held = alertsAll.held || new Map());
+  const held = k.held;
   for (const x of got) {
     if (x.n.self) continue;
     const h = held.get(x.n.addr);
@@ -557,7 +562,7 @@ async function alertsAll() {
   const ok = got.filter((x) => x.v || x.old);
   if (!ok.length) throw new Error((got[0] && got[0].err) || "no node answered");
   const first = ok.find((x) => x.n.self) || ok[0];
-  const out = { node: first.v.node, now: first.v.now, rules: first.v.rules, alerts: [], silences: [], down: got.filter((x) => !x.v).map((x) => ({ node: nodeLabel(x.n), error: x.err + (x.old ? "; its last answer is shown" : "") })), clustered: nodes.length > 1 };
+  const out = { node: first.v.node, now: first.v.now, rules: first.v.rules, alerts: [], silences: [], down: got.filter((x) => !x.v).map((x) => ({ node: nodeLabel(x.n), error: x.err + (x.old ? "; its last answer is shown" : "") })), clustered: r.nodes.length > 1 };
   for (const { n, v: now, old } of ok) {
     const v = now || old;
     for (const a of v.alerts || []) out.alerts.push({ ...a, _addr: n.addr, _self: !!n.self, _node: nodeLabel(n.addr ? n : null) === "this node" ? v.node : nodeLabel(n) });
@@ -566,8 +571,21 @@ async function alertsAll() {
   out.alerts = mergeAlerts(out.alerts);
   const rank = { critical: 0, warning: 1, info: 2 };
   out.alerts.sort((a, b) => (!!a.closed - !!b.closed) || ((rank[a.severity] ?? 3) - (rank[b.severity] ?? 3)) || b.opened - a.opened);
-  if (asked >= (alertsAll.kept || 0)) { alertsAll.kept = asked; alertsAll.last = out; }   // a late answer to an older question is not kept
+  if (asked >= k.kept) { k.kept = asked; k.last = out; k.sig = r.sig; k.names = names; if (!closed) alertsAll.last = out; }   // a late answer to an older question is not kept
   return out;
+}
+// The device list (GET /api/nms/devices), of which only the rows that changed since the last one are sent.  What it gives has every row; the
+// rows are shared between the views, so none of them may change one.
+async function devicesList() {
+  const kept = (devicesList.kept = devicesList.kept || new Map()), at = state.target || "", c = kept.get(at);
+  const r = await api("GET", "/api/nms/devices?have=" + (c ? c.tok : "")), d = r.data;
+  let rows = d.devices;
+  if (!rows) {
+    const now = new Map((d.changed || []).map((x) => [x.name, x]));
+    rows = c.rows.map((x) => now.get(x.name) || x);
+  }
+  kept.set(at, { tok: d.tok, rows });
+  return { ...r, data: { ...d, devices: rows.slice() } };
 }
 // A device that several nodes poll (it is on several gateways) is alerted on by each of them: the copies of one device alert are one row,
 // naming the nodes, and an action on it goes to every copy.  Alerts of a node itself (its polls late, a node down) stay one to a node.
@@ -747,7 +765,19 @@ function selectTab(id) {
 }
 
 // ── help: the "?" in the top right, a slide-out panel for the current page ──
-// Content is data in help.js (INDIR_HELP); this builds it with DOM calls only.
+// Content is data in help.js (INDIR_HELP); this builds it with DOM calls only.  help.js is a fifth of the GUI and is loaded the first
+// time the panel is opened.
+const HELP_SRC = "@@HELP@@";
+let helpLoading = null;
+const helpReady = () => typeof INDIR_HELP !== "undefined";
+function loadHelp() {
+  return helpLoading = helpLoading || new Promise((done, failed) => {
+    const s = h("script", { src: HELP_SRC });
+    s.addEventListener("load", () => (helpReady() ? done() : failed(new Error("help.js is not what was expected"))));
+    s.addEventListener("error", () => { s.remove(); failed(new Error("The help could not be loaded.")); });
+    document.head.append(s);
+  }).catch((e) => { helpLoading = null; throw e; });   // the next opening tries again
+}
 function richText(str) {
   const out = [];
   for (const part of String(str).split(/(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/)) {
@@ -869,6 +899,12 @@ function refreshHelp() {
   if (pn && pn.classList.contains("open")) fillHelp();
 }
 function fillHelp() {
+  if (!helpReady()) {
+    const say = (t) => { document.getElementById("help-title").textContent = "Help"; clear(document.getElementById("help-body")).append(h("p", {}, t)); };
+    say("Loading…");
+    loadHelp().then(refreshHelp, (e) => say(e.message));
+    return;
+  }
   const topic = helpTopicKey();
   const [t, kids] = helpBody(topic);
   document.getElementById("help-title").textContent = t;

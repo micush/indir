@@ -99,23 +99,29 @@ type alertTrack struct {
 
 // AlertEngine keeps the alerts of this node.
 type AlertEngine struct {
-	mu          sync.Mutex
-	path        string
-	node        string
-	cfg         func() *core.AlertsConfig
-	sample      func(now time.Time) []alertSample
-	now         func() time.Time
-	alerts      map[string]*Alert // by ID
-	tracks      map[string]*alertTrack
-	since       time.Time // the first round of checks since the daemon started
-	silences    []Silence
-	opened      uint64 // alerts opened, ever (an alert that comes back counts again)
-	send        func(h core.AlertWebhook, body []byte) error
-	mail        func(c core.AlertEmail, subject string, body mailBody) error // sends one alert mail (tests replace it)
-	mailQ       chan mailJob
-	mailOnce    sync.Once
-	mailMu      sync.Mutex // one message at a time: a burst of alerts is not a burst of connections
-	lastErr     time.Time
+	mu       sync.Mutex
+	path     string
+	node     string
+	cfg      func() *core.AlertsConfig
+	sample   func(now time.Time) []alertSample
+	now      func() time.Time
+	alerts   map[string]*Alert // by ID
+	tracks   map[string]*alertTrack
+	since    time.Time // the first round of checks since the daemon started
+	silences []Silence
+	opened   uint64 // alerts opened, ever (an alert that comes back counts again)
+	send     func(h core.AlertWebhook, body []byte) error
+	mail     func(c core.AlertEmail, subject string, body mailBody) error // sends one alert mail (tests replace it)
+	mailQ    chan mailJob
+	mailOnce sync.Once
+	mailMu   sync.Mutex // one message at a time: a burst of alerts is not a burst of connections
+	lastErr  time.Time
+
+	pendMu      sync.Mutex
+	pending     []byte     // the state as it is to be written
+	writeMu     sync.Mutex // one writer of the file; e.mu is not held
+	written     []byte     // what the file has (nil: not known yet)
+	saveErr     time.Time
 	lastMailErr time.Time
 	st          *StatusServer // what the rules read
 	mg          *Mgmt
@@ -151,7 +157,8 @@ func (e *AlertEngine) load() {
 	e.silences, e.opened = st.Silences, st.Opened
 }
 
-// saveLocked writes the state; the caller holds e.mu.
+// saveLocked takes down the state as it is to be written; the caller holds e.mu, and calls flush once it let go of it: the lists do not
+// wait for the disk.
 func (e *AlertEngine) saveLocked() {
 	var st struct {
 		Alerts   []*Alert  `json:"alerts"`
@@ -162,15 +169,47 @@ func (e *AlertEngine) saveLocked() {
 	for _, a := range e.alerts {
 		st.Alerts = append(st.Alerts, a)
 	}
-	sort.Slice(st.Alerts, func(i, j int) bool { return st.Alerts[i].Opened < st.Alerts[j].Opened })
+	// always in the same order, so that the same state is the same text
+	sort.Slice(st.Alerts, func(i, j int) bool {
+		if a, b := st.Alerts[i], st.Alerts[j]; a.Opened != b.Opened {
+			return a.Opened < b.Opened
+		} else {
+			return a.ID < b.ID
+		}
+	})
 	st.Silences = e.silences
 	b, err := json.Marshal(st)
-	if err == nil {
-		err = core.WriteAtomic(e.path, b, 0o600)
+	if err != nil {
+		core.Warnf("alerts: could not write down the alerts: %v", err)
+		return
 	}
-	if err != nil && time.Since(e.lastErr) > time.Hour {
-		e.lastErr = time.Now()
-		core.Warnf("alerts: could not save %s: %v", e.path, err)
+	e.pendMu.Lock()
+	e.pending = b
+	e.pendMu.Unlock()
+}
+
+// flush writes what saveLocked took down, when it is not what the file has already.  The newest state is the one written, whoever comes
+// first; a write that failed is tried again by the next round.
+func (e *AlertEngine) flush() {
+	e.writeMu.Lock()
+	defer e.writeMu.Unlock()
+	e.pendMu.Lock()
+	b := e.pending
+	e.pendMu.Unlock()
+	if b == nil || bytes.Equal(b, e.written) {
+		return
+	}
+	t0 := time.Now()
+	if err := core.WriteAtomic(e.path, b, 0o600); err != nil {
+		if time.Since(e.saveErr) > time.Hour {
+			e.saveErr = time.Now()
+			core.Warnf("alerts: could not save %s: %v", e.path, err)
+		}
+		return
+	}
+	e.written = b
+	if d := time.Since(t0); d >= 500*time.Millisecond {
+		core.Warnf("alerts: saving %s took %s", e.path, d.Round(time.Millisecond))
 	}
 }
 
@@ -283,13 +322,10 @@ func (e *AlertEngine) apply(now time.Time, samples []alertSample) {
 		}
 	}
 	e.trimLocked(now)
-	e.phase.Store("saving")
-	t0 := time.Now()
 	e.saveLocked()
-	if d := time.Since(t0); d >= 500*time.Millisecond {
-		core.Warnf("alerts: saving %s took %s (the lock is held meanwhile)", e.path, d.Round(time.Millisecond))
-	}
 	e.mu.Unlock()
+	e.phase.Store("saving")
+	e.flush()
 	e.phase.Store("notifying")
 	e.notify(cfg, notes)
 }
@@ -622,7 +658,10 @@ type AlertView struct {
 	Rules    []core.RuleView `json:"rules"`
 }
 
-func (e *AlertEngine) View() AlertView {
+// View is the list with the closed alerts.
+func (e *AlertEngine) View() AlertView { return e.view(true) }
+
+func (e *AlertEngine) view(closed bool) AlertView {
 	now := e.now()
 	cfg := e.cfg()
 	t0 := time.Now()
@@ -634,6 +673,9 @@ func (e *AlertEngine) View() AlertView {
 	}
 	v := AlertView{Node: e.node, Now: now.Unix(), Alerts: []Alert{}, Silences: []Silence{}}
 	for _, a := range e.alerts {
+		if a.Closed != 0 && !closed {
+			continue
+		}
 		c := *a
 		if c.Closed == 0 {
 			for _, s := range e.silences {
@@ -685,6 +727,7 @@ func (e *AlertEngine) find(id string) *Alert {
 
 // Ack sets or clears the acknowledgement of an open alert.
 func (e *AlertEngine) Ack(id string, ack bool, by string) error {
+	defer e.flush() // after the lock is let go
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	a := e.find(id)
@@ -707,6 +750,7 @@ func (e *AlertEngine) Silence(id string, minutes int, by string) error {
 	if minutes < 0 || minutes > 60*24*90 {
 		return errors.New("a silence lasts up to 90 days")
 	}
+	defer e.flush() // after the lock is let go
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	a := e.find(id)
@@ -744,6 +788,7 @@ func (e *AlertEngine) Resolve(id, by string) error {
 	e.saveLocked()
 	cfg := e.cfg()
 	e.mu.Unlock()
+	e.flush()
 	e.notify(cfg, notes)
 	return nil
 }

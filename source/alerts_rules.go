@@ -115,6 +115,7 @@ func (m *Mgmt) alertsOp(cmd string, raw json.RawMessage, actor string) (any, err
 	}
 	var a struct {
 		ID      string `json:"id"`
+		Closed  string `json:"closed"` // alerts.list: "0" leaves the closed ones out
 		Ack     bool   `json:"ack"`
 		Minutes int    `json:"minutes"`
 		Action  string `json:"action"`
@@ -131,7 +132,7 @@ func (m *Mgmt) alertsOp(cmd string, raw json.RawMessage, actor string) (any, err
 	ok := map[string]any{"ok": true}
 	switch cmd {
 	case "alerts.list":
-		return e.View(), nil
+		return e.view(a.Closed != "0"), nil
 	case "alerts.ack":
 		return ok, e.Ack(a.ID, a.Ack, actor)
 	case "alerts.silence":

@@ -146,8 +146,9 @@ type Store struct {
 	evSig   string
 	evAt    time.Time
 
-	lightMu sync.Mutex // the short form of each snapshot, so that listing the devices does not read them all again
-	light   map[string]lightEntry
+	lightMu   sync.Mutex // the short form of each snapshot, so that listing the devices reads none of them: kept when one is saved
+	light     map[string]lightEntry
+	lightLoad sync.Mutex // one reader of the files that have no short form yet (after a start); lightMu is not held meanwhile
 }
 
 type lightEntry struct {
@@ -310,7 +311,19 @@ func (s *Store) SaveSnapshot(sn *Snapshot) error {
 	if err := os.WriteFile(tmp, b, 0o640); err != nil {
 		return err
 	}
-	return os.Rename(tmp, p)
+	short := light(sn)
+	s.lightMu.Lock() // the rename and the note of it together: the short form always goes with the file that is there
+	defer s.lightMu.Unlock()
+	if err := os.Rename(tmp, p); err != nil {
+		return err
+	}
+	if fi, err := os.Stat(p); err == nil {
+		if s.light == nil {
+			s.light = map[string]lightEntry{}
+		}
+		s.light[dev] = lightEntry{mod: fi.ModTime(), size: fi.Size(), sn: short}
+	}
+	return nil
 }
 
 // LoadSnapshot reads the snapshot this node kept of a device (nil when there is none).
@@ -344,14 +357,49 @@ func (s *Store) Snapshots() []*Snapshot {
 	return out
 }
 
-// LightSnapshots is every snapshot this node kept, in the short form the lists and the other nodes are given (light).  A file is
-// read again only when it has changed.
-func (s *Store) LightSnapshots() []*Snapshot {
-	ents, _ := os.ReadDir(filepath.Join(s.dir, "snap"))
+// lightOf is the short form kept of a device, when it goes with the file as it is now.
+func (s *Store) lightOf(dev string, fi os.FileInfo) *Snapshot {
 	s.lightMu.Lock()
 	defer s.lightMu.Unlock()
-	keep := make(map[string]lightEntry, len(ents))
-	var out []*Snapshot
+	if c, ok := s.light[dev]; ok && c.mod.Equal(fi.ModTime()) && c.size == fi.Size() {
+		return c.sn
+	}
+	return nil
+}
+
+// loadLight reads a snapshot whose short form is not kept (the first list after a start, or a file something else wrote).
+func (s *Store) loadLight(dev string) *Snapshot {
+	s.lightLoad.Lock()
+	defer s.lightLoad.Unlock()
+	fi, err := os.Stat(filepath.Join(s.dir, "snap", dev+".json"))
+	if err != nil {
+		return nil
+	}
+	if c := s.lightOf(dev, fi); c != nil { // another list read it while this one waited
+		return c
+	}
+	sn := s.LoadSnapshot(dev)
+	if sn == nil {
+		return nil
+	}
+	short := light(sn)
+	s.lightMu.Lock()
+	defer s.lightMu.Unlock()
+	if now, err := os.Stat(filepath.Join(s.dir, "snap", dev+".json")); err == nil && now.ModTime().Equal(fi.ModTime()) && now.Size() == fi.Size() { // not saved again meanwhile
+		if s.light == nil {
+			s.light = map[string]lightEntry{}
+		}
+		s.light[dev] = lightEntry{mod: fi.ModTime(), size: fi.Size(), sn: short}
+	}
+	return short
+}
+
+// LightSnapshots is every snapshot this node kept, in the short form the lists and the other nodes are given (light).  The short
+// form is kept when a snapshot is saved, so no file is read for it but after a start.
+func (s *Store) LightSnapshots() []*Snapshot {
+	ents, _ := os.ReadDir(filepath.Join(s.dir, "snap"))
+	here := make(map[string]bool, len(ents))
+	out := make([]*Snapshot, 0, len(ents))
 	for _, e := range ents {
 		n, ok := strings.CutSuffix(e.Name(), ".json")
 		if !ok {
@@ -361,19 +409,25 @@ func (s *Store) LightSnapshots() []*Snapshot {
 		if err != nil {
 			continue
 		}
-		c, ok := s.light[n]
-		if !ok || !c.mod.Equal(fi.ModTime()) || c.size != fi.Size() {
-			sn := s.LoadSnapshot(n)
-			if sn == nil {
-				continue
-			}
-			c = lightEntry{mod: fi.ModTime(), size: fi.Size(), sn: light(sn)}
+		here[n] = true
+		sn := s.lightOf(n, fi)
+		if sn == nil {
+			sn = s.loadLight(n)
 		}
-		keep[n] = c
-		cp := *c.sn
-		out = append(out, &cp)
+		if sn != nil {
+			cp := *sn
+			out = append(out, &cp)
+		}
 	}
-	s.light = keep
+	s.lightMu.Lock()
+	defer s.lightMu.Unlock()
+	for n := range s.light { // what was taken away (one saved since the folder was read is still there)
+		if !here[n] {
+			if _, err := os.Stat(filepath.Join(s.dir, "snap", n+".json")); err != nil {
+				delete(s.light, n)
+			}
+		}
+	}
 	return out
 }
 
@@ -543,11 +597,17 @@ func (s *Store) LoadSnapshotLean(dev string) *Snapshot {
 }
 
 // SnapshotAt is the time of the snapshot this node kept of a device (0 when there is none).  The file is read and passed over, not
-// decoded: a copy that arrives every poll of every device was decoded whole to find this out.
+// decoded: a copy that arrives every poll of every device was decoded whole to find this out.  When the short form of it is kept
+// (it is, once this node saved it) the file is not read at all.
 func (s *Store) SnapshotAt(dev string) int64 {
 	dev, ok := devKey(dev)
 	if !ok {
 		return 0
+	}
+	if fi, err := os.Stat(filepath.Join(s.dir, "snap", dev+".json")); err != nil {
+		return 0
+	} else if c := s.lightOf(dev, fi); c != nil {
+		return c.At
 	}
 	b, err := os.ReadFile(filepath.Join(s.dir, "snap", dev+".json"))
 	if err != nil {

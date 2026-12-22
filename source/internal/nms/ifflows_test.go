@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync"
 	"testing"
+	"time"
 
 	"indir/device"
 	"indir/internal/core"
@@ -149,5 +150,30 @@ func TestPortIfIndexFromFortiGateAndAOSCX(t *testing.T) {
 		if got := ifIndexOf(c.props); got != c.want {
 			t.Errorf("%v: %q, want %q", c.props, got, c.want)
 		}
+	}
+}
+
+// The device's ports' ifIndexes are read from its snapshot once, not for every chart.
+func TestPortIfIndexIsKept(t *testing.T) {
+	s, err := NewService(nil, nil, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked := 0
+	port := func(n string, x float64) device.Port {
+		return device.Port{Interface: device.Interface{Name: n}, Properties: map[string]any{"snmp-index": x}}
+	}
+	sn := &Snapshot{Device: "fw1", At: 1, Ports: []device.Port{port("port13", 13), port("port14", 14)}}
+	s.fanFn = func(context.Context, queryMsg, time.Duration) ([]queryReply, []NodeError) {
+		asked++
+		return []queryReply{{Snap: sn}}, nil
+	}
+	for _, c := range [][2]string{{"port13", "13"}, {"port14", "14"}, {"port15", ""}, {"port13", "13"}} {
+		if got := portIfIndex(s, context.Background(), "fw1", c[0]); got != c[1] {
+			t.Errorf("%s: %q", c[0], got)
+		}
+	}
+	if asked != 1 {
+		t.Errorf("the snapshot was asked for %d times", asked)
 	}
 }

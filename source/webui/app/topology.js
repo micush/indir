@@ -1272,7 +1272,7 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
       const r = await api("GET", "/api/canvas");
       cv.view = r.data || [];
     } catch (ex) { if (ex.message === "unauthenticated") throw ex; }
-    try { const r = (await api("GET", "/api/nms/devices")).data || {}; cv.nms = r.devices || []; cv.nmsNodes = r.nodes || {}; } catch (ex) { if (ex.message === "unauthenticated") throw ex; cv.nms = []; }   // no poller here: the devices are drawn grey
+    try { const r = (await devicesList()).data || {}; cv.nms = r.devices || []; cv.nmsNodes = r.nodes || {}; } catch (ex) { if (ex.message === "unauthenticated") throw ex; cv.nms = []; }   // no poller here: the devices are drawn grey
     // not waited for: a slow node must not hold the drawing.  A change is drawn when it is heard.
     alertsAll().then(() => {
       const sig = JSON.stringify(Object.entries(alertsByDev()).map(([n, l]) => [n, l.map((a) => a.severity + a.message)]).sort());

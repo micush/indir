@@ -38,7 +38,23 @@ var (
 	ifMu      sync.Mutex
 	ifCache   = map[string]ifMap{} // collector + exporters
 	ifReplies = map[string]ifReply{}
+	ifIndexes = map[ifIndexKey]ifIndexEntry{}
 )
+
+const (
+	ifIndexLife = 10 * time.Minute
+	ifIndexNone = time.Minute
+)
+
+type ifIndexKey struct {
+	s   *Service
+	dev string
+}
+
+type ifIndexEntry struct {
+	at time.Time
+	by map[string]string // interface name -> ifIndex
+}
 
 // ifNames reads flow_top by interface for the exporters (the biggest 1000 of the last day) and keeps the names it knows.
 func ifNames(ctx context.Context, rd device.CollectorReader, collector string, exporters []string, now int64) (map[string]ifEntry, error) {
@@ -163,18 +179,37 @@ func asList(v any) []any { l, _ := v.([]any); return l }
 
 // portIfIndex is the ifIndex a device gives for a port: the SNMP drivers' if_index, or the ifindex of an AOS-CX interface's status or
 // configuration (ifindex), or a FortiGate interface's snmp-index.  "" when it gave none.
+//
+// The whole snapshot of a device is asked of every node to find them, so all its ports' are kept for ifIndexLife (a device may number
+// them anew when it restarts).  A device with none to give, or not polled yet, is asked again after ifIndexNone.
 func portIfIndex(s *Service, ctx context.Context, name, ifname string) string {
+	ifMu.Lock()
+	e, ok := ifIndexes[ifIndexKey{s, name}]
+	ifMu.Unlock()
+	life := ifIndexLife
+	if len(e.by) == 0 {
+		life = ifIndexNone
+	}
+	if ok && time.Since(e.at) < life {
+		return e.by[ifname]
+	}
 	sn, _, _, _ := s.Device(ctx, name)
 	if sn == nil {
 		return ""
 	}
+	e = ifIndexEntry{at: time.Now(), by: map[string]string{}}
 	for _, p := range sn.Ports {
-		if p.Name != ifname {
-			continue
+		if x := ifIndexOf(p.Properties); x != "" {
+			e.by[p.Name] = x
 		}
-		return ifIndexOf(p.Properties)
 	}
-	return ""
+	ifMu.Lock()
+	if len(ifIndexes) > 1000 {
+		ifIndexes = map[ifIndexKey]ifIndexEntry{}
+	}
+	ifIndexes[ifIndexKey{s, name}] = e
+	ifMu.Unlock()
+	return e.by[ifname]
 }
 
 // ifIndexOf looks for the ifIndex among a port's properties and its status and configuration.

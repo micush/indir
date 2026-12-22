@@ -1,7 +1,6 @@
 package web
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
@@ -134,16 +133,18 @@ type WebServer struct {
 
 	Policy atomic.Pointer[core.WebConfig] `json:"-"` // live: group, pam_service, session idle
 
-	Mu       sync.Mutex               `json:"-"`
-	Sessions map[string]*Session      `json:"-"` // by sessKey(cookie)
-	share    atomic.Pointer[shareBox] // how the sign-ins reach the other nodes (sessshare.go); nil: this node alone
-	missMu   sync.Mutex
-	missed   map[string]time.Time // cookies no node knew, not asked about again for a while
-	StateDir string               `json:"-"`
-	noSave   atomic.Bool
-	Fails    map[string]*core.FailRec `json:"-"`
-	lockSeen map[string]time.Time     // when a refusal for a locked-out address was last logged (one line a minute, not one per try)
-	LoginQ   chan struct{}            `json:"-"` // bounds the logins waiting for PAM
+	Mu         sync.Mutex               `json:"-"`
+	Sessions   map[string]*Session      `json:"-"` // by sessKey(cookie)
+	share      atomic.Pointer[shareBox] // how the sign-ins reach the other nodes (sessshare.go); nil: this node alone
+	alertsSeen alertsCache              // alertsall.go: what the other nodes said of their alerts a moment ago
+	devToks    devTokens                // devdelta.go: the device lists the open pages have
+	missMu     sync.Mutex
+	missed     map[string]time.Time // cookies no node knew, not asked about again for a while
+	StateDir   string               `json:"-"`
+	noSave     atomic.Bool
+	Fails      map[string]*core.FailRec `json:"-"`
+	lockSeen   map[string]time.Time     // when a refusal for a locked-out address was last logged (one line a minute, not one per try)
+	LoginQ     chan struct{}            `json:"-"` // bounds the logins waiting for PAM
 
 	sso      *ssoState
 	applyMu  sync.Mutex
@@ -387,16 +388,14 @@ func (w *WebServer) janitor(ctx context.Context) {
 
 func (w *WebServer) Handler() http.Handler {
 	mux := http.NewServeMux()
-	sub, _ := fs.Sub(WebFS, "webui")
-	static := http.FileServerFS(sub)
-	mux.Handle("GET /{$}", static)
-	mux.HandleFunc("GET /app/{file}", serveAppJS)
-	mux.Handle("GET /help.js", static)
+	mux.HandleFunc("GET /{$}", serveAsset)
+	mux.HandleFunc("GET /app/{file}", serveAsset)
+	mux.HandleFunc("GET /help.js", serveAsset)
 	mux.HandleFunc("GET /metrics", w.HandleMetrics)
 	mux.HandleFunc("/mcp", w.serveMCP) // the address decides (settings.mcp_acl); on a gateway address the MCP listener serves it (mcplisten.go), here only on the node's own
 	mux.HandleFunc("GET /api/metrics/dashboard.json", w.authed(w.handleMetricsFile("grafana-dashboard.json", "application/json", "indir-grafana-dashboard.json")))
 	mux.HandleFunc("GET /api/metrics/alerts.yml", w.authed(w.handleMetricsFile("prometheus-alerts.yml", "application/yaml", "indir-prometheus-alerts.yml")))
-	mux.Handle("GET /style.css", static)
+	mux.HandleFunc("GET /style.css", serveAsset)
 
 	mux.HandleFunc("POST /api/login", w.handleLogin)
 	mux.HandleFunc("GET /api/login/state", w.handleLoginState)
@@ -482,32 +481,6 @@ func secure(next http.Handler) http.Handler {
 		h.Set("Cache-Control", "no-store")
 		next.ServeHTTP(rw, r)
 	})
-}
-
-// appJS holds the GUI's scripts (webui/app/*.js) with the daemon's version put in where they say @@BUILD@@: a page left open
-// across an upgrade then knows it was loaded from an older daemon and reloads itself (see checkBuild in app/core.js).
-var appJS = sync.OnceValue(func() map[string][]byte {
-	out := map[string][]byte{}
-	es, _ := fs.ReadDir(WebFS, "webui/app")
-	for _, e := range es {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".js") {
-			continue
-		}
-		b, _ := fs.ReadFile(WebFS, "webui/app/"+e.Name())
-		out[e.Name()] = bytes.ReplaceAll(b, []byte("@@BUILD@@"), []byte(core.Version()))
-	}
-	return out
-})
-
-// serveAppJS answers GET /app/{file}.
-func serveAppJS(rw http.ResponseWriter, r *http.Request) {
-	b, ok := appJS()[r.PathValue("file")]
-	if !ok {
-		http.NotFound(rw, r)
-		return
-	}
-	rw.Header().Set("Content-Type", "text/javascript; charset=utf-8")
-	rw.Write(b)
 }
 
 type ctxKey struct{}

@@ -977,7 +977,7 @@ const alertsForm = (acfg) => {
   const sel = (opts, v) => h("select", {}, opts.map(([k, l]) => h("option", { value: k, selected: k === v }, l)));
   async function fill() {
     let rules;
-    try { rules = (await api("GET", "/api/alerts")).data.rules; } catch (e) { clear(rulesBox).append(h("div", { class: "hint" }, "The rules could not be read from this node: " + e.message)); return; }
+    try { rules = (await api("GET", "/api/alerts?closed=0")).data.rules; } catch (e) { clear(rulesBox).append(h("div", { class: "hint" }, "The rules could not be read from this node: " + e.message)); return; }
     const tbody = h("tbody", {});
     const GROUPS = [["gateways", "Gateways"], ["cluster", "Cluster"], ["devices", "Devices"], ["cfg", "Certificates and backups"], ["host", "Host"]];
     const groupOf = (r) => (r.go === "cfg_web" || r.go === "cfg_backup" ? "cfg" : r.go || "host");
@@ -1537,7 +1537,7 @@ const makeConfigView = (only) => {
     // the Login column of the devices table offers the names in the Logins table, as they stand now (unsaved rows too)
     const loginList = h("datalist", { id: "device-logins" });
     const nodeList = h("datalist", { id: "poll-nodes" }); // the cluster's nodes by host name, for the Poll from column
-    api("GET", "/api/nms/devices").then((r) => nodeList.replaceChildren(...Object.values(r.data.nodes || {}).filter(Boolean).sort().map((n) => h("option", { value: n })))).catch(() => {});
+    devicesList().then((r) => nodeList.replaceChildren(...Object.values(r.data.nodes || {}).filter(Boolean).sort().map((n) => h("option", { value: n })))).catch(() => {});
     ROW_TABLES.devices.onList = () => { let names = []; try { names = (devcreds.get().device_credentials || []).map((c) => c.name).filter(Boolean); } catch (_) { /* a row that is not finished */ } loginList.replaceChildren(...[...new Set(names)].sort().map((n) => h("option", { value: n }))); };
     // a login renamed in the Logins table: every device that used it under its old name takes the new one (this runs before the form saves)
     devcreds.el.addEventListener("change", () => {

@@ -1893,10 +1893,10 @@ VIEWS.devices = (() => {
           tableCard("Alerts", ["Severity", "Alert", "Message", "Opened", "State", "Seen"], rows, () => [["Severity", "Alert", "Message", "Opened", "State", "Seen"], ...mine.map((a) => [a.severity, a.title, a.message, when(a.opened), stateOf(a)[0], a.count || 1])], [5], "nmsalerts", false, h("label", { class: "nt-opt" }, closedBox, " Show closed"), kept.alertsClosed ? "No alerts for this device." : "No open alerts for this device."));
       };
       // what was last heard is shown at once; asking every node again can take seconds
-      const have = alertsAll.last;
+      const closed = !!kept.alertsClosed, have = alertsAll.last;
       if (have) show(have); else clear(el).append(h("div", { class: "empty" }, "Loading…"));
       try {
-        const v = await alertsAll();
+        const v = await alertsAll({ closed });
         if (fresh()) show(v);
       } catch (e) { if (fresh() && !have) fail(clear(el))(e); }
       return;
@@ -2061,7 +2061,7 @@ VIEWS.devices = (() => {
         clear(bad);
         await drawDevice(shownDev === dev && tabEls && body.contains(tabEls));
       } else {
-        const [r, al] = await Promise.all([api("GET", "/api/nms/devices"), alertsAll().catch(() => null)]);
+        const [r, al] = await Promise.all([devicesList(), alertsAll().catch(() => null)]);
         if (my !== seq) return;
         if (al) {   // the open alerts of every node, by the device they are about (the subject starts with its name)
           alerting = {};
@@ -2127,7 +2127,7 @@ VIEWS.events = (() => {
     busy++;
     const my = ++seq;
     try {
-      const [r, d] = await Promise.all([api("GET", "/api/nms/events?" + NMS.rangeQuery(kept.range) + "&max=5000"), api("GET", "/api/nms/devices").catch(() => null)]);
+      const [r, d] = await Promise.all([api("GET", "/api/nms/events?" + NMS.rangeQuery(kept.range) + "&max=5000"), devicesList().catch(() => null)]);
       if (my !== seq) return;
       const nodes = (d && d.data.nodes) || {};
       evs = r.data.events.map((e) => ({ ...e, nodeName: nodes[e.node] || e.node }));

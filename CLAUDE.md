@@ -39,6 +39,12 @@ they use (each internal package's `embed_test.go` loads `VERSION` and `webui/` f
 stay in `source/`. The files in `source/` that hold only `package main` and an "Emptied in v57" comment are the old files
 whose code moved, kept so a tree copied over an older one still builds (see Notes).
 
+**The GUI's files** are served by `internal/web/assets.go`: the links in `index.html` get `?v=HASH` and the browser keeps those for good, so
+a new file must be linked there (a script not in `index.html` needs its own mark, as `help.js` has `@@HELP@@` in `core.js`; it is loaded
+when the panel is first opened, so nothing else may use `INDIR_HELP`). `node --check` does not find a name that is not defined: run ESLint's
+`no-undef` over the scripts joined in the order of `index.html`. Views read alerts through `alertsAll()` and the device list through
+`devicesList()` (its rows are shared: never change one), not from the API.
+
 **The GUI's scripts** are `webui/app/`: `core.js` (state, the API, the drawing helpers, the shell, sign-in: what
 every page uses), one file per page (each adds its view to `VIEWS`; `dashboard.js` is the Dashboard, the start page; `topology.js` is Topology), and `boot.js`. They are
 classic scripts that share one global scope (no modules, no bundler), loaded in order by `index.html` with `boot.js` last;

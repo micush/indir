@@ -95,7 +95,7 @@ VIEWS.alerts = (() => {
       const chip = (id, label, n) => h("button", { type: "button", class: "achip" + (flt === id ? " on" : ""), onclick: () => { flt = flt === id && id !== "all" ? "all" : id; last = ""; draw(v); } }, label + (n != null ? " " + n : ""));
       const liveAll = v.alerts.filter((a) => !a.closed);
       const closedBox = h("input", { type: "checkbox", checked: showClosed });
-      closedBox.addEventListener("change", () => { showClosed = closedBox.checked; last = ""; draw(v); });
+      closedBox.addEventListener("change", () => { showClosed = closedBox.checked; last = ""; if (!showClosed) draw(v); alertsAll({ closed: showClosed }).then(draw, fail(status)); });
       const crit = open.filter((a) => a.severity === "critical" && !a.silenced_until && !a.acked).length;
       // the top: how it stands (the ring) and what is open, by kind, as tiles
       const live = open.filter((x) => !x.silenced_until), need = live.filter((x) => !x.acked);
@@ -127,9 +127,9 @@ VIEWS.alerts = (() => {
       cardTitle = h("h2", {}); cardBody = h("div", { class: "body" });
       card = h("div", { class: "card alertcard", hidden: true }, h("header", { class: "bar" }, cardTitle, h("span", { class: "grow" }), pg.el), cardBody);
       main.append(status, box, card);
-      try { draw(await alertsAll()); } catch (e) { fail(status)(e); }
+      try { draw(await alertsAll({ closed: showClosed })); } catch (e) { fail(status)(e); }
     },
-    async poll(force) { if (force) last = ""; draw(await alertsAll()); },
+    async poll(force) { if (force) last = ""; const c = showClosed, v = await alertsAll({ closed: c, fresh: !!force }); if (c === showClosed) draw(v); },
     poll_ms: 5000,
   };
 })();

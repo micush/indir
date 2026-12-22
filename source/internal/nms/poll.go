@@ -75,6 +75,9 @@ type Service struct {
 	flushing  bool
 	pvMu      sync.Mutex
 	pv        map[string]peerView                                                                 // overview.go: what the other nodes last said of their devices
+	pvAsk     map[string]*peerAsk                                                                 // the nodes being asked right now
+	viewKick  chan struct{}                                                                       // asks the background to ask them now
+	askFn     func(ctx context.Context, p cluster.ClusterPeer) (queryReply, error)                // tests: a node's overview
 	viewedAt  time.Time                                                                           // when a page last asked for the overview
 	fanFn     func(ctx context.Context, m queryMsg, to time.Duration) ([]queryReply, []NodeError) // tests: the cluster's answers
 
@@ -104,7 +107,7 @@ func NewService(sup *core.Supervisor, cl *cluster.Cluster, stateDir string) (*Se
 		return nil, err
 	}
 	s := &Service{sup: sup, cl: cl, Store: st, devs: map[string]*devState{}, owner: map[string]string{}, sem: make(chan struct{}, maxParallel),
-		now: time.Now, open: device.Open}
+		now: time.Now, open: device.Open, viewKick: make(chan struct{}, 1)}
 	s.members = s.clusterMembers
 	s.fetch = s.fetchFromPeers
 	s.myCost, s.costs, s.replica, s.outbox = map[string]float64{}, map[string]float64{}, map[string]string{}, map[string]*replBatch{}

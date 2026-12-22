@@ -24,7 +24,7 @@ func TestEveryPageRelays(t *testing.T) {
 		}
 	}
 	for _, p := range []string{"/api/login", "/api/logout", "/api/session", "/api/sso/start", "/api/proxy?node=x&path=/api/gateways",
-		"/api/tshoot", "/api/tshoot/download", "/api/clusterhost"} {
+		"/api/tshoot", "/api/tshoot/download", "/api/clusterhost", "/api/alerts/all?closed=0"} {
 		if ProxyAllowed("GET", p) == nil {
 			t.Errorf("%s was relayed", p)
 		}

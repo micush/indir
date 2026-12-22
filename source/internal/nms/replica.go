@@ -10,6 +10,7 @@ package nms
 // samples a device's oldest are dropped (the copy is a safety net, not a queue that grows without end).
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -38,6 +39,72 @@ type replBatch struct {
 	Samples map[string][]Sample  `json:"samples,omitempty"`
 	Snaps   map[string]*Snapshot `json:"snaps,omitempty"`
 	Events  []Event              `json:"events,omitempty"`
+
+	enc *replEnc // what was encoded to measure it: sent as it is (MarshalJSON), not encoded a second time
+}
+
+// replEnc is a message's content already encoded, in the pieces it was measured in.
+type replEnc struct {
+	samples map[string][][]byte // each piece a JSON list
+	snaps   map[string][]byte
+	events  [][]byte // each piece a JSON list
+}
+
+// MarshalJSON puts the message together from what was encoded when it was measured; a batch that was not measured is encoded as usual.
+func (b *replBatch) MarshalJSON() ([]byte, error) {
+	type plain replBatch
+	if b.enc == nil {
+		return json.Marshal((*plain)(b))
+	}
+	var out bytes.Buffer
+	from, _ := json.Marshal(b.From)
+	out.WriteString(`{"from":`)
+	out.Write(from)
+	list := func(parts [][]byte) { // lists joined into one
+		out.WriteByte('[')
+		n := 0
+		for _, p := range parts {
+			if len(p) <= 2 { // []
+				continue
+			}
+			if n > 0 {
+				out.WriteByte(',')
+			}
+			out.Write(p[1 : len(p)-1])
+			n++
+		}
+		out.WriteByte(']')
+	}
+	key := func(i int, k string) {
+		if i > 0 {
+			out.WriteByte(',')
+		}
+		j, _ := json.Marshal(k)
+		out.Write(j)
+		out.WriteByte(':')
+	}
+	if len(b.enc.samples) > 0 {
+		out.WriteString(`,"samples":{`)
+		for i, d := range sortedMapKeys(b.enc.samples) {
+			key(i, d)
+			list(b.enc.samples[d])
+		}
+		out.WriteByte('}')
+	}
+	if len(b.enc.snaps) > 0 {
+		out.WriteString(`,"snaps":{`)
+		for i, d := range sortedMapKeys(b.enc.snaps) {
+			key(i, d)
+			out.Write(b.enc.snaps[d])
+		}
+		out.WriteByte('}')
+	}
+	if len(b.enc.events) > 0 {
+		out.WriteString(`,"events":`)
+		list(b.enc.events)
+	}
+	out.WriteByte('}')
+	return out.Bytes(), nil
 }
 
 func (b *replBatch) empty() bool {
@@ -86,11 +153,21 @@ func warnLight(dev string, size, max int) {
 // switches are many times what one message may hold.
 func splitBatch(b *replBatch, max int) []*replBatch {
 	var out []*replBatch
+	eachPart(b, max, func(p *replBatch) { out = append(out, p) })
+	return out
+}
+
+// eachPart is splitBatch one message at a time: each is handed over as soon as it is full, with what was encoded to measure it, so that
+// only one message's worth is held encoded.
+func eachPart(b *replBatch, max int, give func(*replBatch)) {
 	var cur *replBatch
 	n := 0
 	next := func() {
-		cur, n = &replBatch{From: b.From, Samples: map[string][]Sample{}, Snaps: map[string]*Snapshot{}}, 0
-		out = append(out, cur)
+		if cur != nil {
+			give(cur)
+		}
+		cur, n = &replBatch{From: b.From, Samples: map[string][]Sample{}, Snaps: map[string]*Snapshot{},
+			enc: &replEnc{samples: map[string][][]byte{}, snaps: map[string][]byte{}}}, 0
 	}
 	next()
 	room := func(size int) {
@@ -99,12 +176,13 @@ func splitBatch(b *replBatch, max int) []*replBatch {
 		}
 		n += size
 	}
-	size := func(v any) int {
+	encode := func(v any) []byte { // nil: it cannot be encoded, so it cannot be sent at all
 		j, err := json.Marshal(v)
 		if err != nil {
-			return 0 // it cannot be sent at all; sending it says so
+			slog.Warn(fmt.Sprintf("nms: a copy for the second node could not be encoded: %v", err))
+			return nil
 		}
-		return len(j)
+		return j
 	}
 	devs := map[string]bool{}
 	for d := range b.Samples {
@@ -116,36 +194,44 @@ func splitBatch(b *replBatch, max int) []*replBatch {
 	for _, dev := range sortedMapKeys(devs) {
 		for q := b.Samples[dev]; len(q) > 0; {
 			k := len(q)
-			sz := size(q[:k])
-			for sz > max && k > 1 {
+			j := encode(q[:k])
+			for len(j) > max && k > 1 {
 				k /= 2
-				sz = size(q[:k])
+				j = encode(q[:k])
 			}
-			room(sz)
-			cur.Samples[dev] = append(cur.Samples[dev], q[:k]...)
+			if j != nil {
+				room(len(j))
+				cur.Samples[dev] = append(cur.Samples[dev], q[:k]...)
+				cur.enc.samples[dev] = append(cur.enc.samples[dev], j)
+			}
 			q = q[k:]
 		}
 		if sn := b.Snaps[dev]; sn != nil {
-			sz := size(sn)
-			if sz > max { // one device too big by itself: its copy goes without what the pages do not show (the interfaces' properties)...
-				warnLight(dev, sz, max)
+			j := encode(sn)
+			if len(j) > max { // one device too big by itself: its copy goes without what the pages do not show (the interfaces' properties)...
+				warnLight(dev, len(j), max)
 				sn = lean(sn)
-				if sz = size(sn); sz > max { // ...and if that is not enough, without the long tables
+				if j = encode(sn); len(j) > max { // ...and if that is not enough, without the long tables
 					sn = light(sn)
-					sz = size(sn)
+					j = encode(sn)
 				}
 			}
-			room(sz)
-			cur.Snaps[dev] = sn
+			if j != nil {
+				room(len(j))
+				cur.Snaps[dev], cur.enc.snaps[dev] = sn, j
+			}
 		}
 	}
 	for ev := b.Events; len(ev) > 0; {
 		k := min(len(ev), 500)
-		room(size(ev[:k]))
-		cur.Events = append(cur.Events, ev[:k]...)
+		if j := encode(ev[:k]); j != nil {
+			room(len(j))
+			cur.Events = append(cur.Events, ev[:k]...)
+			cur.enc.events = append(cur.enc.events, j)
+		}
 		ev = ev[k:]
 	}
-	return out
+	give(cur)
 }
 
 // joinBatches puts the messages that were not taken back into one.
@@ -185,16 +271,22 @@ func (s *Service) flushReplicas(ctx context.Context) {
 				continue
 			}
 			b.From = self
-			parts := splitBatch(b, replMaxBytes)
-			for i, p := range parts {
-				cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-				err := s.replSend(cctx, node, p)
-				cancel()
-				if err != nil {
+			var left []*replBatch // from the first message that was not taken on
+			eachPart(b, replMaxBytes, func(p *replBatch) {
+				if len(left) == 0 {
+					cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+					err := s.replSend(cctx, node, p)
+					cancel()
+					if err == nil {
+						return
+					}
 					core.Warnf("nms: handing copies to the second node %s: %v", node, err)
-					failed[node] = joinBatches(parts[i:])
-					break
 				}
+				p.enc = nil // it waits for the next flush, which measures it again
+				left = append(left, p)
+			})
+			if len(left) > 0 {
+				failed[node] = joinBatches(left)
 			}
 		}
 		s.mu.Lock()

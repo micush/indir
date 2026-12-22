@@ -1,5 +1,38 @@
 # Changelog
 
+## [v404] - 2026-12-22 — Less waiting and less traffic
+
+### Changed
+- **The device list and the Dashboard answer at once.** The nodes used to stop asking each other three minutes after the last page;
+  the next question (an MCP client that asks every five minutes, say) then waited for every node. They now go on asking every 30
+  seconds for a quarter of an hour. What is 20 to 90 seconds old is shown as it is and asked for behind the page; a node that has just
+  failed to answer is not waited for again. Several pages that need the same node share one question. A slow request says in the Log
+  which node took how long.
+- **The list needs no file read.** The short form of a device's snapshot is kept when the snapshot is saved; the files of all polled
+  devices were read and decoded again for each list. The same goes for the time of a copy when another node hands one over.
+- **Alerts of the cluster in one answer.** `GET /api/alerts/all` (new): the node the page is on asks the others, shares an answer for
+  three seconds between the open tabs, and says only "the same" when nothing changed. Closed alerts are sent only to the lists that
+  show them. `GET /api/alerts` takes `closed=0`; without it the answer is as before.
+- **The device list sends what changed.** `GET /api/nms/devices?have=TOKEN` answers with the rows that are not in the list the page
+  has. Without `have` the answer is as before (MCP, scripts).
+- **The scripts and styles are kept by the browser,** each under a name made from its content, so an upgrade fetches what it changed.
+  The page itself is never kept. The help (a fifth of the GUI) is loaded when it is first opened.
+- The alerts file is written when the alerts changed, not every 15 seconds, and the lists do not wait for the disk.
+- Copies for the second node are encoded once, not twice.
+- The interfaces' ifIndexes are kept ten minutes: the Flows chart asked every node for the device's whole snapshot each time.
+
+### Verified
+- gofmt, vet, race tests, vet and tests with cgo off, cross-builds for amd64, arm64, arm, 386, riscv64, `node --check`, and a search for
+  undefined names in the GUI's scripts.
+- Two daemons with real PAM and 41 ping devices, the second behind a path with 0.8 s round trip: the list after 310 idle seconds took
+  0.82 s with v403 and 0.018 s with this version, with data as recent. A page reload fetched 1 kB of files instead of 306 kB.
+  Chromium: Dashboard, Devices, Topology, Alerts (with and without closed ones), Events, the settings, the help; an acknowledgement
+  showed at once; the list put together from changes was the full list each of 14 times.
+
+### Not verified
+- A cluster of eight nodes with hundreds of devices, and a rolling update from v403 with nodes on both versions (a node on an older
+  version sends its closed alerts whatever it is asked, and the asking node leaves them out: a unit test only).
+
 ## [v403] - 2026-12-21 — The Flows chart of a FortiGate interface
 
 ### Fixed
