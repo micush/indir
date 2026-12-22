@@ -1,5 +1,30 @@
 # Changelog
 
+## [v406] - 2026-12-22 — Keeping fewer backups holds on every node at once
+
+### Fixed
+- Configure ▸ Backup ▸ **Keep** made smaller only took effect for a node's backups after that node's next backup: each node removes its own
+  archives, and did so only after an upload. Every node now removes its extra ones from every server within a minute of the change (and
+  once after this upgrade); a server that does not answer is tried again.
+- A backup makes room before it uploads: a node's archives beyond the number to keep, and its uploads that were cut short (`.part`), are
+  removed first. On a full server the upload failed, and since the old ones were only removed after an upload the server stayed full.
+
+### Verified
+- Unit tests, and the SFTP test against a real sshd (another node's files stay). Not run on a cluster.
+
+## [v405] - 2026-12-22 — A node's own alerts are listed under the node
+
+### Fixed
+- Monitor ▸ Alerts listed the alerts a node raises about itself under the first word of their subject: the full disks of four nodes were
+  four equal rows under "/", with no node named, and a gateway's alerts were under "group". They are now under the node, and a gateway's
+  under the gateway ("group 10 v4"). The Dashboard, the device list and the device page's Alerts tab go by the same name.
+- A node that is also in the inventory showed a full disk, a busy CPU or a full memory twice (its own alert, and the one of the node that
+  polls it as a device). That is one row now, and acknowledging or silencing it does so for both. The messages sent (webhooks, mail) are
+  still two: the alerts are raised on different nodes.
+
+### Verified
+- The grouping and merging with the alerts of the report, run in Node.js; no undefined names in the scripts. Not looked at in a browser.
+
 ## [v404] - 2026-12-22 — Less waiting and less traffic
 
 ### Changed

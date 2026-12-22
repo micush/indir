@@ -1877,7 +1877,7 @@ VIEWS.devices = (() => {
     case "Alerts": {
       let drawn = "";
       const show = (v) => {
-        const mine = (v.alerts || []).filter((a) => a.subject && a.subject.split(" ")[0] === dev && (kept.alertsClosed || !a.closed)).sort((x, y) => (!!x.closed - !!y.closed) || y.opened - x.opened || String(x.message).localeCompare(String(y.message), undefined, { numeric: true })).slice(0, 200);
+        const mine = (v.alerts || []).filter((a) => alertAbout(a) === dev && (kept.alertsClosed || !a.closed)).sort((x, y) => (!!x.closed - !!y.closed) || y.opened - x.opened || String(x.message).localeCompare(String(y.message), undefined, { numeric: true })).slice(0, 200);
         const sig = JSON.stringify(mine.map((a) => [a.id, a._node, a.message, a.closed, a.acked, a.silenced_until, a.recovering, a.count, a.severity]));
         if (sig === drawn) return;   // nothing new: the table is not drawn again under the reader
         drawn = sig;
@@ -2065,7 +2065,7 @@ VIEWS.devices = (() => {
         if (my !== seq) return;
         if (al) {   // the open alerts of every node, by the device they are about (the subject starts with its name)
           alerting = {};
-          for (const a of al.alerts) if (!a.closed && !a.silenced_until && a.subject) { const n = a.subject.split(" ")[0]; (alerting[n] = alerting[n] || []).push(a); }
+          for (const a of al.alerts) if (!a.closed && !a.silenced_until) { const n = alertAbout(a); (alerting[n] = alerting[n] || []).push(a); }
         }
         list = r.data; listAt = Date.now(); nodes = r.data.nodes || {}; pollS = r.data.poll_s || pollS;
         loadGws();

@@ -82,4 +82,20 @@ func TestBackupRealSFTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.CancelRestore()
+	// fewer to keep: the old ones go at once, with an upload that was cut short, and another node's stay
+	home := "/home/" + user + "/bk/dns/"
+	for _, f := range []string{"real1-20261025-130000.netbak.part", "real2-20261025-130000.netbak"} {
+		os.WriteFile(home+f, []byte("x"), 0o644)
+	}
+	cfg.Targets[0].Keep = 1
+	e.now = func() time.Time { return time.Date(2026, 10, 25, 15, 0, 0, 0, time.Local) }
+	e.tidy()
+	ents, _ := os.ReadDir(home)
+	var left []string
+	for _, x := range ents {
+		left = append(left, x.Name())
+	}
+	if strings.Join(left, " ") != "real1-20261025-120300.netbak real2-20261025-130000.netbak" {
+		t.Fatalf("left on the server: %v", left)
+	}
 }

@@ -332,8 +332,8 @@ func TestBackupUploadsAndKeepsTheNewestFew(t *testing.T) {
 	if strings.Contains(strings.Join(mine, ""), ".part") {
 		t.Fatal("a partial upload was left")
 	}
-	if !strings.Contains(srv.scripts[0], "-mkdir \"/srv\"\n-mkdir \"/srv/bk\"") || !strings.Contains(srv.scripts[0], "rename") {
-		t.Fatalf("upload script:\n%s", srv.scripts[0])
+	if !strings.Contains(srv.scripts[1], "-mkdir \"/srv\"\n-mkdir \"/srv/bk\"") || !strings.Contains(srv.scripts[1], "rename") {
+		t.Fatalf("upload script:\n%s", srv.scripts[1])
 	}
 	if st := e.status.Targets[cfg.Targets[0].key()]; st == nil || st.Pruned != 1 || len(st.Remote) != 3 || st.LastFile != mine[2] {
 		t.Fatalf("status %+v", e.status.Targets)
@@ -651,5 +651,82 @@ func TestBackupDestStaysInsideTheDirectory(t *testing.T) {
 		if dst, err := backupDest(dir, name); err == nil {
 			t.Errorf("%q was accepted as %q", name, dst)
 		}
+	}
+}
+
+func mineOn(srv *fakeServer) (n int, parts int) {
+	for f := range srv.files {
+		if strings.HasPrefix(f, "ns1.example-") {
+			if strings.HasSuffix(f, ".part") {
+				parts++
+			} else {
+				n++
+			}
+		}
+	}
+	return
+}
+
+// Told to keep fewer, a node removes its old ones at once, not after its next backup; other nodes' are theirs to remove.
+func TestBackupKeepingFewerHoldsAtOnce(t *testing.T) {
+	cfg := &BackupConfig{Targets: []BackupTarget{{Host: "h", User: "u", Dir: "bk"}}}
+	e, srv, clock := newBackupRig(t, cfg)
+	srv.files["ns2-20260101-000000"+backupExt] = true
+	for i := 0; i < 8; i++ {
+		*clock = clock.Add(24 * time.Hour)
+		if err := e.backup(cfg, cfg.Targets); err != nil {
+			t.Fatal(err)
+		}
+	}
+	calls := len(srv.scripts)
+	e.tidy()
+	if len(srv.scripts) != calls {
+		t.Fatal("a server that is tidy was asked")
+	}
+	cfg.Targets[0].Keep = 5
+	e.tidy()
+	if n, _ := mineOn(srv); n != 5 || !srv.files["ns2-20260101-000000"+backupExt] {
+		t.Fatalf("%d kept: %v", n, srv.files)
+	}
+	if st := e.status.Targets[cfg.Targets[0].key()]; st.Kept != 5 || len(st.Remote) != 5 || e.running {
+		t.Fatalf("%+v", st)
+	}
+	// more again: nothing to do; an older version's status says nothing of the number: tidied once
+	calls = len(srv.scripts)
+	cfg.Targets[0].Keep = 9
+	e.tidy()
+	if len(srv.scripts) != calls {
+		t.Fatal("asked for nothing")
+	}
+	cfg.Targets[0].Keep = 2
+	e.status.Targets[cfg.Targets[0].key()].Kept = 0
+	*clock = clock.Add(time.Hour)
+	e.tidy()
+	if n, _ := mineOn(srv); n != 2 {
+		t.Fatalf("%d kept after the upgrade", n)
+	}
+}
+
+// The old ones and the uploads that were cut short go before the new one comes: a full server gets room, though the upload fails.
+func TestBackupMakesRoomBeforeTheUpload(t *testing.T) {
+	cfg := &BackupConfig{Targets: []BackupTarget{{Host: "h", User: "u", Dir: "bk", Keep: 5}}}
+	e, srv, _ := newBackupRig(t, cfg)
+	for d := 1; d <= 9; d++ {
+		srv.files[fmt.Sprintf("ns1.example-202610%02d-020000%s", d, backupExt)] = true
+	}
+	srv.files["ns1.example-20261010-020000"+backupExt+".part"] = true
+	srv.files["ns2-20261010-020000"+backupExt+".part"] = true
+	run := backupSFTP
+	backupSFTP = func(ctx context.Context, t *BackupTarget, dir, script, password string) (string, error) {
+		if strings.Contains(script, "\nput ") || strings.HasPrefix(script, "put ") {
+			return "", errors.New("no space left on device")
+		}
+		return run(ctx, t, dir, script, password)
+	}
+	if err := e.backup(cfg, cfg.Targets); err == nil {
+		t.Fatal("the upload did not fail")
+	}
+	if n, parts := mineOn(srv); n != 5 || parts != 0 || !srv.files["ns2-20261010-020000"+backupExt+".part"] {
+		t.Fatalf("%d kept, %d cut short: %v", n, parts, srv.files)
 	}
 }

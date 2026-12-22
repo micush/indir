@@ -68,7 +68,7 @@ VIEWS.alerts = (() => {
         dot(a), h("span", { class: "agrow" }, h("span", {}, a.title), " ", h("span", { class: "muted small" }, detail(a, dev))),
         flag(a) ? h("span", { class: "small muted" }, a.closed ? "closed" : a.silenced_until ? "silenced" : a.acked ? "acknowledged" : "recovering") : null,
         h("span", { class: "small muted adur" }, a.closed ? dur(a.closed - a.opened) : dur(v.now - a.opened)));
-      const devOf = (a) => (a.subject ? a.subject.split(" ")[0] : "(no device)");
+      const devOf = alertAbout;
       // the header's filter takes single alerts (device, title, message, node, state); what is left is grouped, and the pages count devices
       const want = parseFilter(pagerKept.q);
       const words = (a) => [devOf(a), a.severity, a.title, a.message, (a.detail || []).join(" "), v.clustered ? a._node : "", flag(a)].join(" ").toLowerCase();

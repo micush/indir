@@ -822,6 +822,8 @@ type BackupTargetStatus struct {
 	LastSize  int64    `json:"last_size,omitempty"`
 	Remote    []string `json:"remote,omitempty"` // this node's archives on the server, oldest first, after the last run
 	Pruned    int      `json:"pruned,omitempty"`
+	Kept      int      `json:"kept,omitempty"`     // the number to keep that the server was last tidied to (0: never)
+	TidyTry   int64    `json:"tidy_try,omitempty"` // when tidying it was last tried
 }
 
 // BackupStatus is what the page shows about this node's backups.
@@ -1027,9 +1029,66 @@ func (e *BackupEngine) Run(ctx context.Context) {
 		case <-t.C:
 			if e.due() {
 				_ = e.start(false)
+			} else {
+				e.tidy()
 			}
 		}
 	}
+}
+
+// tidy removes this node's oldest archives from the servers whose number to keep was made smaller since they were last tidied: the
+// new number holds at once, on every node, and not only after each node's next backup.
+func (e *BackupEngine) tidy() {
+	c := e.cfg()
+	if c == nil || len(c.Targets) == 0 {
+		return
+	}
+	cc := c.Clone()
+	if cc.Validate() != nil {
+		return
+	}
+	now := e.now()
+	var ts []BackupTarget
+	e.mu.Lock()
+	if e.running {
+		e.mu.Unlock()
+		return
+	}
+	for _, t := range cc.Targets {
+		st := e.status.Targets[t.key()]
+		if st == nil || st.LastOK == 0 || (st.Kept != 0 && t.keep() >= st.Kept) || now.Sub(time.Unix(st.TidyTry, 0)) < backupRetry {
+			continue // nothing of this node's there, nothing to remove, or it was tried just now
+		}
+		st.TidyTry = now.Unix()
+		ts = append(ts, t)
+	}
+	if len(ts) == 0 {
+		e.mu.Unlock()
+		return
+	}
+	e.running = true // no backup meanwhile
+	e.mu.Unlock()
+	for i := range ts {
+		t := &ts[i]
+		ctx, cancel := context.WithTimeout(e.runCtx, 2*time.Minute)
+		names, removed, err := e.prune(ctx, t)
+		cancel()
+		e.mu.Lock()
+		if err != nil {
+			Warnf("backup: removing old ones from %s: %v (tried again in %s)", t.label(), err, backupRetry)
+		} else {
+			st := e.tstat(t)
+			st.Remote, st.Kept = names, t.keep()
+			if removed > 0 {
+				Infof("backup: %d old ones of this node removed from %s: %d are kept now", removed, t.label(), t.keep())
+			}
+		}
+		e.mu.Unlock()
+	}
+	e.mu.Lock()
+	e.running = false
+	e.saveStatusLocked()
+	e.mu.Unlock()
 }
 
 // start begins a backup in the background: to every server (all), or to those that are due.
@@ -1202,6 +1261,9 @@ func (e *BackupEngine) backup(c *BackupConfig, targets []BackupTarget) error {
 		if names != nil {
 			st.Remote, st.Pruned = names, pruned
 		}
+		if err == nil {
+			st.Kept = t.keep()
+		}
 		if err != nil {
 			st.LastError = err.Error()
 			errs = append(errs, t.label()+": "+err.Error())
@@ -1224,6 +1286,10 @@ func (e *BackupEngine) backup(c *BackupConfig, targets []BackupTarget) error {
 // upload puts the archive on one server and prunes there.  names is what this node has there afterwards.
 func (e *BackupEngine) upload(ctx context.Context, t *BackupTarget, local, name string) (names []string, pruned int, err error) {
 	pre := t.prefix()
+	// Room first: what is beyond the number to keep goes before the new one comes (never fewer than that number are left), and so do
+	// uploads that were cut short.  On a full server the upload failed, and the old ones were only removed after an upload.
+	// A server that has nothing yet (no directory) fails here, which is no matter: the upload says what is wrong, if anything is.
+	_, before, _ := e.prune(ctx, t)
 	script := sftpMkdirs(t.Dir)
 	script += "put " + sftpQuote(local) + " " + sftpQuote(pre+name+".part") + "\n"
 	script += "rename " + sftpQuote(pre+name+".part") + " " + sftpQuote(pre+name) + "\n"
@@ -1232,9 +1298,9 @@ func (e *BackupEngine) upload(ctx context.Context, t *BackupTarget, local, name 
 	}
 	names, pruned, perr := e.prune(ctx, t)
 	if perr != nil {
-		return names, pruned, fmt.Errorf("the backup was uploaded, but removing old ones failed: %v", perr)
+		return names, before + pruned, fmt.Errorf("the backup was uploaded, but removing old ones failed: %v", perr)
 	}
-	return names, pruned, nil
+	return names, before + pruned, nil
 }
 
 // lsDir lists the file names in the server's directory.
@@ -1260,38 +1326,47 @@ func (e *BackupEngine) lsDir(ctx context.Context, t *BackupTarget, password stri
 
 // list returns this node's archives on a server, oldest first.
 func (e *BackupEngine) list(ctx context.Context, t *BackupTarget) ([]string, error) {
+	names, _, err := e.listAll(ctx, t)
+	return names, err
+}
+
+// listAll is list with this node's uploads that were cut short.
+func (e *BackupEngine) listAll(ctx context.Context, t *BackupTarget) (names, parts []string, err error) {
 	all, err := e.lsDir(ctx, t, "")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	re := e.nameRe()
-	var names []string
 	for _, n := range all {
 		if re.MatchString(n) {
 			names = append(names, n)
+		} else if p, ok := strings.CutSuffix(n, ".part"); ok && re.MatchString(p) {
+			parts = append(parts, n)
 		}
 	}
 	sort.Strings(names)
-	return names, nil
+	return names, parts, nil
 }
 
-// prune removes this node's oldest archives beyond the number to keep, and returns the ones that are left.
+// prune removes this node's oldest archives beyond the number to keep, and its uploads that were cut short (only one backup runs at a
+// time, so none is under way), and returns the archives that are left.
 func (e *BackupEngine) prune(ctx context.Context, t *BackupTarget) (left []string, removed int, err error) {
-	names, err := e.list(ctx, t)
+	names, gone, err := e.listAll(ctx, t)
 	if err != nil {
 		return nil, 0, err
 	}
-	if extra := len(names) - t.keep(); extra > 0 {
+	extra := max(len(names)-t.keep(), 0)
+	gone = append(gone, names[:extra]...)
+	if len(gone) > 0 {
 		script := ""
-		for _, n := range names[:extra] {
+		for _, n := range gone {
 			script += "-rm " + sftpQuote(t.prefix()+n) + "\n"
 		}
 		if _, err := backupSFTP(ctx, t, e.Dir, script, ""); err != nil {
 			return names, 0, err
 		}
-		removed, names = extra, names[extra:]
 	}
-	return names, removed, nil
+	return names[extra:], extra, nil
 }
 
 // targetAt is the i-th server of the saved settings.

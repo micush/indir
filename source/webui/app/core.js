@@ -587,18 +587,31 @@ async function devicesList() {
   kept.set(at, { tok: d.tok, rows });
   return { ...r, data: { ...d, devices: rows.slice() } };
 }
+// What an alert is about, as the lists group it: a device alert's subject starts with the device's name; a gateway's and a node's are the
+// subject whole; what a node says of itself (its disks, CPU, memory, certificate, backup, late polls) is about that node.
+const ALERT_WHOLE = new Set(["listener_down", "gateway_down", "no_active_gateway", "node_down"]);
+const alertAbout = (a) => (/^device_/.test(a.rule || "") ? String(a.subject || "").split(" ")[0] : ALERT_WHOLE.has(a.rule) ? a.subject : a._node || a.node) || "(no device)";
+// A node that is also in the inventory reports a full disk twice: itself, and through the node that polls it as a device.
+const ALERT_TWINS = { disk_full: "device_disk_high", cpu_high: "device_cpu_high", memory_high: "device_memory_high" };
+const shortHost = (n) => String(n || "").toLowerCase().split(".")[0];
 // A device that several nodes poll (it is on several gateways) is alerted on by each of them: the copies of one device alert are one row,
-// naming the nodes, and an action on it goes to every copy.  Alerts of a node itself (its polls late, a node down) stay one to a node.
+// naming the nodes, and an action on it goes to every copy.  So are a node's own alert and the same one of it as a device (ALERT_TWINS).
+// Other alerts of a node itself (its polls late, a node down) stay one to a node.
 function mergeAlerts(list) {
   const by = new Map(), out = [];
   for (const a of list) {
-    const k = /^device_/.test(a.rule || "") && a.subject ? a.rule + "\u0000" + a.subject + "\u0000" + (a.closed ? 1 : 0) : "";
+    const twin = ALERT_TWINS[a.rule], dev = /^device_/.test(a.rule || "") && a.subject;
+    let what = dev ? a.rule + "\u0000" + a.subject : "";
+    if (twin) what = twin + "\u0000" + shortHost(a.node) + (a.subject ? " " + a.subject : "");
+    else if (dev && Object.values(ALERT_TWINS).includes(a.rule)) { const [n, ...rest] = a.subject.split(" "); what = a.rule + "\u0000" + [shortHost(n), ...rest].join(" "); }
+    const k = what ? what + "\u0000" + (a.closed ? 1 : 0) : "";
     const one = { id: a.id, _addr: a._addr, _self: a._self, _node: a._node };
     if (!k) { out.push(a); continue; }
     const m = by.get(k);
     if (!m) { const c = { ...a, _copies: [one] }; by.set(k, c); out.push(c); continue; }
     m._copies.push(one);
-    m._node = m._copies.map((c) => c._node).join(", ");
+    if (ALERT_TWINS[m.rule] && dev) { m.rule = a.rule; m.title = a.title; m.subject = a.subject; m.message = a.message; m.value = a.value; }   // the row is the device's: the maps and the device page look for it there
+    m._node = [...new Set(m._copies.map((c) => c._node))].join(", ");
     m.opened = Math.min(m.opened, a.opened);
     m.acked = m.acked && a.acked;
     m.recovering = m.recovering && a.recovering;

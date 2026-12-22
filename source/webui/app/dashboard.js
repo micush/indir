@@ -59,7 +59,7 @@ VIEWS.dashboard = (() => {
   function healthRing(d, alerts) {
     const openA = (alerts || []).filter((a) => !a.closed);
     const byDev = {};
-    openA.filter((a) => a.subject && !a.silenced_until).forEach((a) => { const n = a.subject.split(" ")[0]; (byDev[n] = byDev[n] || []).push(a); });
+    openA.filter((a) => !a.silenced_until).forEach((a) => { const n = alertAbout(a); (byDev[n] = byDev[n] || []).push(a); });
     const why = NMS.health(d.devices || [], byDev), score = why.score;
     const pct = Math.round(score * 100), R = 78, C = 2 * Math.PI * R, g = uid("ring");
     const critA = openA.filter((a) => a.severity === "critical" && !a.acked && !a.silenced_until).length;
@@ -185,7 +185,7 @@ VIEWS.dashboard = (() => {
 
   // ── every device as a tile: its state, its CPU as a bar, a pulse on the ones that are down ──
   function heatGrid(d, alerts) {
-    const alerting = new Set((alerts || []).filter((a) => !a.closed && !a.silenced_until && a.subject).map((a) => a.subject.split(" ")[0]));   // devices with an open alert
+    const alerting = new Set((alerts || []).filter((a) => !a.closed && !a.silenced_until).map(alertAbout));   // devices with an open alert
     const rank = (x) => ORDER.indexOf(x.state === "ok" && alerting.has(x.name) ? "warn" : x.state);
     const all = [...d.devices].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, undefined, { numeric: true }));
     const picked = mapPick(), mine = picked ? all.filter((x) => picked.includes(x.name)) : [];
