@@ -1068,7 +1068,7 @@ VIEWS.devices = (() => {
   function unzoom() { clearTimeout(zoomWait); if (zoomEl) { zoomEl.remove(); zoomEl = null; } }
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") unzoom(); });
   document.addEventListener("scroll", unzoom, true);
-  function zoomChart(small, make) {
+  function zoomChart(small, make, open) {
     unzoom();
     const r = small.getBoundingClientRect();
     const vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
@@ -1081,6 +1081,7 @@ VIEWS.devices = (() => {
     const top = Math.min(Math.max(8, r.top + r.height / 2 - zh / 2), Math.max(8, vh - zh - 8));
     z.style.left = left + "px"; z.style.top = top + "px";
     z.addEventListener("mouseleave", unzoom);
+    if (open) { z.classList.add("go"); z.title = open.title || ""; z.addEventListener("click", () => { unzoom(); open(); }); }   // a click on the large chart goes on to the details
     zoomEl = z;
   }
   // ── Flows and Logs: what the FlowDirector and LogDirector clusters of the inventory know of this device (internal/nms/collect.go) ──
@@ -1297,6 +1298,12 @@ VIEWS.devices = (() => {
       if (kept.ifScroll) { kept.ifScroll = false; const t = el.querySelector("tr.sel"); if (t) t.scrollIntoView({ block: "center" }); }   // opened from the Dashboard: the interface is in view
       if (!kept.ifSel) return;
       charts.append(h("div", { class: "empty" }, "Loading…"));
+      // The flows of the interface are asked for at once, beside the other charts' data (the transceiver's take a while, and the flows
+      // must not wait for them, nor they for the flows).
+      const ifn0 = kept.ifSel, fkey = dev + "\x00" + ifn0 + "\x00" + kept.range, fhit = ifFlowCache.get(fkey);
+      const flowReq = !(devData.collectors || {}).flow ? null : (fhit && Date.now() - fhit.at <= 45000) ? Promise.resolve(fhit.r)
+        : api("GET", "/api/nms/flows/interface?device=" + encodeURIComponent(dev) + "&interface=" + encodeURIComponent(ifn0) + "&" + NMS.rangeQuery(kept.range))
+          .then((r) => { ifFlowCache.set(fkey, { at: Date.now(), r: r.data }); if (ifFlowCache.size > 200) ifFlowCache.delete(ifFlowCache.keys().next().value); return r.data; }, () => null);
       try {
         const s = await series("if", kept.ifSel);
         if (!fresh()) return;
@@ -1328,28 +1335,32 @@ VIEWS.devices = (() => {
           ...(gs2 && lights.length ? [lightChart] : []), ...(gs2 && optT ? [optTempChart] : []),
           ...(gs2 && biases.length ? [biasChart] : []), ...(gs2 && optV ? [voltChart] : [])];
         charts.style.gridTemplateColumns = "repeat(" + (makers.length > 6 ? 4 : makers.length) + ", minmax(0, 1fr))";   // a port with all the transceiver's charts takes two rows
-        const tile = (make) => {
+        // pointing at a chart (or a click on it) shows it large; `open` is what a click on the large one does
+        const tile = (make, open) => {
           const c = make();
-          c.addEventListener("mouseenter", () => { clearTimeout(zoomWait); zoomWait = setTimeout(() => { if (c.isConnected && c.matches(":hover")) zoomChart(c, make); }, ZOOM_DELAY_MS); });
+          c.addEventListener("mouseenter", () => { clearTimeout(zoomWait); zoomWait = setTimeout(() => { if (c.isConnected && c.matches(":hover")) zoomChart(c, make, open); }, ZOOM_DELAY_MS); });
           c.addEventListener("mouseleave", () => clearTimeout(zoomWait));
+          c.addEventListener("click", () => { clearTimeout(zoomWait); zoomChart(c, make, open); });
           return c;
         };
-        clear(charts).append(...makers.map(tile));
+        clear(charts).append(...makers.map((m) => tile(m)));
         // The flows the FlowDirector saw on this interface, as one more chart when there are some: asked after the others are drawn (it
         // can take a while), and only when the inventory has a FlowDirector.
-        if ((devData.collectors || {}).flow) {
-          const ifn = kept.ifSel, d0 = dev, key = d0 + "\x00" + ifn + "\x00" + kept.range;
+        if (flowReq) {
+          const ifn = ifn0, d0 = dev;
           const alive = () => charts.isConnected && kept.ifSel === ifn && dev === d0;   // not fresh(): a refresh draws the charts again at once, and this one is drawn on the new ones
           let flowMake = null;
+          const note = (t) => charts.append(h("p", { class: "hint ifflow", style: "grid-column: 1 / -1; margin: 0" }, "No Flows chart: " + t + "."));
           const paint = (data) => {
+            for (const o of charts.querySelectorAll(".ifflow")) o.remove();
+            if (!data) return;
             const parts = data.parts || [], part = parts.find((x) => x.data && x.data.series);
             const why = parts.map((x) => x.note || x.error).filter(Boolean)[0];
-            for (const o of charts.querySelectorAll(".ifflow")) o.remove();
-            if (!part) { if (why) charts.append(h("p", { class: "hint ifflow", style: "grid-column: 1 / -1; margin: 0" }, "No Flows chart: " + why + ".")); return; }
+            if (!part) { if (why) note(why); return; }
             const ser = (part.data.series || {}).series || [];
             const pick = (dir) => { const x = ser.find((y) => ((y.group || {}).direction || "") === dir); return x ? closedPts(x.points) : []; };
             const pin = pick("in"), pout = pick("out"), base = pin.length >= pout.length ? pin : pout, fg = pointsGrid(base);
-            if (!fg) return;
+            if (!fg) { note("FlowDirector has too few points on ifIndex " + part.data.ifindex + " in this range"); return; }
             const at = (pts) => { const m = new Map(pts.map((x) => [x.t, x])); return base.map((b) => m.get(b.t)); };
             const bps = (pts) => at(pts).map((x) => (x ? (x.bytes * 8) / fg.step : 0));
             const fi = bps(pin), fo = bps(pout);
@@ -1358,29 +1369,21 @@ VIEWS.devices = (() => {
             if (flowMake) makers.splice(makers.indexOf(flowMake), 1);
             makers.push(flowMake = make);
             charts.style.gridTemplateColumns = "repeat(" + (makers.length > 6 ? 4 : makers.length) + ", minmax(0, 1fr))";
-            const c = tile(make);
-            c.classList.add("ifflow");
-            // a click opens the FlowDirector's own page on just this interface: its hosts, services and conversations, in the range shown here
+            // a click on the large chart opens FlowDirector's own Flow page on just this interface: its hosts, services and conversations, in the range shown here
+            let open = null;
             const exps = String(part.data.exporter || "").split(",").filter((x) => OKADDR.test(x)), idx = String(part.data.ifindex || "");
             if (exps.length && /^\d{1,10}$/.test(idx) && /^https:\/\/[^/?#\s]+$/.test(part.gui || "")) {
               const url = part.gui + "/#flow?" + new URLSearchParams({ filter: "(" + exps.map((x) => "exporter=" + x).join(" OR ") + ") AND interface=" + idx, by: "host", ...linkRange(kept.range) }).toString();
-              const go = () => window.open(url, "_blank", "noopener");
-              c.classList.add("go"); c.setAttribute("role", "link"); c.tabIndex = 0; c.title = "Open the flows of " + ifn + " on " + part.collector;
-              c.addEventListener("click", () => go());
-              c.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === c) { e.preventDefault(); go(); } });
+              open = () => window.open(url, "_blank", "noopener");
+              open.title = "Open the flows of " + ifn + " on " + part.collector;
             }
+            const c = tile(make, open);
+            c.classList.add("ifflow");
             charts.append(c);
           };
-          const hit = ifFlowCache.get(key);
-          if (hit) paint(hit.r);   // what was seen a moment ago is drawn at once; the answer that follows replaces it
-          if (!hit || Date.now() - hit.at > 45000) {
-            try {
-              const r = (await api("GET", "/api/nms/flows/interface?device=" + encodeURIComponent(dev) + "&interface=" + encodeURIComponent(ifn) + "&" + NMS.rangeQuery(kept.range))).data;
-              ifFlowCache.set(key, { at: Date.now(), r });
-              if (ifFlowCache.size > 200) ifFlowCache.delete(ifFlowCache.keys().next().value);
-              if (alive()) paint(r);
-            } catch (_) { /* no flows: no chart */ }
-          }
+          const draw = (data) => { try { paint(data); } catch (e) { note("it could not be drawn (" + (e && e.message || e) + ")"); } };
+          const r = await flowReq;
+          if (alive()) draw(r);
         }
       } catch (e) { if (fresh()) fail(charts)(e); }
       return;

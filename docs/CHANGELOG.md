@@ -1,5 +1,16 @@
 # Changelog
 
+## [v400] - 2026-12-21 — Click a chart for the large one, the large Flows chart for the flows
+
+### Changed
+- On an interface's charts a click on a small chart shows the large one (pointing at it still does). A click on the large **Flows**
+  chart opens FlowDirector's page on that interface; the small one no longer opens it.
+
+### Fixed
+- The Flows chart did not show on a port with transceiver charts: it was asked for only after the other charts, which wait for the
+  transceiver's readings. It is now asked for at once, beside them, and when it cannot be drawn a line says why (also when FlowDirector
+  has too few points on it, or the drawing failed).
+
 ## [v399] - 2026-12-21 — The interface's Flows chart stays, and opens FlowDirector
 
 ### Fixed

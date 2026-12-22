@@ -1271,6 +1271,7 @@ table.nmsports tr.ifchartsrow > td { padding: .6rem; background: var(--surface-2
 .ifstrip .qlegend { display: none; }                      /* the colours are the same on every chart: In and Out */
 .ifzoom { position: fixed; z-index: 1000; box-shadow: 0 12px 40px rgba(0, 0, 0, .45); border-radius: 10px; }
 .ifzoom > .card { margin: 0; }
+.ifzoom.go { cursor: pointer; }   /* a click goes on to the details (the interface's flows) */
 
 /* Health: Memory and Storage each beside its chart of use; the two cards of a row are as tall as each other. */
 .hostcharts > div { display: flex; flex-direction: column; }
