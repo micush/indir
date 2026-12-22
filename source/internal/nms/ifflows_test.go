@@ -1,0 +1,95 @@
+package nms
+
+import (
+	"context"
+	"sync"
+	"testing"
+
+	"indir/device"
+	"indir/internal/core"
+)
+
+// the collector of the tests, with names for the interfaces of sw1's exporter
+type ifFake struct {
+	fakeCollector
+	top   *[]map[string]any
+	empty bool
+}
+
+func (f ifFake) Read(ctx context.Context, tool string, args map[string]any) (any, error) {
+	if tool == "flow_top" && args["by"] == "interface" {
+		f.mu.Lock()
+		*f.top = append(*f.top, args)
+		f.mu.Unlock()
+		return map[string]any{"rows": []any{
+			map[string]any{"group": map[string]any{"exporter": "10.0.0.1", "ifindex": "7", "direction": "in"}, "names": map[string]any{"interface": "1/1/1"}},
+			map[string]any{"group": map[string]any{"exporter": "10.0.0.1", "ifindex": "7", "direction": "out"}, "names": map[string]any{"interface": "1/1/1"}},
+			map[string]any{"group": map[string]any{"exporter": "10.0.0.1", "ifindex": "9"}, "names": map[string]any{}}, // no name: unknown
+		}}, nil
+	}
+	return f.fakeCollector.Read(ctx, tool, args)
+}
+
+func TestInterfaceFlows(t *testing.T) {
+	s, err := NewService(nil, nil, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var calls []string
+	var args, top []map[string]any
+	devs := []device.Device{
+		{Name: "sw1", Platform: "iosxe", Address: "10.0.0.1", Credential: "x"},
+		{Name: "flow1", Platform: "flowdir", Address: "10.5.0.1", Credential: "k"},
+	}
+	s.invFn = func() ([]device.Device, map[string]device.Credential, []core.GroupConfig) {
+		return devs, map[string]device.Credential{"k": {Name: "k", Token: "t"}}, nil
+	}
+	s.open = func(d device.Device, c device.Credential) (device.Driver, error) {
+		return ifFake{fakeCollector: fakeCollector{kind: "flow", mu: &mu, calls: &calls, args: &args}, top: &top}, nil
+	}
+	listMu.Lock()
+	listCache = map[string]listEntry{}
+	listMu.Unlock()
+	ifMu.Lock()
+	ifCache = map[string]ifMap{}
+	ifMu.Unlock()
+
+	rep, err := s.InterfaceFlows(context.Background(), "sw1", "1/1/1", 1000, 4600)
+	if err != nil || len(rep.Parts) != 1 || rep.Parts[0].Error != "" || rep.Parts[0].Data == nil {
+		t.Fatalf("the interface is found by its name: %v %+v", err, rep)
+	}
+	d := rep.Parts[0].Data.(map[string]any)
+	if d["exporter"] != "10.0.0.1" || d["ifindex"] != "7" || d["series"] == nil {
+		t.Fatalf("data %+v", d)
+	}
+	var got map[string]any
+	for _, a := range args {
+		if a["by"] == "interface" && a["interface"] != nil {
+			got = a
+		}
+	}
+	if got == nil || got["interface"] != "7" || got["exporter"] != "10.0.0.1" {
+		t.Fatalf("the series is asked for that ifIndex of that exporter: %+v", args)
+	}
+	// the names are kept: a second interface does not ask for them again; the name is matched without regard to case
+	rep, _ = s.InterfaceFlows(context.Background(), "sw1", "1/1/2", 1000, 4600)
+	if len(rep.Parts) != 1 || rep.Parts[0].Data != nil || rep.Parts[0].Error != "" {
+		t.Fatalf("an interface the exporter never named has nothing: %+v", rep.Parts)
+	}
+	rep, _ = s.InterfaceFlows(context.Background(), "sw1", "1/1/1", 1000, 4600)
+	if rep.Parts[0].Data == nil {
+		t.Fatalf("again: %+v", rep.Parts)
+	}
+	if len(top) != 1 {
+		t.Fatalf("the interface names are asked once, not %d times", len(top))
+	}
+	// a device that no exporter is: nothing
+	devs[0].Address = "10.9.9.9"
+	rep, _ = s.InterfaceFlows(context.Background(), "sw1", "1/1/1", 1000, 4600)
+	for _, p := range rep.Parts {
+		if p.Data != nil {
+			t.Fatalf("no exporter is this device: %+v", p)
+		}
+	}
+}

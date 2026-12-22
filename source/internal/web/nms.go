@@ -338,6 +338,27 @@ func (w *WebServer) handleNMSFlows(rw http.ResponseWriter, r *http.Request, s *S
 	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": rep})
 }
 
+// handleNMSInterfaceFlows is one interface's flows (device=, interface=, range=): the traffic the FlowDirector saw on it, in and out.
+func (w *WebServer) handleNMSInterfaceFlows(rw http.ResponseWriter, r *http.Request, s *Session) {
+	if !w.nmsGate(rw) {
+		return
+	}
+	dev, ifn := r.URL.Query().Get("device"), r.URL.Query().Get("interface")
+	from, to, ok := nmsRange(r)
+	if dev == "" || ifn == "" || !ok {
+		core.JsonError(rw, http.StatusBadRequest, "device=, interface= and range= (15m to 365d, or from= and to=)")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
+	defer cancel()
+	rep, err := nms.Svc.InterfaceFlows(ctx, dev, ifn, from, to)
+	if err != nil {
+		core.JsonError(rw, http.StatusBadRequest, err.Error())
+		return
+	}
+	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": rep})
+}
+
 // handleNMSLogs is a device's Logs (without device=, every device's): what the LogDirector clusters of the inventory received from it (nms/collect.go).
 func (w *WebServer) handleNMSLogs(rw http.ResponseWriter, r *http.Request, s *Session) {
 	if !w.nmsGate(rw) {

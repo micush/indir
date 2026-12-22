@@ -1327,12 +1327,37 @@ VIEWS.devices = (() => {
           ...(gs2 && lights.length ? [lightChart] : []), ...(gs2 && optT ? [optTempChart] : []),
           ...(gs2 && biases.length ? [biasChart] : []), ...(gs2 && optV ? [voltChart] : [])];
         charts.style.gridTemplateColumns = "repeat(" + (makers.length > 6 ? 4 : makers.length) + ", minmax(0, 1fr))";   // a port with all the transceiver's charts takes two rows
-        clear(charts).append(...makers.map((make) => {
+        const tile = (make) => {
           const c = make();
           c.addEventListener("mouseenter", () => { clearTimeout(zoomWait); zoomWait = setTimeout(() => { if (c.isConnected && c.matches(":hover")) zoomChart(c, make); }, ZOOM_DELAY_MS); });
           c.addEventListener("mouseleave", () => clearTimeout(zoomWait));
           return c;
-        }));
+        };
+        clear(charts).append(...makers.map(tile));
+        // The flows the FlowDirector saw on this interface, as one more chart when there are some: asked after the others are drawn (it
+        // can take a while), and only when the inventory has a FlowDirector.
+        if ((devData.collectors || {}).flow) {
+          const ifn = kept.ifSel;
+          try {
+            const r = await api("GET", "/api/nms/flows/interface?device=" + encodeURIComponent(dev) + "&interface=" + encodeURIComponent(ifn) + "&" + NMS.rangeQuery(kept.range));
+            if (!fresh() || kept.ifSel !== ifn || !charts.isConnected) return;
+            const part = (r.data.parts || []).find((x) => x.data && x.data.series);
+            const ser = part && ((part.data.series || {}).series || []);
+            const dirOf = (x) => ((x.group || {}).direction || "");
+            const pick = (dir) => { const x = (ser || []).find((y) => dirOf(y) === dir); return x ? closedPts(x.points) : []; };
+            const pin = pick("in"), pout = pick("out"), base = pin.length >= pout.length ? pin : pout, fg = pointsGrid(base);
+            if (fg) {
+              const at = (pts) => { const m = new Map(pts.map((x) => [x.t, x])); return base.map((b) => m.get(b.t)); };
+              const bps = (pts) => at(pts).map((x) => (x ? (x.bytes * 8) / fg.step : 0));
+              const fi = bps(pin), fo = bps(pout);
+              const make = () => QCHARTS.lineChart("Flows", fg, [{ label: "In", cls: "t5", values: fi, text: (i) => NMS.bits(fi[i]) }, { label: "Out", cls: "t6", values: fo, text: (i) => NMS.bits(fo[i]) }],
+                { unit: "bits/s", floor: 1000, axis: (v) => NMS.bits(v) });
+              makers.push(make);
+              charts.style.gridTemplateColumns = "repeat(" + (makers.length > 6 ? 4 : makers.length) + ", minmax(0, 1fr))";
+              charts.append(tile(make));
+            }
+          } catch (_) { /* no flows: no chart */ }
+        }
       } catch (e) { if (fresh()) fail(charts)(e); }
       return;
     }

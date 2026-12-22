@@ -431,6 +431,7 @@ func (w *WebServer) Handler() http.Handler {
 	mux.HandleFunc("GET /api/oui", w.authed(w.handleOUI))
 	mux.HandleFunc("GET /api/search", w.authed(w.handleSearch))
 	mux.HandleFunc("GET /api/nms/flows", w.authed(w.handleNMSFlows))
+	mux.HandleFunc("GET /api/nms/flows/interface", w.authed(w.handleNMSInterfaceFlows))
 	mux.HandleFunc("GET /api/nms/logs", w.authed(w.handleNMSLogs))
 	mux.HandleFunc("GET /api/nms/configs", w.authed(w.handleNMSConfigs))
 	mux.HandleFunc("GET /api/nms/configs/diff", w.authed(w.handleNMSConfigDiff))

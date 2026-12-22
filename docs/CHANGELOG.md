@@ -1,5 +1,17 @@
 # Changelog
 
+## [v396] - 2026-12-21 — The flows of an interface, among its charts
+
+### Added
+- Clicking an interface (Devices ▸ a device ▸ Interfaces) adds a **Flows** chart to its charts, with In and Out, when the inventory
+  has a FlowDirector that knows the interface. It is drawn after the others, so they do not wait for it. FlowDirector is asked
+  for the ifIndex by the interface's **name**: the device does not give its ifIndex, so the interface is found as the name its exporter
+  gives the ifIndex (option templates). An exporter that sends no interface names, or names the port differently from the device, shows
+  no chart. The names are kept five minutes. New: `GET /api/nms/flows/interface?device=&interface=&range=`.
+
+### Not verified
+- Against a live FlowDirector (a stub is tested), and what the Aruba 8360 exporter calls its ports.
+
 ## [v395] - 2026-12-21 — A backup started from the Configs menu shows in the list
 
 ### Fixed
