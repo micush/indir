@@ -1,5 +1,17 @@
 # Changelog
 
+## [v399] - 2026-12-21 — The interface's Flows chart stays, and opens FlowDirector
+
+### Fixed
+- The Flows chart of an interface was drawn once and gone at the next refresh: the page draws its charts again at every refresh, and
+  the answer of the FlowDirector (which takes longer than the other charts) arrived for a drawing that was already replaced. The
+  chart is now drawn on whatever drawing is there when the answer arrives, the last answer is kept in the page and drawn at once
+  by the next refresh (asked again after 45 seconds), and the server keeps its answer for 30 seconds.
+
+### Added
+- Clicking the Flows chart opens FlowDirector's own Flow page in a new tab, on just that interface (its exporter and ifIndex) and the
+  range shown here, grouped by host, as the Flows tab's tiles and rows do.
+
 ## [v398] - 2026-12-21 — The interface's Flows chart says why it is missing; AOS-CX ifIndex
 
 ### Added

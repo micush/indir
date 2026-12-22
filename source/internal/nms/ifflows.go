@@ -27,9 +27,17 @@ type ifMap struct {
 	by map[string]ifEntry // lower-case interface name -> exporter and ifIndex
 }
 
+const ifReplyLife = 30 * time.Second
+
+type ifReply struct {
+	at  time.Time
+	rep CollectReply
+}
+
 var (
-	ifMu    sync.Mutex
-	ifCache = map[string]ifMap{} // collector + exporters
+	ifMu      sync.Mutex
+	ifCache   = map[string]ifMap{} // collector + exporters
+	ifReplies = map[string]ifReply{}
 )
 
 // ifNames reads flow_top by interface for the exporters (the biggest 1000 of the last day) and keeps the names it knows.
@@ -71,6 +79,27 @@ func ifNames(ctx context.Context, rd device.CollectorReader, collector string, e
 // InterfaceFlows is the traffic over time, in and out, that the FlowDirector clusters saw on one interface of a device from..to.
 // A part with no Data has nothing: no exporter of the device, no name that is this interface, or no flows in the range.
 func (s *Service) InterfaceFlows(ctx context.Context, name, ifname string, from, to int64) (CollectReply, error) {
+	// the page asks again at every refresh: an answer under half a minute old, for the same width of range, is given again
+	key := fmt.Sprint(name, "\x00", ifname, "\x00", to-from)
+	ifMu.Lock()
+	if e, ok := ifReplies[key]; ok && time.Since(e.at) < ifReplyLife {
+		ifMu.Unlock()
+		return e.rep, nil
+	}
+	ifMu.Unlock()
+	rep, err := s.interfaceFlows(ctx, name, ifname, from, to)
+	if err == nil && ctx.Err() == nil {
+		ifMu.Lock()
+		if len(ifReplies) > 500 {
+			ifReplies = map[string]ifReply{}
+		}
+		ifReplies[key] = ifReply{at: time.Now(), rep: rep}
+		ifMu.Unlock()
+	}
+	return rep, err
+}
+
+func (s *Service) interfaceFlows(ctx context.Context, name, ifname string, from, to int64) (CollectReply, error) {
 	want := ifKey(ifname)
 	idx := portIfIndex(s, ctx, name, ifname) // the port's own ifIndex, when the device gave it: no name is needed then
 	return s.collect(ctx, name, "flow", func(ctx context.Context, rd device.CollectorReader, d device.Device, addrs []netip.Addr, _ []string) CollectorPart {

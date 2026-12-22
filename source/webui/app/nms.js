@@ -1087,6 +1087,7 @@ VIEWS.devices = (() => {
   const bytes = (v) => { v = v || 0; const u = ["B", "kB", "MB", "GB", "TB", "PB"]; let i = 0; while (v >= 1000 && i < u.length - 1) { v /= 1000; i++; } return (i ? v.toFixed(v >= 100 ? 0 : 1) : Math.round(v)) + " " + u[i]; };
   // a chart's grid from points [{t, …}] at a regular step
   // The last bucket is still being filled when it ends after now: it is left out, as the collectors' own charts do.
+  const ifFlowCache = new Map();   // the flows of an interface by device, interface and range: a refresh draws them at once
   const closedPts = (pts) => {
     if (!pts || pts.length < 3) return pts;
     const ms = pts[0].t > 1e11, step = (pts[1].t - pts[0].t) || (ms ? 60000 : 60), end = pts[pts.length - 1].t + step;
@@ -1337,28 +1338,49 @@ VIEWS.devices = (() => {
         // The flows the FlowDirector saw on this interface, as one more chart when there are some: asked after the others are drawn (it
         // can take a while), and only when the inventory has a FlowDirector.
         if ((devData.collectors || {}).flow) {
-          const ifn = kept.ifSel;
-          try {
-            const r = await api("GET", "/api/nms/flows/interface?device=" + encodeURIComponent(dev) + "&interface=" + encodeURIComponent(ifn) + "&" + NMS.rangeQuery(kept.range));
-            if (!fresh() || kept.ifSel !== ifn || !charts.isConnected) return;
-            const part = (r.data.parts || []).find((x) => x.data && x.data.series);
-            const why = (r.data.parts || []).map((x) => x.note || x.error).filter(Boolean)[0];
-            if (!part && why) charts.append(h("p", { class: "hint", style: "grid-column: 1 / -1; margin: 0" }, "No Flows chart: " + why + "."));
-            const ser = part && ((part.data.series || {}).series || []);
-            const dirOf = (x) => ((x.group || {}).direction || "");
-            const pick = (dir) => { const x = (ser || []).find((y) => dirOf(y) === dir); return x ? closedPts(x.points) : []; };
+          const ifn = kept.ifSel, d0 = dev, key = d0 + "\x00" + ifn + "\x00" + kept.range;
+          const alive = () => charts.isConnected && kept.ifSel === ifn && dev === d0;   // not fresh(): a refresh draws the charts again at once, and this one is drawn on the new ones
+          let flowMake = null;
+          const paint = (data) => {
+            const parts = data.parts || [], part = parts.find((x) => x.data && x.data.series);
+            const why = parts.map((x) => x.note || x.error).filter(Boolean)[0];
+            for (const o of charts.querySelectorAll(".ifflow")) o.remove();
+            if (!part) { if (why) charts.append(h("p", { class: "hint ifflow", style: "grid-column: 1 / -1; margin: 0" }, "No Flows chart: " + why + ".")); return; }
+            const ser = (part.data.series || {}).series || [];
+            const pick = (dir) => { const x = ser.find((y) => ((y.group || {}).direction || "") === dir); return x ? closedPts(x.points) : []; };
             const pin = pick("in"), pout = pick("out"), base = pin.length >= pout.length ? pin : pout, fg = pointsGrid(base);
-            if (fg) {
-              const at = (pts) => { const m = new Map(pts.map((x) => [x.t, x])); return base.map((b) => m.get(b.t)); };
-              const bps = (pts) => at(pts).map((x) => (x ? (x.bytes * 8) / fg.step : 0));
-              const fi = bps(pin), fo = bps(pout);
-              const make = () => QCHARTS.lineChart("Flows", fg, [{ label: "In", cls: "t5", values: fi, text: (i) => NMS.bits(fi[i]) }, { label: "Out", cls: "t6", values: fo, text: (i) => NMS.bits(fo[i]) }],
-                { unit: "bits/s", floor: 1000, axis: (v) => NMS.bits(v) });
-              makers.push(make);
-              charts.style.gridTemplateColumns = "repeat(" + (makers.length > 6 ? 4 : makers.length) + ", minmax(0, 1fr))";
-              charts.append(tile(make));
+            if (!fg) return;
+            const at = (pts) => { const m = new Map(pts.map((x) => [x.t, x])); return base.map((b) => m.get(b.t)); };
+            const bps = (pts) => at(pts).map((x) => (x ? (x.bytes * 8) / fg.step : 0));
+            const fi = bps(pin), fo = bps(pout);
+            const make = () => QCHARTS.lineChart("Flows", fg, [{ label: "In", cls: "t5", values: fi, text: (i) => NMS.bits(fi[i]) }, { label: "Out", cls: "t6", values: fo, text: (i) => NMS.bits(fo[i]) }],
+              { unit: "bits/s", floor: 1000, axis: (v) => NMS.bits(v) });
+            if (flowMake) makers.splice(makers.indexOf(flowMake), 1);
+            makers.push(flowMake = make);
+            charts.style.gridTemplateColumns = "repeat(" + (makers.length > 6 ? 4 : makers.length) + ", minmax(0, 1fr))";
+            const c = tile(make);
+            c.classList.add("ifflow");
+            // a click opens the FlowDirector's own page on just this interface: its hosts, services and conversations, in the range shown here
+            const exps = String(part.data.exporter || "").split(",").filter((x) => OKADDR.test(x)), idx = String(part.data.ifindex || "");
+            if (exps.length && /^\d{1,10}$/.test(idx) && /^https:\/\/[^/?#\s]+$/.test(part.gui || "")) {
+              const url = part.gui + "/#flow?" + new URLSearchParams({ filter: "(" + exps.map((x) => "exporter=" + x).join(" OR ") + ") AND interface=" + idx, by: "host", ...linkRange(kept.range) }).toString();
+              const go = () => window.open(url, "_blank", "noopener");
+              c.classList.add("go"); c.setAttribute("role", "link"); c.tabIndex = 0; c.title = "Open the flows of " + ifn + " on " + part.collector;
+              c.addEventListener("click", () => go());
+              c.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === c) { e.preventDefault(); go(); } });
             }
-          } catch (_) { /* no flows: no chart */ }
+            charts.append(c);
+          };
+          const hit = ifFlowCache.get(key);
+          if (hit) paint(hit.r);   // what was seen a moment ago is drawn at once; the answer that follows replaces it
+          if (!hit || Date.now() - hit.at > 45000) {
+            try {
+              const r = (await api("GET", "/api/nms/flows/interface?device=" + encodeURIComponent(dev) + "&interface=" + encodeURIComponent(ifn) + "&" + NMS.rangeQuery(kept.range))).data;
+              ifFlowCache.set(key, { at: Date.now(), r });
+              if (ifFlowCache.size > 200) ifFlowCache.delete(ifFlowCache.keys().next().value);
+              if (alive()) paint(r);
+            } catch (_) { /* no flows: no chart */ }
+          }
         }
       } catch (e) { if (fresh()) fail(charts)(e); }
       return;

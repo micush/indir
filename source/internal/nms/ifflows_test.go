@@ -54,6 +54,7 @@ func TestInterfaceFlows(t *testing.T) {
 	listMu.Unlock()
 	ifMu.Lock()
 	ifCache = map[string]ifMap{}
+	ifReplies = map[string]ifReply{}
 	ifMu.Unlock()
 
 	rep, err := s.InterfaceFlows(context.Background(), "sw1", "1/1/1", 1000, 4600)
@@ -92,6 +93,9 @@ func TestInterfaceFlows(t *testing.T) {
 	}
 	// a device that no exporter is: nothing
 	devs[0].Address = "10.9.9.9"
+	ifMu.Lock()
+	ifReplies = map[string]ifReply{}
+	ifMu.Unlock()
 	rep, _ = s.InterfaceFlows(context.Background(), "sw1", "1/1/1", 1000, 4600)
 	for _, p := range rep.Parts {
 		if p.Data != nil {
@@ -103,5 +107,26 @@ func TestInterfaceFlows(t *testing.T) {
 func TestIfKeyLongAndShort(t *testing.T) {
 	if ifKey("HundredGigE1/0/21") != ifKey("Hu1/0/21") || ifKey("Hu1/0/21") == ifKey("Hu1/0/22") {
 		t.Errorf("%q %q", ifKey("HundredGigE1/0/21"), ifKey("Hu1/0/21"))
+	}
+}
+
+func TestInterfaceFlowsAnswerIsKeptHalfAMinute(t *testing.T) {
+	s, _, args := collectService(t)
+	ifMu.Lock()
+	ifReplies = map[string]ifReply{}
+	ifMu.Unlock()
+	for i := 0; i < 3; i++ {
+		if _, err := s.InterfaceFlows(context.Background(), "sw1", "1/1/1", 1000+int64(i), 4600+int64(i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n := 0
+	for _, a := range *args {
+		if a["by"] == "interface" {
+			n++
+		}
+	}
+	if n > 1 {
+		t.Fatalf("asked %d times", n)
 	}
 }
