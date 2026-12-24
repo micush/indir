@@ -189,7 +189,7 @@ func lookOf(event string, a Alert) mailLook {
 	}
 	switch event {
 	case "resolved":
-		l = mailLook{"#0d652d", "#188038", "✓", "✅", "RESOLVED", "Resolved"}
+		l = mailLook{"#0d652d", "#188038", "✓", "🟢", "RESOLVED", "Resolved"}
 	case "repeat":
 		l.badge, l.word = l.badge+" · STILL OPEN", "Still open"
 	case "test":

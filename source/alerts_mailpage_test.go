@@ -33,7 +33,7 @@ func TestMailPage(t *testing.T) {
 	a = testAlert()
 	a.Closed, a.Resolution = a.Opened+740, "cleared"
 	subj, body := alertMailText("resolved", a, "n", mailInfo{Value: true, Unit: "% full"})
-	if !strings.Contains(subj, "Resolved: lptxindir02") || !strings.Contains(subj, "after 12 minutes") || !strings.Contains(body.HTML, "#188038") ||
+	if !strings.HasPrefix(subj, "🟢 Resolved: lptxindir02") || !strings.Contains(subj, "after 12 minutes") || !strings.Contains(body.HTML, "#188038") ||
 		!strings.Contains(body.Text, "Back to normal after 12 minutes.") || strings.Contains(body.Text, "Now ") {
 		t.Errorf("resolved: %q %q", subj, body.Text)
 	}

@@ -1,5 +1,13 @@
 # Changelog
 
+## [v412] - 2026-12-24 — a green circle for a resolved alert
+
+### Changed
+- The subject of the mail for a resolved alert starts with a green circle (🟢), like the red, orange and blue ones of the others. It was a check box.
+
+### Verified
+- gofmt, go vet, tests, builds for amd64 and arm64.
+
 ## [v411] - 2026-12-24 — the Flows chart of a server's interfaces
 
 ### Added
