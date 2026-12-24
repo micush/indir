@@ -676,14 +676,30 @@ function renderTopoNav() {
     h("button", { type: "button", class: "nav-item add", onclick: () => { state.topo.action = "new"; selectTab("topology"); } }, "＋ New gateway"));
 }
 
-function openNavGroup(name) {
+// Ctrl-click (on a Mac ⌘-click) on a chevron opens or closes all of its kind: what was clicked goes the other way, and the rest go with
+// it.  The sidebar, the groups of Monitor ▸ Alerts and the tree of a backup server do it where they are drawn; the cards that fold
+// (<details>), all of the page or the dialog, here.
+const allOfThem = (e) => e.ctrlKey || e.metaKey;
+document.addEventListener("click", (e) => {
+  const sum = allOfThem(e) && !e.defaultPrevented && e.target.closest ? e.target.closest("summary") : null, one = sum && sum.parentElement;
+  if (!one || one.tagName !== "DETAILS" || (e.target.closest("a,button,input,select,label") && sum.contains(e.target.closest("a,button,input,select,label")))) return;
+  e.preventDefault();
+  const open = !one.open;
+  for (const d of (one.closest("dialog,[role=dialog],#main") || document).querySelectorAll("details")) d.open = open;
+});
+
+// Dashboard and Devices (single) have nothing under them: "open" marks them as the page shown.
+// The sidebar has one group open, the one of the page shown; navAll (Ctrl-click) keeps all of them open until a heading is clicked again.
+let navAll = false;
+function navGroups(isOpen) {
   for (const g of root.querySelectorAll(".nav-group")) {
-    const open = g.dataset.group === name;
+    const single = g.classList.contains("single"), open = isOpen(g.dataset.group, single, g);
     g.querySelector(".nav-group-label").classList.toggle("open", open);
     g.querySelector(".nav-group-label").setAttribute("aria-expanded", String(open));
     g.querySelector(".nav-items").classList.toggle("hidden", !open);
   }
 }
+const openNavGroup = (name) => navGroups((g, single) => (navAll && !single) || g === name);
 
 function showShell() {
   stopAllTimers();
@@ -691,7 +707,10 @@ function showShell() {
   const s = state.session;
   const groups = [[DASH, []], [DEVS, []], [TOPO, []]].concat(NAV_GROUPS).map(([name, items]) => h("div", { class: "nav-group" + (name === DASH || name === DEVS ? " single" : ""), "data-group": name },
     h("button", { type: "button", class: "nav-group-label", "aria-expanded": "false",
-      onclick: () => { if (name === DASH) selectTab("dashboard"); else if (name === DEVS) VIEWS.devices.all(); /* always the list of all devices, not the device last opened */ else if (name === TOPO) selectTab("topology"); else openNavGroup(name); } },
+      onclick: (e) => {
+        if (allOfThem(e) && name !== DASH && name !== DEVS) { navAll = e.currentTarget.getAttribute("aria-expanded") !== "true"; navGroups((g, single, el) => (single ? el.querySelector(".nav-group-label").classList.contains("open") : navAll)); return; }
+        navAll = navAll && (name === DASH || name === DEVS);
+        if (name === DASH) selectTab("dashboard"); else if (name === DEVS) VIEWS.devices.all(); /* always the list of all devices, not the device last opened */ else if (name === TOPO) selectTab("topology"); else openNavGroup(name); } },
       h("span", { class: "nav-chevron" }), name),
     h("div", { class: "nav-items hidden" },
       items.map(([id, label]) => h("button", { type: "button", class: "nav-item", "data-tab": id, onclick: () => selectTab(id) }, label)))));

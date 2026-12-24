@@ -1016,7 +1016,7 @@ VIEWS.devices = (() => {
         if (q && !inMatch && !hit.has(c.index)) return;
         const ch = below(c), forced = !!q && ch.some((k) => hit.has(k.index)) && !(c.index in kept.open);
         const open = forced || isOpen(c), s = sum(c), snap = c.class === "Snapshot";
-        const toggle = ch.length ? h("button", { type: "button", class: "bk-tog", "aria-expanded": String(open), "aria-label": (open ? "Close " : "Open ") + c.name, onclick: () => { kept.open[c.index] = !open; paint(); } }, open ? "▾" : "▸") : h("span", { class: "bk-tog" });
+        const toggle = ch.length ? h("button", { type: "button", class: "bk-tog", "aria-expanded": String(open), "aria-label": (open ? "Close " : "Open ") + c.name, onclick: (e) => { if (allOfThem(e)) { for (const x of inv) if (below(x).length) kept.open[x.index] = !open; } else kept.open[c.index] = !open; paint(); } }, open ? "▾" : "▸") : h("span", { class: "bk-tog" });
         const first = h("td", { class: "bk-name" }, toggle, KIND[c.class] ? h("span", { class: "pill tiny" }, KIND[c.class]) : null, h("span", { class: snap ? "" : "bk-label" }, label(c)),
           c.descr ? h("span", { class: "muted bk-note", title: c.descr }, c.descr) : null);
         first.style.paddingLeft = 0.6 + depth * 1.4 + "rem";

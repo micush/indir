@@ -1,5 +1,17 @@
 # Changelog
 
+## [v413] - 2026-12-24 — Ctrl-click a chevron: all of them
+
+### Added
+- Ctrl-click (⌘-click on a Mac) on a chevron opens or closes all of them: the headings of the sidebar, the devices under Monitor ▸ Alerts (on every page of the list), the tree of a backup server's Inventory tab, and the cards and lines that fold (Certificate, Protocols, the scheduler's runs …). The one clicked says which way.
+- The sidebar then keeps all headings open while you go from page to page, until a heading is clicked without Ctrl.
+
+### Verified
+- gofmt, go vet, tests, builds for amd64 and arm64; ESLint no-undef over the scripts. In Chromium with a running daemon: the sidebar, the alerts of six devices (also after the page refreshed itself), the folding cards of the Web GUI page, and a backup server's tree with made-up contents.
+
+### Not verified
+- ⌘-click on a Mac; the folding lines of the scheduler and of Protocols (the same code as the Web GUI page's).
+
 ## [v412] - 2026-12-24 — a green circle for a resolved alert
 
 ### Changed

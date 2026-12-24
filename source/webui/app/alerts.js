@@ -86,7 +86,7 @@ VIEWS.alerts = (() => {
         const g = groups.get(dev).sort((a, b) => (!!a.closed - !!b.closed) || ((order[a.severity] ?? 2) - (order[b.severity] ?? 2)) || num(a.title, b.title) || num(a.message, b.message)), live = g.filter((a) => !a.closed), nc = live.filter((a) => a.severity === "critical").length, nw = live.length - nc;
         const on = expanded[dev] === undefined ? names.length <= 5 : expanded[dev];
         const head = h("div", { class: "ahead", role: "button", tabindex: "0", "aria-expanded": on ? "true" : "false", oncontextmenu: groupMenu(g),
-          onclick: () => { expanded[dev] = !on; last = ""; draw(v); }, onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); head.click(); } } },
+          onclick: (e) => { for (const d of allOfThem(e) ? names : [dev]) expanded[d] = !on; last = ""; draw(v); }, onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); head.click(); } } },
           h("span", { class: "achev" }, on ? "▾" : "▸"), h("b", {}, dev), h("span", { class: "muted small" }, g.length + (g.length === 1 ? " alert" : " alerts") + (v.clustered && new Set(g.map((a) => a._node)).size === 1 ? " · " + g[0]._node : "")),
           h("span", { class: "grow" }), nc ? h("span", { class: "pill bad" }, nc + " critical") : null, nw ? h("span", { class: "pill warn" }, nw + (nw === 1 ? " warning" : " warnings")) : null,
           !live.length ? h("span", { class: "pill ok" }, "closed") : null);
