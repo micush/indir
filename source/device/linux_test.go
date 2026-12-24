@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,7 +14,7 @@ import (
 )
 
 const ipJSON = `[{"ifname":"lo","flags":["LOOPBACK","UP","LOWER_UP"],"operstate":"UNKNOWN","address":"00:00:00:00:00:00","mtu":65536,"link_type":"loopback","addr_info":[{"local":"127.0.0.1","prefixlen":8}],"stats64":{"rx":{"bytes":10,"packets":1},"tx":{"bytes":10,"packets":1}}},
-{"ifname":"eth0","flags":["BROADCAST","MULTICAST","UP","LOWER_UP"],"operstate":"UP","address":"52:54:00:aa:bb:cc","mtu":1500,"ifalias":"uplink","link_type":"ether","addr_info":[{"local":"192.0.2.10","prefixlen":24}],"stats64":{"rx":{"bytes":1000,"packets":10,"errors":1,"dropped":2},"tx":{"bytes":2000,"packets":20}}},
+{"ifindex":2,"ifname":"eth0","flags":["BROADCAST","MULTICAST","UP","LOWER_UP"],"operstate":"UP","address":"52:54:00:aa:bb:cc","mtu":1500,"ifalias":"uplink","link_type":"ether","addr_info":[{"local":"192.0.2.10","prefixlen":24}],"stats64":{"rx":{"bytes":1000,"packets":10,"errors":1,"dropped":2},"tx":{"bytes":2000,"packets":20}}},
 {"ifname":"eth1","flags":["BROADCAST","MULTICAST"],"operstate":"DOWN","address":"52:54:00:aa:bb:cd","mtu":1500,"link_type":"ether","addr_info":[]}]`
 
 // fakeLinux answers the scripts the driver sends and applies "ip link set" lines to its state.
@@ -119,7 +120,7 @@ func TestLinuxReads(t *testing.T) {
 		t.Errorf("lo %+v", e)
 	}
 	ps, err := l.Ports(ctx)
-	if err != nil || ps[1].Counters.InOctets != 1000 || ps[1].Counters.InErrors != 1 || ps[1].Duplex != "full" || ps[1].MTU != 1500 {
+	if err != nil || ps[1].Counters.InOctets != 1000 || ps[1].Counters.InErrors != 1 || ps[1].Duplex != "full" || ps[1].MTU != 1500 || fmt.Sprint(ps[1].Properties["ifindex"]) != "2" {
 		t.Fatalf("ports %+v %v", ps, err)
 	}
 	ns, err := l.Neighbors(ctx)

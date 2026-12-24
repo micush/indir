@@ -1,5 +1,22 @@
 # Changelog
 
+## [v411] - 2026-12-24 — the Flows chart of a server's interfaces
+
+### Added
+- Devices ▸ a Linux or Windows server ▸ Interfaces ▸ an interface: the Flows chart, for a server that does not export flows itself. It shows what the network's exporters saw to (In) and from (Out) the interface's addresses; FlowDirector counts a flow that several of them saw once. A click on the large chart opens FlowDirector on those addresses. Not for the loopback interface, nor for one without a global address. No chart when FlowDirector saw nothing.
+
+### Fixed
+- A Linux host that does export flows had no Flows chart: the driver did not keep the ifIndex that `ip -j addr` gives.
+- The Flows chart of an interface could draw In or Out of another interface: FlowDirector's answer also has the interfaces at the other end of the same flows, and the first of a direction was taken. Any platform.
+- A minute without flows was left out and moved the rest of the chart; it is drawn as 0.
+
+### Verified
+- gofmt, go vet, tests with the race detector, CGO_ENABLED=0 vet, builds for amd64, arm64, arm, 386 and riscv64.
+- Live: indir polling a Linux host over SSH, a real FlowDirector v89, NetFlow v5 sent to it; the chart in Chromium with the flows of a router about the host, and with the host's own flows beside a larger interface's.
+
+### Not verified
+- A Windows server; IPv6 flows; a FlowDirector key that hides addresses.
+
 ## [v410] - 2026-12-24 — alert mails that are read at a glance
 
 ### Changed

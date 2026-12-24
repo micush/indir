@@ -29,6 +29,13 @@ func (f ifFake) Read(ctx context.Context, tool string, args map[string]any) (any
 			map[string]any{"group": map[string]any{"exporter": "10.0.0.1", "ifindex": "9"}, "names": map[string]any{}}, // no name: unknown
 		}}, nil
 	}
+	if tool == "flow_timeseries" && args["by"] == "interface" {
+		if _, err := f.fakeCollector.Read(ctx, tool, args); err != nil || f.empty {
+			return map[string]any{"series": []any{map[string]any{"points": []any{}}}}, err
+		}
+		return map[string]any{"step_sec": 60.0, "series": []any{map[string]any{"points": []any{}},
+			map[string]any{"group": map[string]any{"ifindex": args["interface"], "direction": "in"}, "points": []any{map[string]any{"t": 60.0, "bytes": 10.0}}}}}, nil
+	}
 	return f.fakeCollector.Read(ctx, tool, args)
 }
 
@@ -175,5 +182,71 @@ func TestPortIfIndexIsKept(t *testing.T) {
 	}
 	if asked != 1 {
 		t.Errorf("the snapshot was asked for %d times", asked)
+	}
+}
+
+// A server that exports nothing has the flows to and from its interface's addresses; any other device does not.
+func TestInterfaceFlowsOfAServer(t *testing.T) {
+	for _, c := range []struct {
+		platform, address, ifname string
+		empty, want               bool
+	}{
+		{"linux", "10.9.9.9", "eth0", false, true},
+		{"linux", "10.0.0.1", "eth0", true, true},   // it exports, but nothing under this ifIndex
+		{"linux", "10.9.9.9", "lo", false, false},   // an anycast address
+		{"linux", "10.9.9.9", "eth1", false, false}, // link-local only
+		{"iosxe", "10.9.9.9", "eth0", false, false},
+	} {
+		s, err := NewService(nil, nil, t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var mu sync.Mutex
+		var calls []string
+		var args, top []map[string]any
+		s.invFn = func() ([]device.Device, map[string]device.Credential, []core.GroupConfig) {
+			return []device.Device{{Name: "web1", Platform: c.platform, Address: c.address}, {Name: "flow1", Platform: "flowdir", Address: "10.5.0.1", Credential: "k"}},
+				map[string]device.Credential{"k": {Name: "k", Token: "t"}}, nil
+		}
+		s.open = func(device.Device, device.Credential) (device.Driver, error) {
+			return ifFake{fakeCollector: fakeCollector{kind: "flow", mu: &mu, calls: &calls, args: &args}, top: &top, empty: c.empty}, nil
+		}
+		port := func(n string, x float64, a ...string) device.Port {
+			return device.Port{Interface: device.Interface{Name: n, Addresses: a}, Properties: map[string]any{"ifindex": x}}
+		}
+		sn := &Snapshot{Device: "web1", At: 1, Ports: []device.Port{port("lo", 1, "127.0.0.1/8", "10.253.0.1/32"),
+			port("eth0", 2, "10.1.1.5/24", "2001:db8::5/64", "fe80::1/64"), port("eth1", 3, "fe80::2/64")}}
+		s.fanFn = func(context.Context, queryMsg, time.Duration) ([]queryReply, []NodeError) {
+			return []queryReply{{Snap: sn}}, nil
+		}
+		listMu.Lock()
+		listCache = map[string]listEntry{}
+		listMu.Unlock()
+		ifMu.Lock()
+		ifCache, ifReplies = map[string]ifMap{}, map[string]ifReply{}
+		ifMu.Unlock()
+		rep, err := s.InterfaceFlows(context.Background(), "web1", c.ifname, 1000, 4600)
+		if err != nil || len(rep.Parts) != 1 {
+			t.Fatalf("%+v: %v %+v", c, err, rep)
+		}
+		d, _ := rep.Parts[0].Data.(map[string]any)
+		if (d != nil) != c.want {
+			t.Errorf("%+v: data %+v", c, d)
+			continue
+		}
+		if !c.want {
+			continue
+		}
+		asked := map[string]any{}
+		for _, a := range args {
+			for _, k := range []string{"src", "dst"} {
+				if a[k] != nil {
+					asked[k] = a[k]
+				}
+			}
+		}
+		if asked["src"] != "10.1.1.5,2001:db8::5" || asked["dst"] != asked["src"] || d["hosts"] == nil || rep.Parts[0].Error != "" {
+			t.Errorf("%+v: asked %v, %+v", c, asked, rep.Parts[0])
+		}
 	}
 }

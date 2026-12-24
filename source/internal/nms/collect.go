@@ -310,7 +310,7 @@ func (s *Service) collect(ctx context.Context, name, kind string, ask func(ctx c
 		if part.Error != "" && part.Data == nil {
 			continue
 		}
-		if ownSet[d.Name] || len(part.Matched) > 0 {
+		if ownSet[d.Name] || len(part.Matched) > 0 || part.Data != nil {
 			break
 		}
 	}

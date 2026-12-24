@@ -1359,11 +1359,14 @@ VIEWS.devices = (() => {
             const why = parts.map((x) => x.note || x.error).filter(Boolean)[0];
             if (!part) { if (why) note(why); return; }
             const ser = (part.data.series || {}).series || [];
-            const pick = (dir) => { const x = ser.find((y) => ((y.group || {}).direction || "") === dir); return x ? closedPts(x.points) : []; };
-            const pin = pick("in"), pout = pick("out"), base = pin.length >= pout.length ? pin : pout, fg = pointsGrid(base);
-            if (!fg) { note("FlowDirector has too few points on ifIndex " + part.data.ifindex + " in this range"); return; }
-            const at = (pts) => { const m = new Map(pts.map((x) => [x.t, x])); return base.map((b) => m.get(b.t)); };
-            const bps = (pts) => at(pts).map((x) => (x ? (x.bytes * 8) / fg.step : 0));
+            // the report also has the interfaces at the other end of the same flows: only this one's own series count
+            const own = part.data.ifindex ? String(part.data.ifindex) : "";
+            const pick = (dir) => { const x = ser.find((y) => { const q = y.group || {}; return q.direction === dir && (!own || String(q.ifindex) === own); }); return x ? x.points || [] : []; };
+            const pin = pick("in"), pout = pick("out"), ts = [...pin, ...pout].map((x) => x.t).sort((a, b) => a - b), step = (part.data.series || {}).step_sec || 0;
+            // a minute without a flow has no point: the grid is made from the width of a point, and what is missing is 0
+            const fg = step ? pointsGrid(closedPts(Array.from({ length: ts.length ? Math.min(5000, Math.round((ts[ts.length - 1] - ts[0]) / step) + 1) : 0 }, (_, i) => ({ t: ts[0] + i * step })))) : pointsGrid(closedPts(pin.length >= pout.length ? pin : pout));
+            if (!fg) { note("FlowDirector has too few points in this range"); return; }
+            const bps = (pts) => { const m = new Map(pts.map((x) => [x.t, x])); return Array.from({ length: fg.n }, (_, i) => { const x = m.get(fg.start + i * fg.step); return x ? (x.bytes * 8) / fg.step : 0; }); };
             const fi = bps(pin), fo = bps(pout);
             const make = () => QCHARTS.lineChart("Flows", fg, [{ label: "In", cls: "t5", values: fi, text: (i) => NMS.bits(fi[i]) }, { label: "Out", cls: "t6", values: fo, text: (i) => NMS.bits(fo[i]) }],
               { unit: "bits/s", floor: 1000, axis: (v) => NMS.bits(v) });
@@ -1377,6 +1380,12 @@ VIEWS.devices = (() => {
               const url = part.gui + "/#flow?" + new URLSearchParams({ filter: "(" + exps.map((x) => "exporter=" + x).join(" OR ") + ") AND interface=" + idx, by: "host", ...linkRange(kept.range) }).toString();
               open = () => window.open(url, "_blank", "noopener");
               open.title = "Open the flows of " + ifn + " on " + part.collector;
+            }
+            const hosts = (part.data.hosts || []).filter((x) => OKADDR.test(x));   // a server that does not export: the flows to and from its addresses
+            if (hosts.length && /^https:\/\/[^/?#\s]+$/.test(part.gui || "")) {
+              const url = part.gui + "/#flow?" + new URLSearchParams({ filter: "host=" + hosts.join(","), by: "conversation", ...linkRange(kept.range) }).toString();
+              open = () => window.open(url, "_blank", "noopener");
+              open.title = "Open the flows of " + hosts.join(", ") + " on " + part.collector;
             }
             const c = tile(make, open);
             c.classList.add("ifflow");

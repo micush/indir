@@ -15,6 +15,9 @@ import (
 // An interface's flows (Devices ▸ a device ▸ Interfaces ▸ an interface): the traffic the FlowDirector saw on it, in and out.
 // The device does not say its ifIndex, so the interface is found the way FlowDirector knows it: by the name its exporter gives the
 // ifIndex (from the exporter's option templates).  An exporter that sends no names, or names it differently, shows nothing.
+//
+// A server seldom exports its own flows: for one, the flows the network's exporters saw to and from the interface's addresses are shown
+// (FlowDirector counts a flow that several of them saw once).
 
 const ifMapLife = 5 * time.Minute
 
@@ -118,61 +121,150 @@ func (s *Service) InterfaceFlows(ctx context.Context, name, ifname string, from,
 func (s *Service) interfaceFlows(ctx context.Context, name, ifname string, from, to int64) (CollectReply, error) {
 	want := ifKey(ifname)
 	idx := portIfIndex(s, ctx, name, ifname) // the port's own ifIndex, when the device gave it: no name is needed then
+	hosts := s.hostAddrs(ctx, name, ifname)
 	return s.collect(ctx, name, "flow", func(ctx context.Context, rd device.CollectorReader, d device.Device, addrs []netip.Addr, _ []string) CollectorPart {
-		var part CollectorPart
-		l, err := list(ctx, rd, d.Name, "flow_exporters", "exporters")
-		if err != nil {
-			part.Error = err.Error()
-			return part
-		}
-		m, hidden := matchList(l, addrs, nil)
-		part.Hidden = hidden
-		for _, e := range m {
-			part.Matched = append(part.Matched, str(e, "addr"))
-		}
-		if len(m) == 0 || want == "" {
-			part.Note = "no exporter of " + name + " is known to " + d.Name
-			return part
-		}
-		e := ifEntry{exporter: strings.Join(part.Matched, ","), index: idx}
-		if idx == "" {
-			names, err := ifNames(ctx, rd, d.Name, part.Matched, to)
-			if err != nil {
+		part := exporterFlows(ctx, rd, d, addrs, name, ifname, want, idx, from, to)
+		if part.Data == nil && len(hosts) > 0 {
+			data, err := hostFlows(ctx, rd, hosts, from, to)
+			switch {
+			case err != nil && part.Error == "":
 				part.Error = err.Error()
-				return part
-			}
-			var ok bool
-			if e, ok = names[want]; !ok {
-				known := make([]string, 0, len(names))
-				for n := range names {
-					known = append(known, n)
-				}
-				sort.Strings(known)
-				if len(known) > 6 {
-					known = known[:6]
-				}
-				part.Note = "the device gave no ifIndex for " + ifname + ", and its exporter names no interface that way"
-				if len(known) > 0 {
-					part.Note += " (it names " + strings.Join(known, ", ") + ")"
-				} else {
-					part.Note += " (it names none: it sends ifIndex numbers only)"
-				}
-				return part
+			case data != nil:
+				part.Data, part.Error, part.Note = data, "", ""
 			}
 		}
-		v, err := rd.Read(ctx, "flow_timeseries", map[string]any{"by": "interface", "exporter": e.exporter, "interface": e.index,
-			"from": fmt.Sprint(from), "to": fmt.Sprint(to)})
-		if err != nil {
-			part.Error = err.Error()
-			return part
-		}
-		if m, _ := v.(map[string]any); m == nil || len(asList(m["series"])) == 0 { // no flows on it in this range
-			part.Note = "no flows on ifIndex " + e.index + " in this range"
-			return part
-		}
-		part.Data = map[string]any{"exporter": e.exporter, "ifindex": e.index, "series": v}
 		return part
 	})
+}
+
+// hostPlatforms are the servers: what goes in and out of their interfaces is their own traffic.  (A router's is mostly that of others: the
+// flows to and from its own address would say little of the interface.)
+var hostPlatforms = map[string]bool{"linux": true, "windows": true, "winrm": true}
+
+// hostAddrs are the addresses of a server's interface, for hostFlows; none for any other device, for the loopback interface (an anycast
+// address stands on it, on many nodes) and for an interface with only link-local addresses.
+func (s *Service) hostAddrs(ctx context.Context, name, ifname string) []string {
+	devs, _, _ := s.inventory()
+	host := false
+	for _, d := range devs {
+		host = host || d.Name == name && hostPlatforms[strings.ToLower(d.Platform)]
+	}
+	if !host || ifname == "lo" {
+		return nil
+	}
+	sn, _, _, _ := s.Device(ctx, name)
+	if sn == nil {
+		return nil
+	}
+	var out []string
+	for _, p := range sn.Ports {
+		if p.Name != ifname {
+			continue
+		}
+		for _, x := range p.Addresses {
+			x, _, _ = strings.Cut(x, "/")
+			a, err := netip.ParseAddr(x)
+			if a = a.Unmap().WithZone(""); err == nil && !a.IsLoopback() && !a.IsLinkLocalUnicast() && !a.IsUnspecified() {
+				out = append(out, a.String())
+			}
+		}
+	}
+	return out
+}
+
+// hostFlows is the traffic to (in) and from (out) the addresses, in the form of a report by interface; nil when there was none.
+func hostFlows(ctx context.Context, rd device.CollectorReader, hosts []string, from, to int64) (map[string]any, error) {
+	list := strings.Join(hosts, ",")
+	var series []any
+	var step any
+	for _, x := range [][2]string{{"dst", "in"}, {"src", "out"}} {
+		v, err := rd.Read(ctx, "flow_timeseries", map[string]any{x[0]: list, "from": fmt.Sprint(from), "to": fmt.Sprint(to)})
+		if err != nil {
+			return nil, err
+		}
+		m, _ := v.(map[string]any)
+		l := asList(m["series"])
+		if len(l) == 0 {
+			continue
+		}
+		all, _ := l[0].(map[string]any) // the first is everything that matched
+		if pts := asList(all["points"]); len(pts) > 0 {
+			series = append(series, map[string]any{"group": map[string]any{"direction": x[1]}, "points": pts})
+			step = m["step_sec"]
+		}
+	}
+	if len(series) == 0 {
+		return nil, nil
+	}
+	return map[string]any{"hosts": hosts, "series": map[string]any{"step_sec": step, "series": series}}, nil
+}
+
+// hasDirection says that a report by interface has a series of the interface, beside the one of everything that matched.
+func hasDirection(l []any) bool {
+	for _, x := range l {
+		m, _ := x.(map[string]any)
+		if g, _ := m["group"].(map[string]any); str(g, "direction") != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// exporterFlows is what the device itself exported of the interface.
+func exporterFlows(ctx context.Context, rd device.CollectorReader, d device.Device, addrs []netip.Addr, name, ifname, want, idx string, from, to int64) CollectorPart {
+	var part CollectorPart
+	l, err := list(ctx, rd, d.Name, "flow_exporters", "exporters")
+	if err != nil {
+		part.Error = err.Error()
+		return part
+	}
+	m, hidden := matchList(l, addrs, nil)
+	part.Hidden = hidden
+	for _, e := range m {
+		part.Matched = append(part.Matched, str(e, "addr"))
+	}
+	if len(m) == 0 || want == "" {
+		part.Note = "no exporter of " + name + " is known to " + d.Name
+		return part
+	}
+	e := ifEntry{exporter: strings.Join(part.Matched, ","), index: idx}
+	if idx == "" {
+		names, err := ifNames(ctx, rd, d.Name, part.Matched, to)
+		if err != nil {
+			part.Error = err.Error()
+			return part
+		}
+		var ok bool
+		if e, ok = names[want]; !ok {
+			known := make([]string, 0, len(names))
+			for n := range names {
+				known = append(known, n)
+			}
+			sort.Strings(known)
+			if len(known) > 6 {
+				known = known[:6]
+			}
+			part.Note = "the device gave no ifIndex for " + ifname + ", and its exporter names no interface that way"
+			if len(known) > 0 {
+				part.Note += " (it names " + strings.Join(known, ", ") + ")"
+			} else {
+				part.Note += " (it names none: it sends ifIndex numbers only)"
+			}
+			return part
+		}
+	}
+	v, err := rd.Read(ctx, "flow_timeseries", map[string]any{"by": "interface", "exporter": e.exporter, "interface": e.index,
+		"from": fmt.Sprint(from), "to": fmt.Sprint(to)})
+	if err != nil {
+		part.Error = err.Error()
+		return part
+	}
+	if m, _ := v.(map[string]any); m == nil || !hasDirection(asList(m["series"])) { // no flows on it in this range
+		part.Note = "no flows on ifIndex " + e.index + " in this range"
+		return part
+	}
+	part.Data = map[string]any{"exporter": e.exporter, "ifindex": e.index, "series": v}
+	return part
 }
 
 func asList(v any) []any { l, _ := v.([]any); return l }

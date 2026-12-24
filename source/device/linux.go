@@ -306,6 +306,7 @@ echo "serial=$(cat /sys/class/dmi/id/product_serial 2>/dev/null)"
 }
 
 type ipAddr struct {
+	Ifindex   int64    `json:"ifindex"`
 	Ifname    string   `json:"ifname"`
 	Flags     []string `json:"flags"`
 	Operstate string   `json:"operstate"`
@@ -408,6 +409,9 @@ func (l *linux) Ports(ctx context.Context) ([]Port, error) {
 		p := Port{Interface: a.iface(sp), Type: a.LinkType, MTU: a.MTU, Duplex: sp[a.Ifname][1]}
 		p.Counters = Counters{InOctets: a.Stats64.Rx.Bytes, InPackets: a.Stats64.Rx.Packets, InErrors: a.Stats64.Rx.Errors, InDiscards: a.Stats64.Rx.Dropped,
 			InMulticast: a.Stats64.Rx.Multicast, OutOctets: a.Stats64.Tx.Bytes, OutPackets: a.Stats64.Tx.Packets, OutErrors: a.Stats64.Tx.Errors, OutDiscards: a.Stats64.Tx.Dropped}
+		if a.Ifindex > 0 { // what NetFlow and sFlow from this host call the interface
+			p.Properties = map[string]any{"ifindex": a.Ifindex}
+		}
 		out = append(out, p)
 	}
 	return out, nil
