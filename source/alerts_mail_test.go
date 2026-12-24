@@ -187,7 +187,7 @@ func TestSendAlertMailOverTheWire(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			f := newFakeSMTP(t, c.starttls, c.implicit, c.mech)
 			cfg := core.AlertEmail{Server: f.addr(), Security: c.sec, Username: c.user, Password: "pw", From: "indir@example.com", To: []string{"a@example.com", "b@example.com"}, Insecure: true}
-			subj, body := alertMailText("opened", testAlert(), "node1")
+			subj, body := alertMailText("opened", testAlert(), "node1", mailInfo{})
 			if err := sendAlertMail(cfg, subj, body); err != nil {
 				t.Fatal(err)
 			}
@@ -207,7 +207,7 @@ func TestSendAlertMailOverTheWire(t *testing.T) {
 				t.Fatal(err)
 			}
 			s, _ := new(mime.WordDecoder).DecodeHeader(m.Header.Get("Subject"))
-			if !strings.Contains(s, "[critical] Node down") || !strings.Contains(s, "lptxindir02") {
+			if !strings.Contains(s, "Critical: lptxindir02 – Node down") || !strings.Contains(s, "lptxindir02") {
 				t.Errorf("subject %q", s)
 			}
 			if m.Header.Get("Date") == "" || m.Header.Get("Message-ID") == "" || !strings.Contains(m.Header.Get("To"), "b@example.com") {
@@ -228,10 +228,10 @@ func TestSendAlertMailOverTheWire(t *testing.T) {
 				ct, _, _ := mime.ParseMediaType(p.Header.Get("Content-Type"))
 				parts[ct] = string(raw)
 			}
-			if !strings.Contains(parts["text/plain"], "no answer for 3 checks — é") || !strings.Contains(parts["text/plain"], "Severity:") {
+			if !strings.Contains(parts["text/plain"], "No answer for 3 checks — é") || !strings.Contains(parts["text/plain"], "CRITICAL: lptxindir02") {
 				t.Errorf("text part %q", parts["text/plain"])
 			}
-			if h := parts["text/html"]; !strings.Contains(h, "#d93025") || !strings.Contains(h, "Node down") || !strings.Contains(h, "no answer for 3 checks — é") {
+			if h := parts["text/html"]; !strings.Contains(h, "#d93025") || !strings.Contains(h, "Node down") || !strings.Contains(h, "No answer for 3 checks — é") {
 				t.Errorf("html part %q", h)
 			}
 		})
@@ -258,7 +258,7 @@ func TestSendAlertMailRefusals(t *testing.T) {
 func TestAlertMailHeaderInjection(t *testing.T) {
 	a := testAlert()
 	a.Title = "x\r\nBcc: evil@example.com"
-	subj, bd := alertMailText("opened", a, "n")
+	subj, bd := alertMailText("opened", a, "n", mailInfo{})
 	_ = bd
 	if strings.ContainsAny(subj, "\r\n") {
 		t.Errorf("subject %q", subj)
@@ -314,7 +314,7 @@ func TestAlertMailNotify(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	mu.Lock()
 	defer mu.Unlock()
-	if len(subjects) != 2 || !strings.Contains(subjects[0], "[critical] c") || !strings.HasPrefix(subjects[1], "RESOLVED") {
+	if len(subjects) != 2 || !strings.Contains(subjects[0], "Critical: ") || !strings.Contains(subjects[1], "Resolved: ") {
 		t.Errorf("mailed %q", subjects)
 	}
 }
@@ -335,28 +335,5 @@ func TestAlertTestSendsBoth(t *testing.T) {
 	}
 	if _, err := g.e.Test("me", "", &core.AlertEmail{}, nil); err == nil {
 		t.Error("nothing to try")
-	}
-}
-
-func TestAlertMailHTML(t *testing.T) {
-	a := testAlert()
-	a.Title = "<script>alert(1)</script> & co"
-	a.Message = `x "y" <b>z</b>`
-	h := alertMailHTML("opened", a, "n<1>")
-	for _, bad := range []string{"<script>", "<b>z</b>", "n<1>"} {
-		if strings.Contains(h, bad) {
-			t.Errorf("not escaped: %s", bad)
-		}
-	}
-	if !strings.Contains(h, "&lt;script&gt;") || !strings.Contains(h, "CRITICAL") {
-		t.Error("title or badge missing")
-	}
-	a.Closed, a.Resolution = a.Opened+125, "cleared"
-	r := alertMailHTML("resolved", a, "n")
-	if !strings.Contains(r, "#188038") || !strings.Contains(r, "RESOLVED") || !strings.Contains(r, "2m5s") || !strings.Contains(r, "cleared") {
-		t.Error("resolved mail: green band, RESOLVED, how long, how")
-	}
-	if w := alertMailHTML("opened", Alert{Severity: "warning", Title: "t"}, "n"); !strings.Contains(w, "#e37400") {
-		t.Error("warning colour")
 	}
 }

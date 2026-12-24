@@ -489,6 +489,7 @@ func run(dc *core.DaemonConfig, confFile, sockPath, stateDir string) error {
 	host, _ := os.Hostname()
 	ae := NewAlertEngine(stateDir, host, func() *core.AlertsConfig { return sup.Config().Settings.Alerts })
 	ae.st, ae.mg, ae.sample = st, mg, ae.sampleNode
+	ae.gui = func() string { return guiAddress(sup.Config().Web, host) }
 	mg.alerts, st.alerts = ae, ae
 	go ae.Run(ctx)
 	be := core.NewBackupEngine(stateDir, confFile, host, func() *core.BackupConfig { return sup.Config().Settings.Backup })

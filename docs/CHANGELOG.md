@@ -1,5 +1,28 @@
 # Changelog
 
+## [v410] - 2026-12-24 — alert mails that are read at a glance
+
+### Changed
+- The alert mail has a new look (`alerts_mailpage.go`): the name of the device, gateway or node is the largest thing on it, on a band in the colour of the severity; under it one sentence, the reason in a box, and when it started. A repeat says how long the alert has been open; a resolved one says how long it lasted.
+- A rule with a limit shows the value in large, the limit, and (for a percentage) a bar.
+- The devices behind a gateway that is down are a table of names and addresses, 25 at most on the page; the text part has them all.
+- The subject starts with a coloured mark, the severity and the name: `🔴 Critical: sw1 – Device not answering [indir]`. It was `[indir] [critical] Device not answering — sw1 (node)`: a mail filter on the old words (`[critical]`, `RESOLVED [indir]`, `STILL OPEN`) has to be changed. `[indir]` is still in every subject.
+- Times are in the time zone of the node that sends the mail, and the zone is written with them (was: always UTC).
+- The mail fits a phone and follows the dark setting of a mail reader that has one. The text part has the same words in the same order.
+
+### Added
+- A button that opens the device in the GUI (the alerts page for an alert that is not about a device). Its address is `sso_base_url` when that is set, else the name of the node that sends the mail and the GUI's port; no button when the GUI listens on loopback only.
+
+Webhooks are as they were.
+
+### Verified
+- gofmt, go vet, tests with the race detector, CGO_ENABLED=0 vet, builds for amd64, arm64, arm, 386 and riscv64. New tests: every rule makes a mail, escaping, long lists, the words, the address of the button. The mail over a test SMTP server (STARTTLS, TLS, none).
+- Looked at in Chromium at desktop and phone width, light and dark.
+
+### Not verified
+- Outlook, Gmail and Apple Mail themselves. Outlook for Windows shows square corners and a plain colour in place of the gradient.
+- The button's address in a real network.
+
 ## [v409] - 2026-12-22 — One memory chart on a device's Health tab
 
 ### Changed

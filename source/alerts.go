@@ -112,6 +112,7 @@ type AlertEngine struct {
 	opened   uint64 // alerts opened, ever (an alert that comes back counts again)
 	send     func(h core.AlertWebhook, body []byte) error
 	mail     func(c core.AlertEmail, subject string, body mailBody) error // sends one alert mail (tests replace it)
+	gui      func() string                                                // the address of this node's GUI, for the link in a mail ("": none)
 	mailQ    chan mailJob
 	mailOnce sync.Once
 	mailMu   sync.Mutex // one message at a time: a burst of alerts is not a burst of connections
@@ -538,7 +539,7 @@ func (e *AlertEngine) notify(cfg *core.AlertsConfig, notes []alertNote) {
 			}(hook)
 		}
 		if cfg.Email.Ready() && cfg.Email.SeverityOK(a.Severity) {
-			subject, body := alertMailText(n.event, a, e.node)
+			subject, body := alertMailText(n.event, a, e.node, e.mailInfo(cfg, a))
 			e.queueMail(*cfg.Email, subject, body)
 		}
 	}
@@ -825,7 +826,7 @@ func (e *AlertEngine) Test(by, target string, mailNow *core.AlertEmail, hookNow 
 		if err := c.Check(); err != nil {
 			errs = append(errs, "mail: "+err.Error())
 		} else {
-			subject, body := alertMailText("test", a, e.node)
+			subject, body := alertMailText("test", a, e.node, e.mailInfo(cfg, a))
 			e.mailMu.Lock()
 			err := e.mail(c, subject, body)
 			e.mailMu.Unlock()

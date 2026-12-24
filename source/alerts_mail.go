@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"html"
 	"mime"
 	"net"
 	"net/mail"
@@ -21,49 +20,6 @@ import (
 // the SMTP server given there.  It is sent by the node that raised the alert, like the webhook.
 
 const alertMailTimeout = 30 * time.Second
-
-// alertMailText is the subject and the plain-text body of the mail for an alert.
-func alertMailText(event string, a Alert, node string) (subject string, body mailBody) {
-	subject = fmt.Sprintf("[indir] [%s] %s — %s (%s)", a.Severity, a.Title, a.Subject, node)
-	switch event {
-	case "resolved":
-		subject = "RESOLVED " + subject
-	case "repeat":
-		subject = "STILL OPEN " + subject
-	case "test":
-		subject = "[indir] Test alert from " + node
-	}
-	var b strings.Builder
-	b.WriteString(a.Message + "\r\n\r\n")
-	if len(a.Detail) > 0 {
-		for _, d := range a.Detail {
-			b.WriteString("  - " + noCRLF(d) + "\r\n")
-		}
-		b.WriteString("\r\n")
-	}
-	line := func(k, v string) {
-		if v != "" {
-			fmt.Fprintf(&b, "%-10s %s\r\n", k+":", v)
-		}
-	}
-	line("Event", event)
-	line("Severity", a.Severity)
-	line("Node", node)
-	line("Rule", a.Rule)
-	line("Subject", a.Subject)
-	if a.Opened != 0 {
-		line("Opened", time.Unix(a.Opened, 0).UTC().Format("2006-01-02 15:04:05 UTC"))
-	}
-	if a.Count > 1 {
-		line("Times", fmt.Sprint(a.Count))
-	}
-	if a.Closed != 0 {
-		line("Closed", time.Unix(a.Closed, 0).UTC().Format("2006-01-02 15:04:05 UTC"))
-		line("Lasted", (time.Duration(a.Closed-a.Opened) * time.Second).String())
-		line("Resolution", a.Resolution)
-	}
-	return noCRLF(subject), mailBody{Text: b.String(), HTML: alertMailHTML(event, a, node)}
-}
 
 // noCRLF keeps a value out of the header lines that it is put in.
 func noCRLF(s string) string {
@@ -235,75 +191,4 @@ func (a loginAuth) Next(from []byte, more bool) ([]byte, error) {
 		return []byte(a.pass), nil
 	}
 	return nil, errors.New("unexpected server challenge")
-}
-
-// mailBody is a mail's two forms: the plain text, and the page of the same (a mail reader shows whichever it can).
-type mailBody struct{ Text, HTML string }
-
-// alertMailHTML is the mail as a small page: a coloured band that says what happened (the severity, or RESOLVED), the title and what it
-// is about, the message, and the details in a table.  Tables and inline styles only: mail readers take no more than that.
-func alertMailHTML(event string, a Alert, node string) string {
-	e := html.EscapeString
-	color, badge := "#1a73e8", strings.ToUpper(a.Severity)
-	switch a.Severity {
-	case "critical":
-		color = "#d93025"
-	case "warning":
-		color = "#e37400"
-	}
-	switch event {
-	case "resolved":
-		color, badge = "#188038", "RESOLVED"
-	case "repeat":
-		badge += " · STILL OPEN"
-	case "test":
-		badge = "TEST"
-	}
-	var rows strings.Builder
-	row := func(k, v string) {
-		if v != "" {
-			fmt.Fprintf(&rows, `<tr><td style="padding:6px 16px 6px 0;width:110px;color:#5f6368;font-size:13px;white-space:nowrap;vertical-align:top">%s</td><td style="padding:6px 0;color:#202124;font-size:13px">%s</td></tr>`, e(k), e(v))
-		}
-	}
-	row("Node", node)
-	row("Rule", a.Rule)
-	row("Severity", a.Severity)
-	if a.Opened != 0 {
-		row("Opened", time.Unix(a.Opened, 0).UTC().Format("2006-01-02 15:04:05 UTC"))
-	}
-	if a.Count > 1 {
-		row("Times opened", fmt.Sprint(a.Count))
-	}
-	if a.Closed != 0 {
-		row("Closed", time.Unix(a.Closed, 0).UTC().Format("2006-01-02 15:04:05 UTC"))
-		row("Lasted", (time.Duration(a.Closed-a.Opened) * time.Second).String())
-		row("Resolution", a.Resolution)
-	}
-	list := ""
-	if len(a.Detail) > 0 {
-		var l strings.Builder
-		l.WriteString(`<ul style="margin:10px 0 0 0;padding-left:20px;font-size:14px">`)
-		for _, d := range a.Detail {
-			l.WriteString("<li>" + e(d) + "</li>")
-		}
-		l.WriteString("</ul>")
-		list = l.String()
-	}
-	sub := ""
-	if a.Subject != "" {
-		sub = fmt.Sprintf(`<div style="font-size:15px;color:#5f6368;margin-top:4px">%s</div>`, e(a.Subject))
-	}
-	return fmt.Sprintf(`<!DOCTYPE html>
-<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"></head>
-<body style="margin:0;padding:0;background:#f1f3f4">
-<div style="display:none;max-height:0;overflow:hidden;opacity:0">%s</div>
-<table role="presentation" width="100%%" cellpadding="0" cellspacing="0" style="background:#f1f3f4"><tr><td align="center" style="padding:24px 12px">
-<table role="presentation" width="560" cellpadding="0" cellspacing="0" style="width:100%%;max-width:560px;background:#ffffff;border-radius:8px;overflow:hidden;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif">
-<tr><td style="background:%s;padding:10px 24px;color:#ffffff;font-size:12px;font-weight:700;letter-spacing:1.5px">%s</td></tr>
-<tr><td style="padding:24px 24px 8px 24px"><div style="font-size:22px;font-weight:600;color:#202124;line-height:1.3">%s</div>%s</td></tr>
-<tr><td style="padding:8px 24px 16px 24px;font-size:15px;color:#202124;line-height:1.5">%s%s</td></tr>
-<tr><td style="padding:0 24px 16px 24px"><table role="presentation" cellpadding="0" cellspacing="0" style="border-top:1px solid #e8eaed;width:100%%;padding-top:8px">%s</table></td></tr>
-<tr><td style="padding:12px 24px;background:#f8f9fa;color:#80868b;font-size:12px">Sent by InsightDirector on %s.</td></tr>
-</table></td></tr></table></body></html>
-`, e(a.Message), color, e(badge), e(a.Title), sub, e(a.Message), list, rows.String(), e(node))
 }

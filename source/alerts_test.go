@@ -169,11 +169,11 @@ func TestAlertDetailLines(t *testing.T) {
 	if d, _ := m["detail"].([]any); len(d) != 2 || !strings.Contains(m["text"].(string), "\n- d1 (10.1.0.1) is unreachable") {
 		t.Errorf("webhook: %v", m)
 	}
-	_, body := alertMailText("open", a, "n1")
-	if !strings.Contains(body.Text, "gateway hq is down\r\n\r\n  - d1 (10.1.0.1) is unreachable: not polled\r\n  - d2 is unreachable: not polled\r\n") {
+	_, body := alertMailText("open", a, "n1", mailInfo{})
+	if !strings.Contains(body.Text, "(2):\r\n  - d1 (10.1.0.1) is unreachable: not polled\r\n  - d2 is unreachable: not polled\r\n") {
 		t.Errorf("mail text: %q", body.Text)
 	}
-	if !strings.Contains(body.HTML, "<li>d2 is unreachable: not polled</li>") {
+	if !strings.Contains(body.HTML, ">d2 is unreachable: not polled</td>") {
 		t.Errorf("mail html has no list")
 	}
 }
