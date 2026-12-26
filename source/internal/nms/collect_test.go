@@ -3,6 +3,7 @@ package nms
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"indir/device"
 	"indir/internal/core"
@@ -117,7 +119,9 @@ func collectService(t *testing.T) (*Service, *[]string, *[]map[string]any) {
 
 func TestDeviceFlowsMatchExporter(t *testing.T) {
 	s, calls, args := collectService(t)
-	rep, err := s.Flows(context.Background(), "sw1", 1000, 4600)
+	to := time.Now().Unix() - 60
+	from := to - 3600
+	rep, err := s.Flows(context.Background(), "sw1", from, to)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +142,7 @@ func TestDeviceFlowsMatchExporter(t *testing.T) {
 	for i, c := range *calls {
 		if c != "flow_exporters" {
 			a := (*args)[i]
-			if a["exporter"] != "10.0.0.1" || a["from"] != "1000" || a["to"] != "4600" {
+			if a["exporter"] != "10.0.0.1" || a["from"] != fmt.Sprint(from) || a["to"] != fmt.Sprint(to) {
 				t.Fatalf("%s asked with %v", c, a)
 			}
 		}
@@ -156,6 +160,18 @@ func TestDeviceFlowsMatchExporter(t *testing.T) {
 	}
 	if _, err := s.Flows(context.Background(), "nope", 1, 2); err == nil {
 		t.Fatal("an unknown device was answered")
+	}
+	// ten hours ago there are only whole hours: the totals are of the nearest ones, the series of every one the stretch touches
+	*calls, *args = nil, nil
+	if _, err = s.Flows(context.Background(), "sw1", from-10*3600, to-10*3600); err != nil {
+		t.Fatal(err)
+	}
+	for i, a := range *args {
+		f, _ := a["from"].(string)
+		n, _ := strconv.ParseInt(f, 10, 64)
+		if (*calls)[i] != "flow_exporters" && n%3600 != 0 {
+			t.Fatalf("%s asked with %v", (*calls)[i], a)
+		}
 	}
 }
 

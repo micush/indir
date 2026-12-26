@@ -1,5 +1,29 @@
 # Changelog
 
+## [v418] - 2026-12-26 — Device flows further back than six hours
+
+### Fixed
+- Device ▸ Flows, and the flows chart of an interface, were empty once dragged back more than about six hours. A FlowDirector keeps minutes for
+  six hours and whole hours after that, and leaves an hour that a request covers only in part out of its answer. The past is now asked for in
+  whole hours: the chart is cut to the stretch shown, the totals and lists are of the nearest whole hours (at least one). Ranges up to now that
+  reach back further than six hours were missing their first, partial hour for the same reason.
+- An interface's flows chart could show the stretch before the last drag for up to half a minute: the kept answer was found by the width of the
+  range alone.
+- A drag that began on a chart's tooltip, which lies under the pointer, did nothing.
+
+### Added
+- The charts of Monitor ▸ MCP can be dragged back in time. `GET /api/mcpusage?window=…&to=UNIX` is a window that ends then; the answer has `oldest`.
+
+### Verified
+- `gofmt`, `go vet`, `go test -race ./...`, `CGO_ENABLED=0` vet; builds for linux/amd64, arm64, arm, 386 and riscv64. `node --check` and ESLint
+  `no-undef` over the scripts.
+- Against a running FlowDirector v91 with 20 hours of made-up flows: 1, 6 and 12 hours wide and a quarter of an hour, ending now, 2 and 7 hours
+  ago, before and after the change. In Chromium: Monitor ▸ MCP and Node.
+
+### Not verified
+- A FlowDirector whose `minute_hours` is set below 6: between that age and six hours a part of an hour is still missing. The Device page itself
+  against that FlowDirector.
+
 ## [v417] - 2026-12-26 — Monitor ▸ Node and Device logs: drag the charts
 
 ### Added

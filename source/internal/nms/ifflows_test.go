@@ -123,8 +123,9 @@ func TestInterfaceFlowsAnswerIsKeptHalfAMinute(t *testing.T) {
 	ifMu.Lock()
 	ifReplies = map[string]ifReply{}
 	ifMu.Unlock()
+	now := time.Now().Unix()
 	for i := 0; i < 3; i++ {
-		if _, err := s.InterfaceFlows(context.Background(), "sw1", "1/1/1", 1000+int64(i), 4600+int64(i)); err != nil {
+		if _, err := s.InterfaceFlows(context.Background(), "sw1", "1/1/1", now-3600+int64(i), now+int64(i)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -136,6 +137,21 @@ func TestInterfaceFlowsAnswerIsKeptHalfAMinute(t *testing.T) {
 	}
 	if n > 1 {
 		t.Fatalf("asked %d times", n)
+	}
+	// the charts dragged back: another stretch of the same width is not answered with this one
+	for _, back := range []int64{7200, 14400, 14400} {
+		if _, err := s.InterfaceFlows(context.Background(), "sw1", "1/1/1", now-3600-back, now-back); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m := 0
+	for _, a := range *args {
+		if a["by"] == "interface" {
+			m++
+		}
+	}
+	if m-n != 2 {
+		t.Fatalf("two stretches of the past asked %d times", m-n)
 	}
 }
 
@@ -225,7 +241,7 @@ func TestInterfaceFlowsOfAServer(t *testing.T) {
 		ifMu.Lock()
 		ifCache, ifReplies = map[string]ifMap{}, map[string]ifReply{}
 		ifMu.Unlock()
-		rep, err := s.InterfaceFlows(context.Background(), "web1", c.ifname, 1000, 4600)
+		rep, err := s.InterfaceFlows(context.Background(), "web1", c.ifname, 0, 4600)
 		if err != nil || len(rep.Parts) != 1 {
 			t.Fatalf("%+v: %v %+v", c, err, rep)
 		}

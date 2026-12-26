@@ -948,7 +948,7 @@ const INDIR_HELP = {
       ["h", "Reading the tables"],
       ["ul", ["**Calls**: tool calls. **Errors**: the tool answered with an error. **Refused**: a call that was not allowed. **Changes**: calls of the device write tools (rw callers only).", "**Data**: the size of the answers handed to the caller after privacy masking. **Avg ms**: the time a call took on this node.", "A call counts once under its key, once under its source, and once under its tool."]],
       ["h", "Fields"],
-      ["fields", [["Time range", "The buttons **Last Hour**, **Last Day** (default) and **Last Week**. The charts are per hour, so the last hour shows one bar."], ["Tiles", "Calls, errors, refused changes, changes made, data returned and average time for the time range."]]],
+      ["fields", [["Time range", "The buttons **Last Hour**, **Last Day** (default) and **Last Week**. The charts are per hour, so the last hour shows one bar. **Drag** a chart to the right to look further back (the hours are kept for 8 days), to the left to come forward again; **Now** goes back to the present."], ["Tiles", "Calls, errors, refused changes, changes made, data returned and average time for the time range."]]],
       ["cli", "GET /api/mcpusage?window=24h   (the same numbers as JSON: by_key, by_source, by_tool, hours, recent)"],
     ],
   },

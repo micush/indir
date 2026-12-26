@@ -98,8 +98,12 @@ func ifNames(ctx context.Context, rd device.CollectorReader, collector string, e
 // InterfaceFlows is the traffic over time, in and out, that the FlowDirector clusters saw on one interface of a device from..to.
 // A part with no Data has nothing: no exporter of the device, no name that is this interface, or no flows in the range.
 func (s *Service) InterfaceFlows(ctx context.Context, name, ifname string, from, to int64) (CollectReply, error) {
-	// the page asks again at every refresh: an answer under half a minute old, for the same width of range, is given again
+	// the page asks again at every refresh: an answer under half a minute old, for the same width of range up to now, is given again;
+	// of a stretch in the past (the charts were dragged), only for that stretch
 	key := fmt.Sprint(name, "\x00", ifname, "\x00", to-from)
+	if to < time.Now().Unix()-60 {
+		key = fmt.Sprint(key, "\x00", to)
+	}
 	ifMu.Lock()
 	if e, ok := ifReplies[key]; ok && time.Since(e.at) < ifReplyLife {
 		ifMu.Unlock()
@@ -178,11 +182,11 @@ func hostFlows(ctx context.Context, rd device.CollectorReader, hosts []string, f
 	var series []any
 	var step any
 	for _, x := range [][2]string{{"dst", "in"}, {"src", "out"}} {
-		v, err := rd.Read(ctx, "flow_timeseries", map[string]any{x[0]: list, "from": fmt.Sprint(from), "to": fmt.Sprint(to)})
+		v, err := rd.Read(ctx, "flow_timeseries", flowSeriesArgs(map[string]any{x[0]: list}, from, to))
 		if err != nil {
 			return nil, err
 		}
-		m, _ := v.(map[string]any)
+		m, _ := flowSeriesCut(v, from, to).(map[string]any)
 		l := asList(m["series"])
 		if len(l) == 0 {
 			continue
@@ -253,8 +257,7 @@ func exporterFlows(ctx context.Context, rd device.CollectorReader, d device.Devi
 			return part
 		}
 	}
-	v, err := rd.Read(ctx, "flow_timeseries", map[string]any{"by": "interface", "exporter": e.exporter, "interface": e.index,
-		"from": fmt.Sprint(from), "to": fmt.Sprint(to)})
+	v, err := rd.Read(ctx, "flow_timeseries", flowSeriesArgs(map[string]any{"by": "interface", "exporter": e.exporter, "interface": e.index}, from, to))
 	if err != nil {
 		part.Error = err.Error()
 		return part
@@ -263,7 +266,7 @@ func exporterFlows(ctx context.Context, rd device.CollectorReader, d device.Devi
 		part.Note = "no flows on ifIndex " + e.index + " in this range"
 		return part
 	}
-	part.Data = map[string]any{"exporter": e.exporter, "ifindex": e.index, "series": v}
+	part.Data = map[string]any{"exporter": e.exporter, "ifindex": e.index, "series": flowSeriesCut(v, from, to)}
 	return part
 }
 

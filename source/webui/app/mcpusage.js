@@ -15,8 +15,10 @@ VIEWS.mcpusage = (() => {
   };
   const RANGES = [["1h", "Last Hour"], ["24h", "Last Day"], ["7d", "Last Week"]];
   const REFRESH_MS = 5000;
+  const SPAN = { "1h": 3600, "24h": 86400, "7d": 7 * 86400 };
   const kept = { win: "24h" };
   let status, bar, tiles, charts, tables, recent, foot, rangeBtns, win = kept.win, seq = 0, busy = 0, lastAt = 0, last = "";
+  let moved = null, oldest = 0, atEl, pan = null, waiting = false;   // the charts dragged through time, as on Monitor ▸ Node (host.js)
   const size = (n) => (n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(1) + " KB" : n < 1073741824 ? (n / 1048576).toFixed(1) + " MB" : (n / 1073741824).toFixed(2) + " GB");
   const at = (u) => (u ? dateTime(u * 1000) : "–");
   const num = (n) => n.toLocaleString();
@@ -40,14 +42,20 @@ VIEWS.mcpusage = (() => {
     const pw = W - L - R, ph = H - T - B, bw = pw / Math.max(1, n);
     const svg = sv("svg", { class: "qchart", viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": title });
     for (let g = 0; g <= 4; g++) svg.append(sv("line", { class: "qgrid", x1: L, x2: W - R, y1: T + ph - (ph * g) / 4, y2: T + ph - (ph * g) / 4 }));
+    // what moves when the chart is dragged: the bars, cut off at the sides, and the times below
+    const win1 = (y0, hh, x0, ww) => { const g = sv("g", { class: "qmove" }); svg.append(sv("svg", { x: x0, y: y0, width: ww, height: hh, viewBox: [x0, y0, ww, hh].join(" ") }, g)); return g; };
+    const times = win1(H - B, B, 0, W);
+    svg.append(sv("rect", { class: "qhit", x: L, y: T, width: pw, height: ph }));
+    const lines = win1(T - 3, ph + 6, L - 1, pw + 2), long = n > 24 || !!moved;
+    svg.qsecs = n * 3600; svg.qwidth = pw;
     hours.forEach((x, i) => {
       const v = pick(x), hh = Math.round((v / max) * ph), eh = fail2 ? Math.round((fail2(x) / max) * ph) : 0;
-      svg.append(sv("g", {}, sv("title", {}, hm(x.t, true) + ": " + text(x)),
+      lines.append(sv("g", {}, sv("title", {}, hm(x.t, true) + ": " + text(x)),
         sv("rect", { class: "ubar " + cls, x: (L + i * bw + 0.5).toFixed(1), y: T + ph - hh, width: Math.max(1, bw - 1).toFixed(1), height: hh }),
         eh ? sv("rect", { class: "uerr t3", x: (L + i * bw + 0.5).toFixed(1), y: T + ph - eh, width: Math.max(1, bw - 1).toFixed(1), height: eh }) : null));
     });
-    svg.append(sv("text", { class: "qax", x: L, y: H - 8 }, hm(hours[0].t, n > 24)), sv("text", { class: "qax", x: W - R, y: H - 8, "text-anchor": "end" }, hm(hours[n - 1].t, n > 24)),
-      sv("text", { class: "qax", x: W - R, y: T + 10, "text-anchor": "end" }, "most " + max.toLocaleString()));
+    times.append(sv("text", { class: "qax", x: L, y: H - 8 }, hm(hours[0].t, long)), sv("text", { class: "qax", x: W - R, y: H - 8, "text-anchor": "end" }, hm(hours[n - 1].t, long)));
+    svg.append(sv("text", { class: "qax", x: W - R, y: T + 10, "text-anchor": "end" }, "most " + max.toLocaleString()));
     return h("div", { class: "card" }, h("header", { class: "bar" }, h("h2", {}, tc(title)), h("span", { class: "grow" }), csvButton(title, csv)), h("div", { class: "body" }, svg));
   }
   function draw(r) {
@@ -84,15 +92,20 @@ VIEWS.mcpusage = (() => {
     busy++;
     const my = ++seq;
     try {
-      const r = await api("GET", "/api/mcpusage?window=" + win);   // the answer is the report itself, not wrapped in {ok, data}
+      const r = await api("GET", "/api/mcpusage?window=" + win + (moved ? "&to=" + moved.to : ""));   // the answer is the report itself, not wrapped in {ok, data}
       if (my !== seq) return;
       lastAt = Date.now();
       clear(status);
+      if (pan && pan.busy()) return;   // not from under the pointer
+      waiting = false; oldest = r.oldest || 0;
       draw(r);
     } catch (e) { fail(status)(e); } finally { busy--; }
   }
+  const shown = () => { const now = Math.floor(Date.now() / 1000); return moved || { from: now - SPAN[win], to: now }; };
+  const after = (secs) => { const s = shown(); return { from: Math.round(s.from - secs), to: Math.round(s.to - secs) }; };
+  const showSpan = (s) => clear(atEl).append(...(s ? [h("span", {}, NMS.spanText(s)), h("a", { href: "#", onclick: (e) => { e.preventDefault(); setRange(win); } }, "Now")] : []));
   function setRange(id) {
-    win = kept.win = id; last = "";
+    win = kept.win = id; last = ""; moved = null; waiting = false; showSpan(null);
     for (const [k, b] of rangeBtns) b.setAttribute("aria-pressed", k === id ? "true" : "false");
     load();
   }
@@ -101,11 +114,19 @@ VIEWS.mcpusage = (() => {
       last = ""; win = kept.win;
       status = h("div", { "aria-live": "polite" });
       rangeBtns = new Map(RANGES.map(([id, label]) => [id, h("button", { type: "button", class: "seg", "aria-pressed": id === win ? "true" : "false", onclick: () => setRange(id) }, label)]));
-      bar = h("div", { class: "toolbar qbar" }, h("span", { class: "segs", role: "group", "aria-label": "Time range" }, [...rangeBtns.values()]));
+      bar = h("div", { class: "toolbar qbar" }, h("span", { class: "segs", role: "group", "aria-label": "Time range" }, [...rangeBtns.values()]), (atEl = h("span", { class: "rangeat" })));
+      moved = null; waiting = false;
       tiles = h("div", { class: "qtiles" }); charts = h("div", { class: "hostcharts" }); tables = h("div", { class: "hosttables" }); recent = h("div", {}); foot = h("p", { class: "hint" });
+      pan = chartPan(charts, {
+        span: shown, first: () => oldest || shown().from, show: (secs) => showSpan(secs ? after(secs) : moved),
+        go: (secs) => {
+          const s = after(secs);
+          moved = s.to >= Date.now() / 1000 - (s.to - s.from) / 200 ? null : s;
+          showSpan(moved); last = ""; waiting = true; load();
+        } });
       main.append(status, bar, tiles, charts, tables, recent, foot);
       load();
     },
-    async poll() { if (!busy && Date.now() - lastAt >= REFRESH_MS) await load(); },
+    async poll() { if (!busy && !waiting && !(pan && pan.busy()) && Date.now() - lastAt >= REFRESH_MS) await load(); },
   };
 })();

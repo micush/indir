@@ -405,7 +405,8 @@ func (s *Service) Flows(ctx context.Context, name string, from, to int64) (Colle
 		if len(m) == 0 {
 			return part
 		}
-		base := map[string]any{"exporter": strings.Join(part.Matched, ","), "from": fmt.Sprint(from), "to": fmt.Sprint(to)}
+		topFrom, topTo := flowTopSpan(time.Now().Unix(), from, to) // (past hours are whole, flowpast.go)
+		base := map[string]any{"exporter": strings.Join(part.Matched, ","), "from": fmt.Sprint(topFrom), "to": fmt.Sprint(topTo)}
 		with := func(kv ...any) map[string]any {
 			a := map[string]any{}
 			for k, v := range base {
@@ -420,7 +421,7 @@ func (s *Service) Flows(ctx context.Context, name string, from, to int64) (Colle
 			key, tool string
 			args      map[string]any
 		}{
-			{"series", "flow_timeseries", with()},
+			{"series", "flow_timeseries", flowSeriesArgs(with(), from, to)},
 			{"conversations", "flow_top", with("by", "conversation", "limit", 15)},
 			{"services", "flow_top", with("by", "service", "limit", 10)},
 			{"interfaces", "flow_top", with("by", "interface", "limit", 20)},
@@ -439,6 +440,9 @@ func (s *Service) Flows(ctx context.Context, name string, from, to int64) (Colle
 				if err != nil {
 					errs = append(errs, key+": "+err.Error())
 					return
+				}
+				if key == "series" {
+					v = flowSeriesCut(v, from, to)
 				}
 				data[key] = v
 			}(a.key, a.tool, a.args)

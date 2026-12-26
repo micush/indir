@@ -15,8 +15,8 @@ const chartPan = (root, o) => {
   root.classList.add("chartpan");
   const move = (secs) => { for (const g of root.querySelectorAll("svg.qchart")) if (g.qsecs) for (const m of g.querySelectorAll(".qmove")) m.setAttribute("transform", "translate(" + ((g.qoff || 0) + secs) / g.qsecs * g.qwidth + " 0)"); };
   root.addEventListener("pointerdown", (e) => {
-    const hit = e.target.closest(".qhit"), svg = hit && hit.ownerSVGElement;
-    if (e.button || pan || !svg || !svg.qsecs || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    const on1 = e.target.closest(".qhit, .qmove"), svg = on1 && on1.closest("svg.qchart"), hit = svg && svg.querySelector(".qhit");   // (bars lie over the .qhit)
+    if (e.button || pan || !hit || !svg.qsecs || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
     const s = o.span(), first = o.first(), perPx = svg.qsecs / (hit.getBoundingClientRect().width || 1), x = e.clientX, id = e.pointerId;
     const back = first ? Math.max(0, s.from - first) : 3650 * 86400, on = Math.max(0, Date.now() / 1000 - s.to);
     let secs = 0, moved = false;

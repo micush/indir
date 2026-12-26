@@ -511,6 +511,8 @@ svg rect.sw { fill: var(--c); background: none; }
 .nmspan .ifstrip .qhit, .ifzoom.go .qhit { cursor: pointer; }   /* a click does something there */
 .qpanning, .qpanning * { cursor: grabbing !important; user-select: none !important; -webkit-user-select: none !important; }
 .qpanning .qcross, .qpanning .qdot, .qpanning .qtip { display: none; }
+.qcross, .qdot, .qtip, .qtip *, .tp-cross, .tp-dot, .dash-tip { pointer-events: none; }   /* the tooltip lies under the pointer: a drag that begins on it is the chart's */
+.chartpan .qmove { cursor: grab; }
 .rangeat { display: inline-flex; align-items: center; gap: .75rem; }
 .rangeat a { color: var(--accent); }
 .qtipbg { fill: var(--surface-2); stroke: var(--border); }
