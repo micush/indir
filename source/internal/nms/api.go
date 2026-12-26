@@ -183,6 +183,16 @@ func (s *Service) DeviceFor(ctx context.Context, name string, lean bool) (*Snaps
 			best, bestSite = r.Snap, ok
 		}
 	}
+	if best != nil { // how far back the charts go: what any of the nodes that answered keeps
+		cp := *best
+		cp.First = 0
+		for _, r := range reps {
+			if r.First > 0 && (cp.First == 0 || r.First < cp.First) {
+				cp.First = r.First
+			}
+		}
+		best = &cp
+	}
 	owner, _ := s.Owner(name)
 	return best, owner, views(s.Pollers(name), name, reps), errs
 }

@@ -55,6 +55,7 @@ type queryReply struct {
 	Costs   map[string]float64             `json:"costs,omitempty"` // costs: the seconds a poll takes, of the devices this node polls
 	Done    bool                           `json:"done,omitempty"`  // recheck: this node polls the device and has queued it
 	Owner   string                         `json:"owner,omitempty"` // who this node thinks polls the device (snap)
+	First   int64                          `json:"first,omitempty"` // snap: when the oldest sample this node keeps of the device was taken
 	Dash    []dashPart                     `json:"dash,omitempty"`  // dash: the Dashboard's figures of the devices this node keeps
 	Hits    []Hit                          `json:"hits,omitempty"`  // search: what this node found (search.go)
 	Fleet   []FleetDev                     `json:"fleet,omitempty"` // fleet: what this node found (fleet.go)
@@ -158,6 +159,9 @@ func (s *Service) answer(m queryMsg) queryReply {
 		s.mu.Unlock()
 		if r.Snap == nil {
 			r.Snap = s.Store.LoadSnapshot(m.Device)
+		}
+		if m.Lean { // for the page
+			r.First = s.Store.First(m.Device)
 		}
 		if r.Snap != nil && !m.Lean { // whole: what is packed is unpacked for the one that asks
 			r.Snap = unpacked(r.Snap)

@@ -472,7 +472,7 @@ td input[type=date] { width: 11rem; }
 .qbar select { width: auto; flex: 0 0 auto; }
 .rangepick, .rangedates { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .rangepick select, .rangepick input { width: auto; flex: 0 0 auto; }
-.rangedates.hidden { display: none; }
+.rangedates.hidden, .rangeat:empty { display: none; }
 .segs { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
 .seg { background: var(--surface); color: var(--text); border: 0; border-right: 1px solid var(--border); padding: .4rem .8rem; font: inherit; cursor: pointer; }
 .seg:last-child { border-right: 0; }
@@ -507,6 +507,12 @@ svg rect.sw { fill: var(--c); background: none; }
 .qdot { fill: var(--c); stroke: var(--surface); stroke-width: 2; }
 .qcross { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
 .qhit { fill: transparent; }
+.nmspan .qhit, .ifzoom .qhit { cursor: grab; touch-action: pan-y; }   /* a drag goes back and forth in time (nms.js) */
+.nmspan .ifstrip .qhit, .ifzoom.go .qhit { cursor: pointer; }   /* a click does something there */
+.qpanning, .qpanning * { cursor: grabbing !important; user-select: none !important; -webkit-user-select: none !important; }
+.qpanning .qcross, .qpanning .qdot, .qpanning .qtip { display: none; }
+.rangeat { display: inline-flex; align-items: center; gap: .75rem; }
+.rangeat a { color: var(--accent); }
 .qtipbg { fill: var(--surface-2); stroke: var(--border); }
 .qtip text { fill: var(--text); font-size: 12px; }
 .qtiph { font-weight: 600; }

@@ -1,5 +1,24 @@
 # Changelog
 
+## [v415] - 2026-12-26 — drag a chart through time
+
+### Added
+- A device's page: drag any chart to the right to see what came before, to the left to come forward again. The range chosen at the top keeps
+  its length; every chart of the tab moves along, and the new stretch is read when the chart is let go. Every tab with a range (Events,
+  Flows and Logs too) then shows the same stretch. The dates stand beside the list of ranges, with a link **Now** back to the present.
+  Custom dates move the same way: the two date fields follow.
+- It stops at now, and at the oldest sample any node keeps of the device (the page is told: `first` in the snapshot; a node of an older
+  version does not say, and does not count). The large chart of an interface can be dragged as well and stays open.
+- A press that moves less than 5 pixels is a click, as before.
+
+### Verified
+- gofmt, go vet, tests with the race detector, CGO_ENABLED=0 vet, builds for amd64, arm64, arm, 386 and riscv64; ESLint no-undef.
+- In Chromium with a running daemon and nine days of samples: Latency, Polling, Health and Interfaces, the large chart, the 30-second refresh
+  while in the past, both ends, custom dates, light and dark.
+
+### Not verified
+- Touch screens; the Flows and Logs tabs (the same charts, no collector at hand); a cluster of several nodes.
+
 ## [v414] - 2026-12-26 — an outage is on the latency charts
 
 ### Fixed

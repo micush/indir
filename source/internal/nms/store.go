@@ -107,6 +107,7 @@ type Snapshot struct {
 	L2Err        string               `json:"l2_err,omitempty"`   // why the last read of them failed (kept until one succeeds)
 	Inventory    []device.Component   `json:"inventory,omitempty"`
 	InventoryAt  int64                `json:"inventory_at,omitempty"`
+	First        int64                `json:"first,omitempty"` // for the page: the oldest sample any node keeps of the device (DeviceFor; not saved)
 	Errors       map[string]string    `json:"errors,omitempty"`
 	TookOver     int64                `json:"took_over,omitempty"`   // when a passive HA unit last became the active one
 	IP           string               `json:"ip,omitempty"`          // the address a device given by name was polled at
@@ -239,6 +240,50 @@ func (s *Store) samples(dev string, from, to, minGap int64, noIf, coarse bool) [
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].T < out[j].T })
 	return out
+}
+
+// First is when the oldest sample kept of the device was taken (0: none).
+func (s *Store) First(dev string) int64 {
+	dev, ok := devKey(dev)
+	if !ok {
+		return 0
+	}
+	dir := filepath.Join(s.dir, "series", dev)
+	ents, _ := os.ReadDir(dir) // by name, so by day
+	for _, e := range ents {
+		if t := firstOf(filepath.Join(dir, e.Name())); t > 0 {
+			return t
+		}
+	}
+	return 0
+}
+
+// firstOf is the time of the first sample of a file; only that one is read.
+func firstOf(path string) int64 {
+	if !strings.Contains(path, ".jsonl") && !strings.HasSuffix(path, hourExt) || strings.HasSuffix(path, ".tmp") {
+		return 0
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return 0
+	}
+	defer f.Close()
+	var r io.Reader = f
+	if strings.HasSuffix(path, ".gz") {
+		gz, err := gzip.NewReader(f)
+		if err != nil {
+			return 0
+		}
+		defer gz.Close()
+		r = gz
+	}
+	var x struct {
+		T int64 `json:"t"`
+	}
+	if json.NewDecoder(r).Decode(&x) != nil {
+		return 0
+	}
+	return x.T
 }
 
 func readSamples(path string, from, to, minGap int64, noIf bool) []Sample {

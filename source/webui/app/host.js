@@ -64,15 +64,19 @@ VIEWS.host = (() => {
     }
     const long = d.step >= 600 && d.to - d.from > 20 * 3600;
     const years = d.to - d.from > 45 * 86400;   // weeks or months: the date alone, with its year
+    // what moves when the chart is dragged through time (a device's page, nms.js): the lines, cut off at the sides, and the times below
+    const win = (y0, hh, x0, ww) => { const g = sv("g", { class: "qmove" }); svg.append(sv("svg", { x: x0, y: y0, width: ww, height: hh, viewBox: `${x0} ${y0} ${ww} ${hh}` }, g)); return g; };
+    const times = win(H - B, B, 0, W), lines = win(T - 3, ph + 6, L - 1, pw + 2);
+    svg.qsecs = (n - 1) * d.step; svg.qwidth = pw;
     const ticks = Math.min(years || long ? 6 : 8, n);   // dated labels are wide
     for (let k = 0; k < ticks; k++) {
       const i = ticks === 1 ? 0 : Math.round((k * (n - 1)) / (ticks - 1));
-      svg.append(sv("text", { class: "qax", x: x(i), y: H - 8, "text-anchor": k === 0 ? "start" : k === ticks - 1 ? "end" : "middle" }, years ? dateYmd((d.start + i * d.step) * 1000) : stamp(d.start + i * d.step, d.step, long)));
+      times.append(sv("text", { class: "qax", x: x(i), y: H - 8, "text-anchor": k === 0 ? "start" : k === ticks - 1 ? "end" : "middle" }, years ? dateYmd((d.start + i * d.step) * 1000) : stamp(d.start + i * d.step, d.step, long)));
     }
     for (const s of series) {
       let path = "", pen = false;
       s.values.forEach((v, i) => { if (v < 0) { pen = false; return; } path += (pen ? "L" : "M") + x(i).toFixed(1) + "," + y(v).toFixed(1); pen = true; });
-      if (path) svg.append(sv("path", { class: "qline " + s.cls, d: path }));
+      if (path) lines.append(sv("path", { class: "qline " + s.cls, d: path }));
     }
     const cross = sv("line", { class: "qcross hidden", y1: T, y2: T + ph });
     const dots = series.map((s) => sv("circle", { class: "qdot hidden " + s.cls, r: 4, cx: 0, cy: 0 }));

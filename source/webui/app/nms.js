@@ -76,8 +76,9 @@ const NMS = (() => {
     return { d: { n, start, step: st, from: start, to: T[T.length - 1] }, col };
   }
   const RANGES = [["1h", "Last Hour"], ["6h", "6 Hours"], ["1d", "Last Day"], ["7d", "Last Week"], ["30d", "Last Month"], ["90d", "90 Days"], ["180d", "6 Months"], ["365d", "1 Year"]];
-  // A range is one of RANGES, or chosen dates as "c:FROM:TO" (unix seconds).
-  const customRange = (r) => { const m = /^c:(\d+):(\d+)$/.exec(r || ""); return m ? { from: +m[1], to: +m[2] } : null; };
+  // A range is one of RANGES, chosen dates as "c:FROM:TO" (unix seconds), or one of RANGES moved back in time as "p:7d:FROM:TO".
+  const movedBase = (r) => { const m = /^p:(\w+):/.exec(r || ""); return m ? m[1] : ""; };
+  const customRange = (r) => { const m = /^(?:c|p:\w+):(\d+):(\d+)$/.exec(r || ""); return m ? { from: +m[1], to: +m[2] } : null; };
   const rangeQuery = (r) => { const c = customRange(r); return c ? "from=" + c.from + "&to=" + c.to : "range=" + r; };
   const rangeSpan = (r) => {   // its start and end, unix seconds
     const c = customRange(r);
@@ -85,9 +86,16 @@ const NMS = (() => {
     const to = Math.floor(Date.now() / 1000), n = parseInt(r, 10) || 1;
     return { from: to - n * (/h$/.test(r) ? 3600 : 86400), to };
   };
+  // the dates of a stretch of time, for reading: with the time of day when it is short
+  function spanText(s) {
+    const a = s.from * 1000, b = s.to * 1000;
+    if (s.to - s.from > 2 * 86400) return dateYmd(a) + " – " + dateYmd(b);
+    const hm = (t) => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    return dateYmd(a) + " " + hm(a) + " – " + (dateYmd(a) === dateYmd(b) ? "" : dateYmd(b) + " ") + hm(b);
+  }
   // The time range list; "Custom Dates…" opens two date fields beside it, and both days are included.
   function rangeBar(cur, set) {
-    const c = customRange(cur), now = rangeSpan(cur);
+    const base = movedBase(cur), c = base ? null : customRange(cur), now = rangeSpan(cur);
     const ymd = (t) => { const d = new Date(t * 1000); return d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate()); };
     const day = (label, v) => h("input", { type: "date", "aria-label": label, value: ymd(v), max: ymd(Date.now() / 1000) });
     const fromIn = day("From date", now.from), toIn = day("To date", now.to);
@@ -95,6 +103,7 @@ const NMS = (() => {
       const a = new Date(fromIn.value + "T00:00:00").getTime() / 1000, b = new Date(toIn.value + "T23:59:59").getTime() / 1000;
       if (!(a > 0 && b > a && b - a <= 3660 * 86400)) { flash("Pick a From date that is not after the To date (10 years at most).", true); return; }
       delete box.dataset.editing;
+      show("c:" + Math.floor(a) + ":" + Math.floor(b));
       set("c:" + Math.floor(a) + ":" + Math.floor(b));
     };
     const dates = h("span", { class: "rangedates" + (c ? "" : " hidden") }, fromIn, h("span", { class: "muted" }, "to"), toIn, h("button", { type: "button", class: "btn", onclick: apply }, "Show"));
@@ -102,10 +111,20 @@ const NMS = (() => {
       if (e.target.value === "custom") { box.dataset.editing = "1"; dates.classList.remove("hidden"); fromIn.focus(); return; }
       delete box.dataset.editing;
       dates.classList.add("hidden");
+      show(e.target.value);
       set(e.target.value);
     } }, RANGES.map(([v, l]) => h("option", { value: v }, l)), h("option", { value: "custom" }, "Custom Dates…"));
-    sel.value = c ? "custom" : cur;
-    const box = h("span", { class: "rangepick", oninput: (e) => { if (e.target.type === "date") box.dataset.editing = "1"; } }, sel, dates);
+    sel.value = c ? "custom" : base || cur;
+    // moved back in time (the charts were dragged): the dates shown, and the way back to the present
+    const at = h("span", { class: "rangeat" });
+    const show = (r) => {
+      const m = movedBase(r), s = customRange(r);
+      if (s && !m) { fromIn.value = ymd(s.from); toIn.value = ymd(s.to); }
+      clear(at).append(...(m ? [h("span", {}, spanText(s)), h("a", { href: "#", onclick: (e) => { e.preventDefault(); show(m); set(m); } }, "Now")] : []));
+    };
+    show(cur);
+    const box = h("span", { class: "rangepick", oninput: (e) => { if (e.target.type === "date") box.dataset.editing = "1"; } }, sel, dates, at);
+    box.showRange = show;
     return box;
   }
   function eventsTable(evs, withDevice, open) {
@@ -148,7 +167,7 @@ const NMS = (() => {
     try { const m = (await api("POST", "/api/nms/backup?name=" + encodeURIComponent(name), {})).data.message; flash(m); return m; }
     catch (e) { flash(e.message || String(e), true); return null; }
   };
-  return { flash, recheck, backupNow, bits, pct, num, perSec, ago, dur, when, statusOf, statusPill, statePill, stateClass, grid, rangeBar, rangeQuery, rangeSpan, customRange, eventsTable, open, memPct, localBox, useLocal, health, healthWhy, deviceMarks };
+  return { flash, recheck, backupNow, bits, pct, num, perSec, ago, dur, when, statusOf, statusPill, statePill, stateClass, grid, rangeBar, rangeQuery, rangeSpan, customRange, movedBase, eventsTable, open, memPct, localBox, useLocal, health, healthWhy, deviceMarks };
 })();
 
 // Import: what a server (Observium, IP Fabric, ...) knows, listed first, then added to the inventory
@@ -886,7 +905,7 @@ VIEWS.devices = (() => {
   }
   function restoreView(v) {
     const ins = [...body.querySelectorAll("input:not([type=checkbox]):not([type=radio]):not([type=button]),select,textarea")];
-    if (ins.length === v.vals.length) ins.forEach((e, k) => { if (e.value !== v.vals[k]) e.value = v.vals[k]; });
+    if (ins.length === v.vals.length) ins.forEach((e, k) => { if (!e.closest(".rangepick") && e.value !== v.vals[k]) e.value = v.vals[k]; });
     if (v.focus >= 0 && ins[v.focus]) { ins[v.focus].focus({ preventScroll: true }); try { if (v.a) ins[v.focus].setSelectionRange(v.a[0], v.a[1]); } catch (_) { /* a field with no selection */ } }
     const c = document.querySelector(".content");
     if (c) c.scrollTop = v.top;
@@ -916,7 +935,7 @@ VIEWS.devices = (() => {
     const first = d.platform === "dns" || d.platform === "http" ? "SLA" : d.platform === "tcp" ? "TCP" : "", order = first ? [first, ...TABS.filter((t) => t !== first)] : TABS;
     if (hidden(TABS[kept.tab])) kept.tab = TABS.indexOf(order.find((t) => !hidden(t)));
     const buttons = order.map((t) => { const i = TABS.indexOf(t); return hidden(t) ? null : h("button", { type: "button", role: "tab", class: "dtab" + (i === kept.tab ? " on" : ""), "aria-selected": i === kept.tab ? "true" : "false", onclick: () => { kept.tab = i; drawDevice(); } }, t === "SLA" && (d.platform === "ping" || d.platform === "dns") ? "Latency" : t); }).filter(Boolean);
-    const tabsRow = h("div", { class: "dtabs nmsdevwide", role: "tablist", "aria-label": "Device parts" }, buttons), next = h("div", {});
+    const tabsRow = h("div", { class: "dtabs nmsdevwide", role: "tablist", "aria-label": "Device parts" }, buttons), next = h("div", { class: "nmspan" });
     shownDev = dev;
     // a refresh leaves the Configs tab alone: drawing it again lost the comparison or the configuration the reader had open
     if (soft && TABS[kept.tab] === "Configs" && tabEls.dataset.cfg === dev && body.children[3] === tabEls) {
@@ -1064,7 +1083,7 @@ VIEWS.devices = (() => {
   // pointer is on it as it appears; it goes when the pointer leaves it, on Escape, on scrolling, and when the tab is redrawn.
   // It opens only once the pointer has rested on the small chart for ZOOM_DELAY_MS, not as it passes over.
   const ZOOM_DELAY_MS = 700;
-  let zoomEl = null, zoomWait = 0;
+  let zoomEl = null, zoomWait = 0, zoomKeep = false;
   function unzoom() { clearTimeout(zoomWait); if (zoomEl) { zoomEl.remove(); zoomEl = null; } }
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") unzoom(); });
   document.addEventListener("scroll", unzoom, true);
@@ -1080,10 +1099,67 @@ VIEWS.devices = (() => {
     const left = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), vw - w - 8);
     const top = Math.min(Math.max(8, r.top + r.height / 2 - zh / 2), Math.max(8, vh - zh - 8));
     z.style.left = left + "px"; z.style.top = top + "px";
-    z.addEventListener("mouseleave", unzoom);
+    z.addEventListener("mouseleave", () => { if (!pan) unzoom(); });
     if (open) { z.classList.add("go"); z.title = open.title || ""; z.addEventListener("click", () => { unzoom(); open(); }); }   // a click on the large chart goes on to the details
     zoomEl = z;
   }
+  // ── Dragging a chart through time ──
+  // A drag to the right shows what came before, to the left what came after; the range keeps its length.  Every chart of the tab moves along
+  // while the pointer does, and what the new stretch holds is read when it is let go.  Not past now, nor past the oldest sample kept.
+  let pan = null;
+  const panTab = () => (body && dev !== null ? body.querySelector(".nmspan") : null);   // the tab on the page (tabEls may be one still being drawn aside)
+  const panCharts = () => [panTab(), zoomEl].filter(Boolean).flatMap((x) => [...x.querySelectorAll("svg.qchart")]);
+  const panDraw = (secs) => { for (const g of panCharts()) if (g.qsecs) for (const m of g.querySelectorAll(".qmove")) m.setAttribute("transform", "translate(" + ((g.qoff || 0) + secs) / g.qsecs * g.qwidth + " 0)"); };
+  const panRange = (secs) => {
+    const s = NMS.rangeSpan(kept.range), base = NMS.movedBase(kept.range) || (NMS.customRange(kept.range) ? "" : kept.range);
+    const from = Math.round(s.from - secs), to = Math.round(s.to - secs);
+    return !base ? "c:" + from + ":" + to : to >= Date.now() / 1000 - (to - from) / 200 ? base : "p:" + base + ":" + from + ":" + to;
+  };
+  document.addEventListener("pointerdown", (e) => {
+    if (e.button || pan || !panTab() || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || !e.target.closest) return;
+    const el = e.target.closest(".qhit, .hostcharts > .empty, .ifstrip > .empty");   // a stretch with nothing in it can be dragged on, too
+    if (!el || !(panTab().contains(el) || (zoomEl && zoomEl.contains(el)))) return;
+    const s = NMS.rangeSpan(kept.range), now = Date.now() / 1000, first = (devData && devData.snap && devData.snap.first) || 0;
+    const perPx = ((el.ownerSVGElement && el.ownerSVGElement.qsecs) || s.to - s.from) / (el.getBoundingClientRect().width || 1);
+    pan = { id: e.pointerId, x: e.clientX, perPx, secs: 0, moved: false, back: first ? Math.max(0, s.from - first) : 3650 * 86400, on: Math.max(0, now - s.to) };
+    clearTimeout(zoomWait);
+  });
+  document.addEventListener("pointermove", (e) => {
+    if (!pan || e.pointerId !== pan.id) return;
+    const dx = e.clientX - pan.x;
+    if (!pan.moved && Math.abs(dx) < 5) return;
+    pan.moved = true;
+    clearTimeout(zoomWait);
+    document.documentElement.classList.add("qpanning");
+    pan.secs = Math.max(-pan.on, Math.min(pan.back, dx * pan.perPx));
+    panDraw(pan.secs);
+    const bar = body && body.querySelector(".rangepick");
+    if (bar) bar.showRange(pan.secs ? panRange(pan.secs) : kept.range);
+  });
+  const panEnd = async (e) => {
+    if (!pan || e.pointerId !== pan.id) return;
+    const p = pan;
+    pan = null;
+    document.documentElement.classList.remove("qpanning");
+    if (!p.moved) return;
+    // the click that ends a drag opens nothing
+    const eat = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
+    window.addEventListener("click", eat, true); setTimeout(() => window.removeEventListener("click", eat, true), 0);
+    const z = zoomEl, r = z && z.getBoundingClientRect(), over = !!r && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+    if (z && !over) unzoom();
+    if (e.type === "pointercancel" || !p.secs || dev === null) { panDraw(0); const bar = body && body.querySelector(".rangepick"); if (bar) bar.showRange(kept.range); return; }
+    for (const g of panCharts()) g.qoff = (g.qoff || 0) + p.secs;   // they stay where they were let go until the new ones are there
+    const next = panRange(p.secs), name = dev, title = over && z.querySelector("h2") ? z.querySelector("h2").textContent : "";
+    kept.range = next;
+    zoomKeep = !!title;
+    try { await drawDevice(true); } finally { zoomKeep = false; }
+    if (!title || zoomEl !== z || pan) return;
+    // the large chart is drawn again with the new stretch, from the small one of the same name
+    const again = dev === name && kept.range === next && panTab() ? [...panTab().querySelectorAll(".card")].find((c) => c.querySelector("svg.qchart") && c.querySelector("h2") && c.querySelector("h2").textContent === title) : null;
+    if (again) requestAnimationFrame(() => requestAnimationFrame(() => { if (zoomEl === z || !zoomEl) again.click(); })); else unzoom();
+  };
+  document.addEventListener("pointerup", panEnd);
+  document.addEventListener("pointercancel", panEnd);
   // ── Flows and Logs: what the FlowDirector and LogDirector clusters of the inventory know of this device (internal/nms/collect.go) ──
   const bytes = (v) => { v = v || 0; const u = ["B", "kB", "MB", "GB", "TB", "PB"]; let i = 0; while (v >= 1000 && i < u.length - 1) { v /= 1000; i++; } return (i ? v.toFixed(v >= 100 ? 0 : 1) : Math.round(v)) + " " + u[i]; };
   // a chart's grid from points [{t, …}] at a regular step
@@ -1258,7 +1334,7 @@ VIEWS.devices = (() => {
   }
   async function drawTab() {
     loadWrites();
-    unzoom();
+    if (!zoomKeep) unzoom();   // (kept while a drag on the large chart brings in another stretch)
     if (!tabEls || !devData || !devData.snap) return;
     const my = ++tabSeq, sn = devData.snap, el = tabEls;
     const fresh = () => my === tabSeq;
@@ -2105,7 +2181,7 @@ VIEWS.devices = (() => {
       else body.append(h("div", { class: "empty" }, "Loading…"));   // the list waits for every node: not a blank page meanwhile
       load();
     },
-    async poll() { if (!busy && !kept.gwEdit && !(body && document.activeElement && body.contains(document.activeElement) && document.activeElement.matches("input.policy-filter")) && !(body && body.querySelector(".rangepick[data-editing]")) && Date.now() - lastAt >= (dev ? 30000 : REFRESH_MS)) await load(); },
+    async poll() { if (!busy && !pan && !kept.gwEdit && !(body && document.activeElement && body.contains(document.activeElement) && document.activeElement.matches("input.policy-filter")) && !(body && body.querySelector(".rangepick[data-editing]")) && Date.now() - lastAt >= (dev ? 30000 : REFRESH_MS)) await load(); },
     open(name) { selectTab("devices"); open(name); },
     // openAt: a device on one of its tabs (the global search: "Routing", "Interfaces", …; "" keeps the tab it was on)
     openAt(name, tab, ifName) { selectTab("devices"); open(name, TABS.includes(tab) ? tab : TABS[kept.tab], ifName); },
