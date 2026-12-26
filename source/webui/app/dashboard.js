@@ -134,8 +134,60 @@ VIEWS.dashboard = (() => {
   }
 
   // ── throughput: in above the line, out below it, the cluster's total over six hours ──
+  // Dragged to the right it shows six hours earlier on, to the left it comes forward again (as the charts of a device's page do).
+  // past is the stretch shown instead of the last six hours; want is the end of the one asked for while it is on its way.
+  let past = null, want = 0, drag = null;
+  const tpEnd = (d) => (past ? past.to : d.series.t[d.series.t.length - 1]);
+  function tpWhen(to) {   // the dates and the way back, or "last 6 hours"
+    if (!to) return ["last 6 hours"];
+    return [NMS.spanText({ from: to - 6 * 3600, to }), h("a", { href: "#", onclick: (e) => { e.preventDefault(); tpShow(0); } }, "Now")];
+  }
+  const tpCard = () => body && body.querySelector(".dash-tpcard");
+  const tpMove = (secs) => { const c = tpCard(); for (const g of c ? c.querySelectorAll(".tp-move") : []) g.setAttribute("transform", "translate(" + secs * g.perSec + " 0)"); };
+  function tpRedraw() { const c = tpCard(); if (c && data) c.replaceWith(throughput(data.d)); }
+  async function tpShow(to) {   // 0: the last six hours
+    want = to;
+    if (!to) { past = null; tpRedraw(); return; }
+    try {
+      const r = await api("GET", "/api/nms/throughput?to=" + to, undefined, true);
+      if (want !== to || !main || drag) { if (want === to && drag) drag.late = { to, r: r.data }; return; }
+      past = { to, ...r.data };
+      tpRedraw();
+    } catch (e) { if (want === to && main) { want = past ? past.to : 0; tpRedraw(); fail(bad)(e); } }
+  }
+  function tpDown(e, perPx) {
+    if (e.button || drag || !data || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    const shown = tpEnd(data.d), at = want || shown, now = Math.floor(Date.now() / 1000), first = data.d.first || at - 6 * 3600;
+    drag = { id: e.pointerId, x: e.clientX, moved: false, secs: 0, late: null };
+    const my = drag, back = Math.max(0, at - 6 * 3600 - first), on = Math.max(0, (want ? now : at) - at);
+    const move = (ev) => {
+      if (ev.pointerId !== my.id) return;
+      const dx = ev.clientX - my.x;
+      if (!my.moved && Math.abs(dx) < 5) return;
+      my.moved = true;
+      document.documentElement.classList.add("qpanning");
+      my.secs = Math.max(-on, Math.min(back, dx * perPx));
+      tpMove(shown - at + my.secs);
+      const w = tpCard() && tpCard().querySelector(".tp-when");
+      if (w) clear(w).append(...tpWhen(my.secs || want ? Math.round(at - my.secs) : 0));
+    };
+    const up = (ev) => {
+      if (ev.pointerId !== my.id) return;
+      document.removeEventListener("pointermove", move); document.removeEventListener("pointerup", up); document.removeEventListener("pointercancel", up);
+      document.documentElement.classList.remove("qpanning");
+      drag = null;
+      if (!main) return;
+      const to = Math.round((at - my.secs) / 300) * 300;
+      if (!my.moved || ev.type === "pointercancel" || !my.secs || to === at) {   // where it was
+        if (my.late) { past = { to: my.late.to, ...my.late.r }; tpRedraw(); } else if (my.moved) { if (want && want !== (past && past.to)) tpMove(shown - at); else tpRedraw(); }
+        return;
+      }
+      if (to >= now - 300) tpShow(0); else { tpMove(shown - to); tpShow(to); }   // it stays where it was let go until the answer is there
+    };
+    document.addEventListener("pointermove", move); document.addEventListener("pointerup", up); document.addEventListener("pointercancel", up);
+  }
   function throughput(d) {
-    const T = d.series.t, IN = d.series.in, OUT = d.series.out, n = T.length;
+    const src = past || d, T = src.series.t, IN = src.series.in, OUT = src.series.out, n = T.length;
     const have = IN.some((x) => x != null) || OUT.some((x) => x != null);
     const W = 1400, H = 300, L = 64, Rr = 10, top = 14, mid = H / 2, bot = H - 24, half = mid - top;
     const max = Math.max(1, ...IN.map((x) => x || 0), ...OUT.map((x) => x || 0)) * 1.1;
@@ -148,7 +200,11 @@ VIEWS.dashboard = (() => {
       grid.push(sv("line", { x1: L, x2: W - Rr, y1: Yi(max / 1.1 * f), y2: Yi(max / 1.1 * f), class: "tp-grid" }), sv("text", { x: L - 8, y: Yi(max / 1.1 * f) + 4, class: "tp-ax end" }, short(max / 1.1 * f)));
       grid.push(sv("line", { x1: L, x2: W - Rr, y1: Yo(max / 1.1 * f), y2: Yo(max / 1.1 * f), class: "tp-grid" }), sv("text", { x: L - 8, y: Yo(max / 1.1 * f) + 4, class: "tp-ax end" }, short(max / 1.1 * f)));
     }
-    for (let i = 0; i < n; i++) if (T[i] % 3600 === 0) grid.push(sv("line", { x1: X(i), x2: X(i), y1: top, y2: bot, class: "tp-vgrid" }), sv("text", { x: X(i), y: H - 6, class: "tp-ax " + (X(i) > W - 40 ? "end" : "mid") }, hhmm(T[i])));
+    const hours = [];
+    for (let i = 0; i < n; i++) if (T[i] % 3600 === 0) hours.push(sv("line", { x1: X(i), x2: X(i), y1: top, y2: bot, class: "tp-vgrid" }), sv("text", { x: X(i), y: H - 6, class: "tp-ax " + (X(i) > W - 40 ? "end" : "mid") }, hhmm(T[i])));
+    // what a drag moves (the hours and the lines), cut off at the sides
+    const move = (...kids) => { const g = sv("g", { class: "tp-move" }, kids); g.perSec = n > 1 ? (W - L - Rr) / ((T[n - 1] - T[0]) || 1) : 0; return g; };
+    const win = (x, w, ...kids) => sv("svg", { x, y: 0, width: w, height: H, viewBox: `${x} 0 ${w} ${H}` }, move(...kids));
     const grow = sv("rect", { x: 0, y: 0, width: drawn || reduced() ? W : 0, height: H });
     if (!drawn && !reduced()) grow.append(sv("animate", { attributeName: "width", from: 0, to: W, dur: "1.4s", fill: "freeze", calcMode: "spline", keySplines: "0.2 0.7 0.2 1", keyTimes: "0;1" }));
     const cross = sv("line", { y1: top, y2: bot, class: "tp-cross", visibility: "hidden" });
@@ -159,28 +215,29 @@ VIEWS.dashboard = (() => {
         sv("linearGradient", { id: gi, x1: 0, y1: 0, x2: 0, y2: 1 }, sv("stop", { offset: "0", class: "tpi-a" }), sv("stop", { offset: "1", class: "tpi-b" })),
         sv("linearGradient", { id: go, x1: 0, y1: 1, x2: 0, y2: 0 }, sv("stop", { offset: "0", class: "tpo-a" }), sv("stop", { offset: "1", class: "tpo-b" })),
         sv("clipPath", { id: clip }, grow)),
-      grid, sv("line", { x1: L, x2: W - Rr, y1: mid, y2: mid, class: "tp-axis" }),
+      grid, win(L - 24, W - L + 24, hours), sv("line", { x1: L, x2: W - Rr, y1: mid, y2: mid, class: "tp-axis" }),
       sv("text", { x: L + 6, y: top + 12, class: "tp-tag in" }, "▲ IN"), sv("text", { x: L + 6, y: bot - 6, class: "tp-tag out" }, "▼ OUT"),
-      sv("g", { "clip-path": "url(#" + clip + ")" },
+      sv("g", { "clip-path": "url(#" + clip + ")" }, win(L - 1, W - L - Rr + 2,
         sv("path", { d: pi.area, fill: "url(#" + gi + ")" }), sv("path", { d: po.area, fill: "url(#" + go + ")" }),
-        sv("path", { d: pi.line, class: "tp-line in" }), sv("path", { d: po.line, class: "tp-line out" })),
+        sv("path", { d: pi.line, class: "tp-line in" }), sv("path", { d: po.line, class: "tp-line out" }))),
       cross, dIn, dOut,
       sv("rect", { x: L, y: top, width: W - L - Rr, height: bot - top, class: "tp-hit",
+        onpointerdown: (e) => tpDown(e, (T[n - 1] - T[0]) / (e.currentTarget.getBoundingClientRect().width || 1)),
         onmousemove: (e) => {
           const r = svg.getBoundingClientRect(), x = ((e.clientX - r.left) / r.width) * W;
           const i = Math.max(0, Math.min(n - 1, Math.round(((x - L) / (W - L - Rr)) * (n - 1))));
           cross.setAttribute("x1", X(i)); cross.setAttribute("x2", X(i)); cross.setAttribute("visibility", "visible");
           for (const [dot, v, Y] of [[dIn, IN[i], Yi], [dOut, OUT[i], Yo]]) { if (v == null) dot.setAttribute("visibility", "hidden"); else { dot.setAttribute("cx", X(i)); dot.setAttribute("cy", Y(v)); dot.setAttribute("visibility", "visible"); } }
-          clear(tip).append(h("b", {}, hhmm(T[i]) + "–" + hhmm(T[i] + d.step)), h("div", {}, h("i", { class: "sw in" }), "In ", IN[i] == null ? "–" : NMS.bits(IN[i])), h("div", {}, h("i", { class: "sw out" }), "Out ", OUT[i] == null ? "–" : NMS.bits(OUT[i])));
+          clear(tip).append(h("b", {}, hhmm(T[i]) + "–" + hhmm(T[i] + src.step)), h("div", {}, h("i", { class: "sw in" }), "In ", IN[i] == null ? "–" : NMS.bits(IN[i])), h("div", {}, h("i", { class: "sw out" }), "Out ", OUT[i] == null ? "–" : NMS.bits(OUT[i])));
           tip.classList.remove("hidden");
           const px = (X(i) / W) * r.width;
           tip.style.left = Math.min(r.width - 150, Math.max(0, px + 14)) + "px";
         },
         onmouseleave: () => { cross.setAttribute("visibility", "hidden"); dIn.setAttribute("visibility", "hidden"); dOut.setAttribute("visibility", "hidden"); tip.classList.add("hidden"); } }));
     const peakIn = Math.max(0, ...IN.map((x) => x || 0)), peakOut = Math.max(0, ...OUT.map((x) => x || 0));
-    return card("span-12 dash-tpcard", "Throughput", "every device's physical interfaces · last 6 hours",
+    return card("span-12 dash-tpcard", "Throughput", h("span", {}, "every device's physical interfaces · ", h("span", { class: "tp-when" }, tpWhen(past ? past.to : 0)), past && (past.errors || []).length ? h("span", { class: "warn" }, " · " + past.errors.length + (past.errors.length === 1 ? " node" : " nodes") + " missing") : null),
       h("div", { class: "dash-tp-legend" }, h("span", {}, h("i", { class: "sw in" }), "In · peak " + NMS.bits(peakIn)), h("span", {}, h("i", { class: "sw out" }), "Out · peak " + NMS.bits(peakOut))),
-      have ? h("div", { class: "dash-tp-wrap chart-hover" }, svg, tip) : h("div", { class: "dash-empty" }, d.warming ? "Reading the traffic of " + d.warming + " devices…" : "No traffic counted yet: it takes two polls."));
+      have || past ? h("div", { class: "dash-tp-wrap chart-hover" }, svg, tip) : h("div", { class: "dash-empty" }, d.warming ? "Reading the traffic of " + d.warming + " devices…" : "No traffic counted yet: it takes two polls."));
   }
 
   // ── every device as a tile: its state, its CPU as a bar, a pulse on the ones that are down ──
@@ -329,7 +386,7 @@ VIEWS.dashboard = (() => {
       state.dashNodes = r.nodes || {};
       data = cache = { d: r.data, cl: cl && cl.data, alerts: al ? (al.alerts || []).filter((a) => !a.silenced_until) : [], mcp: mcp && (mcp.data || mcp), gws: (cv && cv.data) || [] };
       clear(bad);
-      if (main.querySelector(".chart-hover:hover")) { lastAt = Date.now() - REFRESH_MS + 4000; return; }   // the pointer is on the chart: try again in a few seconds
+      if (drag || (want && want !== (past && past.to)) || main.querySelector(".chart-hover:hover")) { lastAt = Date.now() - REFRESH_MS + 4000; return; }   // the pointer is on the chart: try again in a few seconds
       cacheAt = Date.now();
       draw();
       lastAt = Date.now();
@@ -356,7 +413,7 @@ VIEWS.dashboard = (() => {
       if (data) draw();   // the last picture at once, brought up to date by load() below
       load();
     },
-    async poll() { if (!busy && Date.now() - lastAt >= REFRESH_MS) await load(); },
-    leave() { seq++; main = null; },
+    async poll() { if (!busy && !drag && Date.now() - lastAt >= REFRESH_MS) await load(); },
+    leave() { seq++; main = null; past = null; want = 0; },
   };
 })();

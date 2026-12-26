@@ -17,7 +17,7 @@ func TestProxyRefusesFlowCalls(t *testing.T) {
 // and the cluster-wide pages stay on the node the browser talks to.
 func TestEveryPageRelays(t *testing.T) {
 	for _, p := range []string{"/api/nms/devices", "/api/nms/device?name=switch1", "/api/nms/series?device=switch1&range=1h",
-		"/api/nms/events", "/api/nms/dashboard", "/api/nms/inventory", "/api/syslog", "/api/qstats", "/api/metrics/alerts.yml",
+		"/api/nms/events", "/api/nms/dashboard", "/api/nms/throughput?to=1798000000", "/api/nms/inventory", "/api/syslog", "/api/qstats", "/api/metrics/alerts.yml",
 		"/api/help", "/api/ldap/test", "/api/tshoot/node", "/api/gateways", "/api/alerts"} {
 		if err := ProxyAllowed("GET", p); err != nil {
 			t.Errorf("%s cannot be relayed: %v", p, err)

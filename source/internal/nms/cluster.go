@@ -24,6 +24,7 @@ import (
 //	events    {device, from, to, max} the events this node found
 //	costs     {}                     the polling costs of the devices this node polls (replica.go)
 //	dash      {}                     the Dashboard's part of every device this node keeps (dashboard.go)
+//	dashpast  {from, to}             the traffic of an earlier stretch, for the Dashboard's throughput chart (dashboard.go)
 //	search    {query}                what the query finds in the devices this node keeps, and its events (search.go)
 type queryMsg struct {
 	Op     string    `json:"op"`
@@ -255,6 +256,8 @@ func (s *Service) answer(m queryMsg) queryReply {
 		r.Events = s.Store.Events(m.Device, m.From, m.To, m.Max)
 	case "dash":
 		r.Dash = s.dashParts()
+	case "dashpast":
+		r.Dash, r.Done = s.dashPast(m.From, m.To), true
 	case "search":
 		if q := ParseQuery(m.Query); !q.Empty() {
 			r.Hits = s.searchHere(q)

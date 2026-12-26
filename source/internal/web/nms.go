@@ -82,6 +82,21 @@ func (w *WebServer) handleNMSDashboard(rw http.ResponseWriter, r *http.Request, 
 	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": nms.Svc.Dashboard(ctx), "nodes": w.nmsNodeNames()})
 }
 
+// GET /api/nms/throughput?to=UNIX: the Dashboard's throughput chart as it was at that time.
+func (w *WebServer) handleNMSThroughput(rw http.ResponseWriter, r *http.Request, s *Session) {
+	if !w.nmsGate(rw) {
+		return
+	}
+	to, err := strconv.ParseInt(r.URL.Query().Get("to"), 10, 64)
+	if err != nil || to <= 86400 || to > time.Now().Unix()+60 {
+		core.JsonError(rw, http.StatusBadRequest, "to= is a time in the past, in unix seconds")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": nms.Svc.Throughput(ctx, to)})
+}
+
 // GET /api/nms/fleet?what=interfaces&q=words&device=words&state=down&min=80&max=500: one question to every device (nms/fleet.go).
 func (w *WebServer) handleNMSFleet(rw http.ResponseWriter, r *http.Request, s *Session) {
 	if !w.nmsGate(rw) {

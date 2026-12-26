@@ -48,6 +48,7 @@ type dashPart struct {
 	Sensors    int       `json:"se"`
 	SensorsBad int       `json:"seb"`
 	TempMax    *float64  `json:"tmax,omitempty"`
+	First      int64     `json:"first,omitempty"` // the oldest sample kept of the device
 }
 
 // The interfaces that carry what other interfaces already counted (VLAN interfaces, port channels, loopbacks, tunnels) are left
@@ -110,7 +111,7 @@ func (s *Service) dashParts() []dashPart {
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, 4)
 	s.Store.EachSnapshotView(func(sn *Snapshot) {
-		p := &dashPart{Device: sn.Device, At: sn.At}
+		p := &dashPart{Device: sn.Device, At: sn.At, First: s.Store.First(sn.Device)}
 		desc := map[string]string{}
 		speed := map[string]int64{}
 		lrates := s.LinkRatesOf(sn.Device)
@@ -299,21 +300,153 @@ type DashHour struct {
 	Bad  int   `json:"bad"`
 }
 
+// DashSeries is the throughput chart: by bucket, the total of every device (nil: nothing polled).
+type DashSeries struct {
+	T   []int64    `json:"t"`
+	In  []*float64 `json:"in"`
+	Out []*float64 `json:"out"`
+}
+
+// dashSum adds up devices' histories into the buckets of a stretch of time.
+type dashSum struct {
+	start   int64
+	in, out []float64
+	seen    []bool
+}
+
+func newDashSum(from, to int64) *dashSum {
+	start := from / dashStep * dashStep
+	n := int((to-start)/dashStep) + 1
+	return &dashSum{start: start, in: make([]float64, n), out: make([]float64, n), seen: make([]bool, n)}
+}
+
+func (d *dashSum) add(p dashPart) {
+	for i, t := range p.HistT {
+		if k := int((t - d.start) / dashStep); t >= d.start && k < len(d.in) {
+			d.in[k] += p.HistIn[i]
+			d.out[k] += p.HistOut[i]
+			d.seen[k] = true
+		}
+	}
+}
+
+func (d *dashSum) series() DashSeries {
+	var s DashSeries
+	for k := range d.in {
+		s.T = append(s.T, d.start+int64(k)*dashStep)
+		if d.seen[k] {
+			s.In, s.Out = append(s.In, &d.in[k]), append(s.Out, &d.out[k])
+		} else {
+			s.In, s.Out = append(s.In, nil), append(s.Out, nil)
+		}
+	}
+	return s
+}
+
+// dashBest is each device's newest part among the nodes' answers, with the history the others kept of it.  Of a device that a node of
+// this site has figures of, only the parts of this site's nodes are used.
+func (s *Service) dashBest(reps []queryReply) map[string]dashPart {
+	best := map[string]dashPart{}
+	var all []dashPart
+	here := s.siteFn()
+	hasSite := map[string]bool{}
+	for _, r := range reps {
+		for _, p := range r.Dash {
+			if here(p.Device, r.node) {
+				hasSite[p.Device] = true
+			}
+		}
+	}
+	for _, r := range reps {
+		for _, p := range r.Dash {
+			if hasSite[p.Device] && !here(p.Device, r.node) {
+				continue
+			}
+			all = append(all, p)
+			if o, ok := best[p.Device]; !ok || p.At > o.At {
+				best[p.Device] = p
+			}
+		}
+	}
+	for dev, p := range best {
+		best[dev] = withHistory(p, all)
+	}
+	return best
+}
+
+// ThroughputReply is the throughput chart of an earlier stretch of time, as long as the Dashboard's own.
+type ThroughputReply struct {
+	Series DashSeries  `json:"series"`
+	Step   int64       `json:"step"`
+	Errors []NodeError `json:"errors,omitempty"`
+}
+
+// Throughput is the Dashboard's throughput chart ending at to (unix seconds), for when it is dragged back in time.
+func (s *Service) Throughput(ctx context.Context, to int64) ThroughputReply {
+	from := to - dashHours*3600
+	reps, errs := s.fan(ctx, queryMsg{Op: "dashpast", From: from, To: to}, queryTimeout)
+	for _, r := range reps {
+		if !r.Done { // it knows no such question: what it polled is missing from the sum, and that is said
+			errs = append(errs, NodeError{Node: r.node, Error: "runs an older version"})
+		}
+	}
+	sum := newDashSum(from, to)
+	best := s.dashBest(reps)
+	devs, _, _ := s.inventory()
+	for _, d := range devs {
+		if p, ok := best[d.Name]; ok {
+			sum.add(p)
+		}
+	}
+	return ThroughputReply{Series: sum.series(), Step: dashStep, Errors: errs}
+}
+
+// dashPast is this node's part of it: the traffic of each device it kept samples of in that time.  Two samples of each five minutes are
+// read, not all of them.
+func (s *Service) dashPast(from, to int64) []dashPart {
+	var out []dashPart
+	if to <= from || to-from > 86400 {
+		return out
+	}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 4)
+	s.Store.EachSnapshotView(func(sn *Snapshot) {
+		dev := sn.Device
+		sem <- struct{}{}
+		wg.Add(1)
+		go func() {
+			defer func() { <-sem; wg.Done() }()
+			smp := mergeSamples(DataOnly(s.Store.SamplesGap(dev, from-dashStep, to+dashStep-1, dashStep*2/5, false)))
+			if len(smp) < 2 {
+				return
+			}
+			p := dashPart{Device: dev, At: smp[len(smp)-1].T}
+			p.dashTraffic(smp, nil, nil, nil)
+			p.Top = nil
+			if len(p.HistT) > 0 {
+				mu.Lock()
+				out = append(out, p)
+				mu.Unlock()
+			}
+		}()
+	})
+	wg.Wait()
+	return out
+}
+
 // DashReply is the Dashboard.
 type DashReply struct {
-	At      int64          `json:"at"`
-	PollS   int            `json:"poll_s"`
-	Total   int            `json:"total"`
-	States  map[string]int `json:"states"`
-	Devices []DashDevice   `json:"devices"`
-	Ports   map[string]int `json:"ports"` // up, down, admin_down
-	InBps   float64        `json:"in_bps"`
-	OutBps  float64        `json:"out_bps"`
-	Series  struct {
-		T   []int64    `json:"t"`
-		In  []*float64 `json:"in"`
-		Out []*float64 `json:"out"`
-	} `json:"series"`
+	At        int64          `json:"at"`
+	PollS     int            `json:"poll_s"`
+	Total     int            `json:"total"`
+	States    map[string]int `json:"states"`
+	Devices   []DashDevice   `json:"devices"`
+	Ports     map[string]int `json:"ports"` // up, down, admin_down
+	InBps     float64        `json:"in_bps"`
+	OutBps    float64        `json:"out_bps"`
+	Series    DashSeries     `json:"series"`
+	First     int64          `json:"first,omitempty"` // how far back the throughput chart can be dragged (Throughput)
 	Step      int64          `json:"step"`
 	TopIfs    []DashIf       `json:"top_ifs"`
 	PeersUp   int            `json:"peers_up"`
@@ -336,36 +469,10 @@ func (s *Service) Dashboard(ctx context.Context) DashReply {
 	now := s.now().Unix()
 	reps, errs := s.overview(ctx) // one look at the cluster for the devices and the figures both
 	devs := s.devicesFrom(reps, errs)
-	best := map[string]dashPart{}
-	var all []dashPart
-	here := s.siteFn()
-	hasSite := map[string]bool{} // devices a node of this site has figures of: only those are used for them
-	for _, r := range reps {
-		for _, p := range r.Dash {
-			if here(p.Device, r.node) {
-				hasSite[p.Device] = true
-			}
-		}
-	}
-	for _, r := range reps {
-		for _, p := range r.Dash {
-			if hasSite[p.Device] && !here(p.Device, r.node) {
-				continue
-			}
-			all = append(all, p)
-			if o, ok := best[p.Device]; !ok || p.At > o.At {
-				best[p.Device] = p
-			}
-		}
-	}
-	for dev, p := range best {
-		best[dev] = withHistory(p, all)
-	}
+	best := s.dashBest(reps)
 	out := DashReply{At: now, PollS: int(s.PollEvery() / time.Second), Step: dashStep, States: map[string]int{}, Ports: map[string]int{},
 		Vendors: map[string]int{}, Platforms: map[string]int{}, Devices: []DashDevice{}, TopIfs: []DashIf{}, Recent: []Event{}, Errors: errs}
-	start := (now - dashHours*3600) / dashStep * dashStep
-	nb := int((now-start)/dashStep) + 1
-	sumIn, sumOut, seen := make([]float64, nb), make([]float64, nb), make([]bool, nb)
+	sum := newDashSum(now-dashHours*3600, now)
 	var rttSum float64
 	var rttN int
 	for _, row := range devs.Devices {
@@ -430,12 +537,9 @@ func (s *Service) Dashboard(ctx context.Context) DashReply {
 			rttN += p.RTTn
 			out.Sensors += p.Sensors
 			out.SensorsBd += p.SensorsBad
-			for i, t := range p.HistT {
-				if k := int((t - start) / dashStep); k >= 0 && k < nb {
-					sumIn[k] += p.HistIn[i]
-					sumOut[k] += p.HistOut[i]
-					seen[k] = true
-				}
+			sum.add(p)
+			if p.First > 0 && (out.First == 0 || p.First < out.First) {
+				out.First = p.First
 			}
 		}
 		out.Devices = append(out.Devices, d)
@@ -444,14 +548,9 @@ func (s *Service) Dashboard(ctx context.Context) DashReply {
 		v := rttSum / float64(rttN)
 		out.RTTAvg = &v
 	}
-	for k := 0; k < nb; k++ {
-		out.Series.T = append(out.Series.T, start+int64(k)*dashStep)
-		if seen[k] {
-			a, b := sumIn[k], sumOut[k]
-			out.Series.In, out.Series.Out = append(out.Series.In, &a), append(out.Series.Out, &b)
-		} else {
-			out.Series.In, out.Series.Out = append(out.Series.In, nil), append(out.Series.Out, nil)
-		}
+	out.Series = sum.series()
+	if _, _, keep := s.settings(); out.First > 0 { // past the days kept in full there is a sample an hour: too few for this chart
+		out.First = max(out.First, now-int64(keep)*86400)
 	}
 	sortIfs(out.TopIfs)
 	if len(out.TopIfs) > dashTop {

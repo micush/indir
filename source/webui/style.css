@@ -1164,7 +1164,9 @@ button.dash-tile { cursor: pointer; }
 .dash-tp .tp-line { fill: none; stroke-width: 2.2; stroke-linejoin: round; } .dash-tp .tp-line.in { stroke: var(--t1); } .dash-tp .tp-line.out { stroke: var(--t5); }
 .dash-tp .tp-cross { stroke: var(--text); stroke-opacity: .35; stroke-dasharray: 3 3; }
 .dash-tp .tp-dot { stroke: var(--surface); stroke-width: 2; } .dash-tp .tp-dot.in { fill: var(--t1); } .dash-tp .tp-dot.out { fill: var(--t5); }
-.dash-tp .tp-hit { fill: transparent; cursor: crosshair; }
+.dash-tp .tp-hit { fill: transparent; cursor: grab; touch-action: pan-y; }   /* a drag goes back and forth in time */
+.tp-when a { color: var(--accent); margin-left: .75rem; }
+.qpanning .tp-cross, .qpanning .tp-dot, .qpanning .dash-tip { display: none; }
 .dash-tip { position: absolute; top: .5rem; pointer-events: none; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: .45rem .6rem;
   font-size: .8rem; box-shadow: 0 6px 20px rgba(0, 0, 0, .18); min-width: 140px; white-space: nowrap; backdrop-filter: blur(6px); }
 .dash-tip b { display: block; margin-bottom: .15rem; }

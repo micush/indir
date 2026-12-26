@@ -167,7 +167,7 @@ const NMS = (() => {
     try { const m = (await api("POST", "/api/nms/backup?name=" + encodeURIComponent(name), {})).data.message; flash(m); return m; }
     catch (e) { flash(e.message || String(e), true); return null; }
   };
-  return { flash, recheck, backupNow, bits, pct, num, perSec, ago, dur, when, statusOf, statusPill, statePill, stateClass, grid, rangeBar, rangeQuery, rangeSpan, customRange, movedBase, eventsTable, open, memPct, localBox, useLocal, health, healthWhy, deviceMarks };
+  return { flash, recheck, backupNow, bits, pct, num, perSec, ago, dur, when, statusOf, statusPill, statePill, stateClass, grid, rangeBar, rangeQuery, rangeSpan, customRange, movedBase, spanText, eventsTable, open, memPct, localBox, useLocal, health, healthWhy, deviceMarks };
 })();
 
 // Import: what a server (Observium, IP Fabric, ...) knows, listed first, then added to the inventory

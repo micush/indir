@@ -1,5 +1,22 @@
 # Changelog
 
+## [v416] - 2026-12-26 — the Dashboard's Throughput chart can be dragged
+
+### Added
+- Dashboard ▸ Throughput: drag to the right for earlier traffic, to the left to come forward, six hours in view. The dates stand in the card's
+  title with a link **Now**. The rest of the Dashboard stays at the present and keeps refreshing. It stops at now and at the oldest sample
+  kept in full detail (the days kept under Configure; past that there is one sample an hour, too few for this chart).
+- `GET /api/nms/throughput?to=UNIX`: the six hours up to then, summed over every node with a new cluster query (`dashpast`). Two samples of each
+  five minutes are read. A node that is away or runs an older version is counted as missing, and the title says how many are.
+
+### Verified
+- gofmt, go vet, tests with the race detector, CGO_ENABLED=0 vet, builds for amd64, arm64, arm, 386 and riscv64; ESLint no-undef. New tests: the
+  figures of an earlier stretch, an hour without polls in it, a node that does not know the question.
+- In Chromium with a running daemon, two devices and two days of samples: both ends, the refresh while in the past, Now, the tooltip.
+
+### Not verified
+- A cluster of several nodes; how long it takes with hundreds of devices; touch screens.
+
 ## [v415] - 2026-12-26 — drag a chart through time
 
 ### Added
