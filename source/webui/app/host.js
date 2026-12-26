@@ -7,6 +7,43 @@ const clusterNote = (c) => {
   const lost = c && c.nodes ? c.nodes.filter((n) => !n.ok) : [];
   if (lost.length) toLog("Not included in the cluster's numbers: " + lost.map((n) => n.name + " (" + n.error + ")").join(", "), true);
 };
+// chartPan lets the charts in root be dragged through time (Monitor ▸ Node and Logs; a device's page and the Dashboard have their own,
+// with more to look after).  o: span() is the stretch shown, first() the oldest there is (0: not known), show(secs) writes the dates for a
+// drag of so many seconds back, go(secs) is the end of one.  It answers with busy(): a drag is under way.
+const chartPan = (root, o) => {
+  let pan = null;
+  root.classList.add("chartpan");
+  const move = (secs) => { for (const g of root.querySelectorAll("svg.qchart")) if (g.qsecs) for (const m of g.querySelectorAll(".qmove")) m.setAttribute("transform", "translate(" + ((g.qoff || 0) + secs) / g.qsecs * g.qwidth + " 0)"); };
+  root.addEventListener("pointerdown", (e) => {
+    const hit = e.target.closest(".qhit"), svg = hit && hit.ownerSVGElement;
+    if (e.button || pan || !svg || !svg.qsecs || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    const s = o.span(), first = o.first(), perPx = svg.qsecs / (hit.getBoundingClientRect().width || 1), x = e.clientX, id = e.pointerId;
+    const back = first ? Math.max(0, s.from - first) : 3650 * 86400, on = Math.max(0, Date.now() / 1000 - s.to);
+    let secs = 0, moved = false;
+    const drag = (ev) => {
+      if (ev.pointerId !== id || (!moved && Math.abs(ev.clientX - x) < 5)) return;
+      moved = true;
+      document.documentElement.classList.add("qpanning");
+      secs = Math.max(-on, Math.min(back, (ev.clientX - x) * perPx));
+      move(secs); o.show(secs);
+    };
+    const end = (ev) => {
+      if (ev.pointerId !== id) return;
+      for (const [k, f] of [["pointermove", drag], ["pointerup", end], ["pointercancel", end]]) document.removeEventListener(k, f);
+      document.documentElement.classList.remove("qpanning");
+      pan = null;
+      if (!moved || !root.isConnected) return;
+      const eat = (c) => { c.stopPropagation(); c.preventDefault(); };   // the click that ends a drag opens nothing
+      window.addEventListener("click", eat, true); setTimeout(() => window.removeEventListener("click", eat, true), 0);
+      if (!secs || ev.type === "pointercancel") { move(0); o.show(0); return; }
+      for (const g of root.querySelectorAll("svg.qchart")) g.qoff = (g.qoff || 0) + secs;   // they stay where they were let go until the new ones are there
+      o.go(secs);
+    };
+    pan = { id };
+    for (const [k, f] of [["pointermove", drag], ["pointerup", end], ["pointercancel", end]]) document.addEventListener(k, f);
+  });
+  return { busy: () => !!pan };
+};
 VIEWS.host = (() => {
   const SVGNS = "http://www.w3.org/2000/svg";
   const sv = (tag, attrs, ...kids) => {
@@ -37,6 +74,17 @@ VIEWS.host = (() => {
 
   let status, bar, upEl, tiles, charts, tables, neigh, foot, rangeBtns, fromIn, toIn, customRow;
   let range = "1h", lastAt = 0, seq = 0;
+  // the charts dragged through time: the stretch shown instead of the one up to now, what is shown now, and how far back it goes
+  let moved = null, oldest = 0, atEl, pan = null;
+  const SPAN = { "1h": 3600, "1d": 86400, "7d": 7 * 86400, "30d": 30 * 86400 };
+  const customSpan = () => ({ from: Math.floor(new Date(fromIn.value) / 1000), to: Math.floor(new Date(toIn.value) / 1000) });
+  const shown = () => { const now = Math.floor(Date.now() / 1000); return range === "custom" ? customSpan() : moved || { from: now - SPAN[range], to: now }; };
+  const after = (secs) => { const s = shown(); return { from: Math.round(s.from - secs), to: Math.round(s.to - secs) }; };
+  const field = (sec) => { const d = new Date(sec * 1000); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
+  function showSpan(s) {   // the dates, and the way back; with Custom the two fields say it
+    if (range === "custom") { if (s) { fromIn.value = field(s.from); toIn.value = field(s.to); } return; }
+    clear(atEl).append(...(s ? [h("span", {}, NMS.spanText(s)), h("a", { href: "#", onclick: (e) => { e.preventDefault(); setRange(range); } }, "Now")] : []));
+  }
 
   // One line chart: series = [{ label, cls, values, text(i) }]; values below 0 are gaps.  With o.pick ({ sel }, kept by the caller so a
   // refresh keeps it) a click on a legend pill shows that series alone, and a second click on it shows them all again.
@@ -167,10 +215,12 @@ VIEWS.host = (() => {
         const a = new Date(fromIn.value), b = new Date(toIn.value);
         if (isNaN(a) || isNaN(b) || a >= b) throw new Error("Pick a start that is before the end.");
         from = String(Math.floor(a / 1000)); to = String(Math.floor(b / 1000));
-      }
+      } else if (moved) { from = String(moved.from); to = String(moved.to); }
       const r = await api("GET", "/api/host?from=" + encodeURIComponent(from) + (to ? "&to=" + encodeURIComponent(to) : ""));
       if (my !== seq) return;
       lastAt = Date.now();
+      if (pan && pan.busy()) return;   // not from under the pointer
+      oldest = r.data.oldest || 0;
       draw(r.data);
     } catch (e) { fail(status)(e); }
     loadNeighbors(my);
@@ -203,6 +253,7 @@ VIEWS.host = (() => {
 
   function setRange(r) {
     range = r;
+    moved = null; showSpan(null);
     for (const [id, b] of rangeBtns) b.setAttribute("aria-pressed", id === r ? "true" : "false");
     customRow.classList.toggle("hidden", r !== "custom");
     if (r === "custom" && !fromIn.value) {
@@ -220,10 +271,19 @@ VIEWS.host = (() => {
       toIn = h("input", { type: "datetime-local", "aria-label": "To" });
       customRow = h("span", { class: "qcustom hidden" }, fromIn, " to ", toIn,
         h("button", { class: "btn", type: "button", onclick: load }, "Apply"), h("span", { class: "muted small" }, " only the last 30 days exist"));
+      atEl = h("span", { class: "rangeat" });
       upEl = h("span", { class: "muted", title: "How long this node (the host) has been up, and how long indir has been running on it" });
-      bar = h("div", { class: "toolbar qbar" }, h("span", { class: "segs", role: "group", "aria-label": "Time range" }, [...rangeBtns.values()]), customRow, h("span", { class: "grow" }), upEl);
+      bar = h("div", { class: "toolbar qbar" }, h("span", { class: "segs", role: "group", "aria-label": "Time range" }, [...rangeBtns.values()]), customRow, atEl, h("span", { class: "grow" }), upEl);
       tiles = h("div", { class: "qtiles" });
-      charts = h("div", { class: "hostcharts" });
+      charts = h("div", { class: "hostcharts two" });
+      let start = null;   // the custom dates as a drag began (they are written over while it goes on)
+      pan = chartPan(charts, {
+        span: () => (start = shown()), first: () => oldest || start.from,
+        show: (secs) => showSpan(range === "custom" ? { from: start.from - secs, to: start.to - secs } : secs ? after(secs) : moved),
+        go: (secs) => {
+          if (range !== "custom") { const s = after(secs); moved = s.to >= Date.now() / 1000 - (s.to - s.from) / 200 ? null : s; showSpan(moved); }
+          load();
+        } });
       tables = h("div", { class: "hosttables" });
       neigh = h("div", {});
       foot = h("p", { class: "hint" });
@@ -231,7 +291,7 @@ VIEWS.host = (() => {
       setRange(range);
     },
     async poll() {
-      if (range === "custom") return;
+      if (range === "custom" || (pan && pan.busy())) return;
       if (Date.now() - lastAt >= REFRESH_MS) await load();
     },
   };

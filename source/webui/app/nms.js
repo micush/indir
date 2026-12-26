@@ -86,6 +86,11 @@ const NMS = (() => {
     const to = Math.floor(Date.now() / 1000), n = parseInt(r, 10) || 1;
     return { from: to - n * (/h$/.test(r) ? 3600 : 86400), to };
   };
+  // a range moved so many seconds back in time; one that reaches the present again is the plain range
+  const moveRange = (r, secs) => {
+    const s = rangeSpan(r), base = movedBase(r) || (customRange(r) ? "" : r), from = Math.round(s.from - secs), to = Math.round(s.to - secs);
+    return !base ? "c:" + from + ":" + to : to >= Date.now() / 1000 - (to - from) / 200 ? base : "p:" + base + ":" + from + ":" + to;
+  };
   // the dates of a stretch of time, for reading: with the time of day when it is short
   function spanText(s) {
     const a = s.from * 1000, b = s.to * 1000;
@@ -167,7 +172,7 @@ const NMS = (() => {
     try { const m = (await api("POST", "/api/nms/backup?name=" + encodeURIComponent(name), {})).data.message; flash(m); return m; }
     catch (e) { flash(e.message || String(e), true); return null; }
   };
-  return { flash, recheck, backupNow, bits, pct, num, perSec, ago, dur, when, statusOf, statusPill, statePill, stateClass, grid, rangeBar, rangeQuery, rangeSpan, customRange, movedBase, spanText, eventsTable, open, memPct, localBox, useLocal, health, healthWhy, deviceMarks };
+  return { flash, recheck, backupNow, bits, pct, num, perSec, ago, dur, when, statusOf, statusPill, statePill, stateClass, grid, rangeBar, rangeQuery, rangeSpan, customRange, movedBase, moveRange, spanText, eventsTable, open, memPct, localBox, useLocal, health, healthWhy, deviceMarks };
 })();
 
 // Import: what a server (Observium, IP Fabric, ...) knows, listed first, then added to the inventory
@@ -1110,11 +1115,7 @@ VIEWS.devices = (() => {
   const panTab = () => (body && dev !== null ? body.querySelector(".nmspan") : null);   // the tab on the page (tabEls may be one still being drawn aside)
   const panCharts = () => [panTab(), zoomEl].filter(Boolean).flatMap((x) => [...x.querySelectorAll("svg.qchart")]);
   const panDraw = (secs) => { for (const g of panCharts()) if (g.qsecs) for (const m of g.querySelectorAll(".qmove")) m.setAttribute("transform", "translate(" + ((g.qoff || 0) + secs) / g.qsecs * g.qwidth + " 0)"); };
-  const panRange = (secs) => {
-    const s = NMS.rangeSpan(kept.range), base = NMS.movedBase(kept.range) || (NMS.customRange(kept.range) ? "" : kept.range);
-    const from = Math.round(s.from - secs), to = Math.round(s.to - secs);
-    return !base ? "c:" + from + ":" + to : to >= Date.now() / 1000 - (to - from) / 200 ? base : "p:" + base + ":" + from + ":" + to;
-  };
+  const panRange = (secs) => NMS.moveRange(kept.range, secs);
   document.addEventListener("pointerdown", (e) => {
     if (e.button || pan || !panTab() || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || !e.target.closest) return;
     const el = e.target.closest(".qhit, .hostcharts > .empty, .ifstrip > .empty");   // a stretch with nothing in it can be dragged on, too
@@ -1278,7 +1279,8 @@ VIEWS.devices = (() => {
       spellcheck: "false", autocomplete: "off", onkeydown: (e) => { if (e.key === "Enter") { kept.logQ = qIn.value.trim(); drawTab(); } } });
     return qIn;
   }
-  function logPart(p, box) {
+  // past: the stretch shown when it is an earlier one: with nothing in it, the chart is drawn empty, so that it can be dragged on
+  function logPart(p, box, past) {
     const d = p.data || {}, out = [];
     const st = d.stats || {}, pts = closedPts(st.series || []), charts = [];
     const g = pointsGrid(pts);
@@ -1290,6 +1292,10 @@ VIEWS.devices = (() => {
         : [{ label: "Messages", cls: "t5", values: pts.map((x) => x.count), text: (i) => pts[i].count.toLocaleString() }];
       const per = g.step === 60 ? "minute" : g.step === 3600 ? "hour" : g.step === 86400 ? "day" : g.step >= 3600 ? g.step / 3600 + " hours" : g.step / 60 + " minutes";
       charts.push(QCHARTS.lineChart("Messages per " + per, g, lines, { unit: "messages", floor: 5, axis: (v) => NMS.num(v, 0) }));
+    }
+    else if (past && st.total != null) {
+      const n = 60, z = new Array(n).fill(0);
+      charts.push(QCHARTS.lineChart("Messages", { n, start: past.from, step: (past.to - past.from) / (n - 1), from: past.from, to: past.to }, [{ label: "Messages", cls: "t5", values: z, text: () => "0" }], { unit: "messages", floor: 5, axis: (v) => NMS.num(v, 0) }));
     }
     const bySev = st.by_severity || {};
     const sevs = SEV_ORDER.filter((k) => bySev[k]);
@@ -1329,7 +1335,7 @@ VIEWS.devices = (() => {
           p.collector + " has no " + what + " that is this device. Looked for " + (ids.length ? ids.join(", ") : "its address (none known yet)") + "." +
           (p.hidden ? " " + p.hidden + " " + what + (p.hidden > 1 ? "s'" : "'s") + " address is hidden by the privacy level of the MCP key indir uses there: give that key the privacy level none." : "")))];
       }
-      return [...head, ...(flows ? flowPart(p) : logPart(p))];
+      return [...head, ...(flows ? flowPart(p) : logPart(p, null, NMS.customRange(kept.range)))];
     });
   }
   async function drawTab() {
@@ -2377,12 +2383,12 @@ VIEWS.subnets = (() => {
 // What the LogDirector clusters of the inventory received from every device: the counts over the range and the newest messages,
 // each naming its device where the sender is one.  The same filter words as a device's Logs tab.
 VIEWS.logs = (() => {
-  let bad, body, box, seq = 0;
+  let bad, body, box, bar, seq = 0;
   const kept = { range: "1h", q: "" };
-  async function load() {
+  async function load(soft) {   // soft: what is there stays until the answer is
     const my = ++seq;
     const lf = VIEWS.devices.logFilterParts(kept.q);
-    clear(body).append(h("div", { class: "empty" }, "Asking LogDirector…"));
+    if (soft !== true) clear(body).append(h("div", { class: "empty" }, "Asking LogDirector…"));
     try {
       const qs = NMS.rangeQuery(kept.range) + (lf.q ? "&q=" + encodeURIComponent(lf.q) : "") + (lf.severity ? "&severity=" + encodeURIComponent(lf.severity) : "") +
         (lf.host ? "&host=" + encodeURIComponent(lf.host) : "") + (lf.program ? "&program=" + encodeURIComponent(lf.program) : "");
@@ -2393,7 +2399,7 @@ VIEWS.logs = (() => {
       if (r.none) out.push(h("div", { class: "card" }, h("div", { class: "body" }, h("div", { class: "empty" }, r.none))));
       for (const p of r.parts || []) {
         if (p.error) toLog(p.error, !!p.data);
-        if (p.data) out.push(...VIEWS.devices.logPart(p, filterBox()));
+        if (p.data) out.push(...VIEWS.devices.logPart(p, filterBox(), NMS.customRange(kept.range)));
       }
       if (!out.some((x) => x.classList && x.classList.contains("hostcharts")) && kept.q) out.unshift(h("div", { class: "toolbar nmslogbar" }, filterBox()));   // nothing matched: the filter must still be changeable
       clear(body).append(...out);
@@ -2407,7 +2413,11 @@ VIEWS.logs = (() => {
   return {
     mount(main) {
       bad = h("div", { "aria-live": "polite" }); body = h("div", {});
-      main.append(bad, h("div", { class: "toolbar qbar" }, NMS.rangeBar(kept.range, (r) => { kept.range = r; load(); }), h("span", { class: "grow" }), h("button", { type: "button", class: "btn", onclick: load }, "Refresh")), body);
+      bar = NMS.rangeBar(kept.range, (r) => { kept.range = r; load(); });
+      // how long a LogDirector keeps its messages is not known here: past them the chart is empty
+      chartPan(body, { span: () => NMS.rangeSpan(kept.range), first: () => 0, show: (secs) => bar.showRange(secs ? NMS.moveRange(kept.range, secs) : kept.range),
+        go: (secs) => { kept.range = NMS.moveRange(kept.range, secs); bar.showRange(kept.range); load(true); } });
+      main.append(bad, h("div", { class: "toolbar qbar" }, bar, h("span", { class: "grow" }), h("button", { type: "button", class: "btn", onclick: load }, "Refresh")), body);
       load();
     },
     async poll() {},

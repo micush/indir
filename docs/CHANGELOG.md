@@ -1,5 +1,26 @@
 # Changelog
 
+## [v417] - 2026-12-26 — Monitor ▸ Node and Device logs: drag the charts
+
+### Added
+- Monitor ▸ Node and Monitor ▸ Device logs: the charts are dragged through time as on a device's page: right for earlier, left to come forward, the
+  range keeps its length, the dates and a link **Now** beside it. On Node the figures at the top and the tables stay those of now. Custom dates
+  move the same way.
+- Node stops at the oldest minute the node keeps (30 days at most; `oldest` in `GET /api/host`, for the cluster as one that of the node with the
+  oldest). How long a LogDirector keeps its messages is not known here: past them the chart is empty, and can still be dragged. The same on a
+  device's Logs tab, where a stretch without a message had no chart to drag.
+
+### Changed
+- Monitor ▸ Node: two charts side by side at most, on a wide screen too (it was three, and the fourth alone below).
+
+### Verified
+- gofmt, go vet, tests with the race detector, CGO_ENABLED=0 vet, builds for amd64, arm64, arm, 386 and riscv64; ESLint no-undef.
+- In Chromium with a running daemon and made-up answers for the history: both pages, both ends, the refresh while in the past, every range, custom
+  dates, Now.
+
+### Not verified
+- A real LogDirector; the cluster shown as one node; touch screens.
+
 ## [v416] - 2026-12-26 — the Dashboard's Throughput chart can be dragged
 
 ### Added
