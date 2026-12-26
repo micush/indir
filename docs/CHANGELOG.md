@@ -1,5 +1,24 @@
 # Changelog
 
+## [v414] - 2026-12-26 — an outage is on the latency charts
+
+### Fixed
+- Latency tab of a ping, DNS or HTTP device: a check that failed was left out of the charts, so Loss stayed at 0% through an outage. Every
+  failed check now counts as 100% loss, and Round trip has no value for it. That a check failed was always kept, so past outages show too,
+  on every range. (A DNS or HTTP check that got a wrong answer is a failed check, as it is for the device's state.)
+- While such a device does not answer, its line under SLA probes said "ok" with the round trip of its last answer; it says "no answer" and
+  100%. The same for the round trip of a node that gets no answer, under Every polling node.
+
+A chart's point is the average of its stretch of time: 18 minutes are about 30% of the hour that a point of Last Month stands for.
+
+### Verified
+- gofmt, go vet, tests with the race detector, CGO_ENABLED=0 vet, builds for amd64, arm64, arm, 386 and riscv64; ESLint no-undef.
+- In Chromium with a running daemon: a week of one-minute samples as v413 keeps them, with 18 minutes of failed polls two days ago (Last Week,
+  Last Month), and a device that stops answering (Last Hour).
+
+### Not verified
+- DNS and HTTP devices in the browser; a cluster of several nodes.
+
 ## [v413] - 2026-12-24 — Ctrl-click a chevron: all of them
 
 ### Added

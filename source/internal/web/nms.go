@@ -241,7 +241,9 @@ func (w *WebServer) handleNMSSeries(rw http.ResponseWriter, r *http.Request, s *
 		core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"series": ser, "stats": nms.StatsOfPolls(smp), "from": from, "to": to, "node_errors": errs}})
 		return
 	}
-	smp = nms.DataOnly(smp)
+	if kind != "probe" || key != nms.OwnProbe { // of a ping, a poll that failed is a reading: nothing came back
+		smp = nms.DataOnly(smp)
+	}
 	gap := int64(nms.Svc.PollEvery()/time.Second) * 3
 	coarse := nms.Svc.Coarse(from, to) // read a sample an hour: a gap is more than two hours then
 	if coarse {

@@ -118,7 +118,7 @@ func views(pollers []string, name string, reps []queryReply) []NodeView {
 		if sn := newest[p]; sn != nil {
 			v.Status, v.Detail, v.At = sn.Status, sn.Detail, sn.At
 			for _, x := range sn.Probes {
-				if x.ID == "ping" {
+				if x.ID == OwnProbe && (sn.Status != "bad" || sn.ProbesAt == sn.At) { // not the round trip of the last answer
 					v.RTTms = x.RTTms
 				}
 			}
@@ -548,9 +548,30 @@ func ServicePick(name string) func(Sample) map[string]*float64 {
 	}
 }
 
+// OwnProbe is the ID of the probe a ping, DNS or HTTP device is itself (Latency tab).
+const OwnProbe = "ping"
+
 func ProbePick(id string) func(Sample) map[string]*float64 {
 	return func(x Sample) map[string]*float64 {
 		p, ok := x.Probe[id]
+		if id == OwnProbe && x.Poll != nil {
+			// a poll without an answer keeps no reading, only that it failed: that is all of the round lost.  (An hour's summary has
+			// the readings of the polls that were answered, and how many were not.)
+			n, failed := 1.0, 0.0
+			if x.Poll.N > 0 {
+				n, failed = float64(x.Poll.N), float64(x.Poll.Failed)
+			} else if x.Poll.OK == 0 {
+				failed = 1
+			}
+			if failed > 0 {
+				loss := 0.0
+				if p.Loss != nil {
+					loss = *p.Loss
+				}
+				loss = (loss*(n-failed) + 100*failed) / n
+				p.Loss, ok = &loss, true
+			}
+		}
 		if !ok {
 			return map[string]*float64{}
 		}

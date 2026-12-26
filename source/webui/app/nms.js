@@ -1654,7 +1654,9 @@ VIEWS.devices = (() => {
       return;
     }
     case "SLA": {
-      const ps = sn.probes || [];
+      // a ping, DNS or HTTP device that does not answer: the reading at hand is that of its last answer
+      const silent = sn.status === "bad" && sn.probes_at !== sn.at && ["ping", "dns", "http"].includes(devData.platform);
+      const ps = (sn.probes || []).map((p) => (silent ? { ...p, state: "no answer", rtt_ms: null, loss_pct: 100 } : p));
       const charts = h("div", { class: "hostcharts" });
       const ms = (v) => (v == null ? "–" : NMS.num(v) + " ms");
       if (!kept.probeSel && ps.length === 1) kept.probeSel = ps[0].id;   // one probe (a ping device's latency): drawn without a click
