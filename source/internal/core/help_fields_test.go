@@ -42,6 +42,8 @@ func TestHelpCoversEveryField(t *testing.T) {
 		{"DEVICE_FIELDS", "config_devices"},
 		{"DEVCRED_FIELDS", "config_logins"},
 		{"DEVCHECK_FIELDS", "config_checks"},
+		{"IFDNS_FIELDS", "config_ifdns"},
+		{"IFDESC_FIELDS", "config_ifdesc"},
 		{"CLUSTER_FIELDS", "config_cluster"},
 		{"LOG_FIELDS", "config_logs"},
 		{"SYSLOG_FIELDS", "config_logs"},

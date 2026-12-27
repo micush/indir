@@ -1,0 +1,228 @@
+package core
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func TestIfDNSNames(t *testing.T) {
+	def := DefIfDNSRules
+	for _, c := range []struct{ host, ifn, want string }{
+		{"core1", "Ethernet1/2", "core1-ethernet-1-2"},
+		{"core1", "GigabitEthernet1/0/3", "core1-gigabitethernet-1-0-3"},
+		{"core1", "Vlan10", "core1-vlan-10"},
+		{"core1", "vlan10", "core1-vlan-10"},
+		{"core1", "Vlan 10", "core1-vlan-10"},
+		{"core1", "Port-channel1.100", "core1-port-channel-1-100"},
+		{"cx1", "1/1/1", "cx1-1-1-1"},
+		{"Core_1", "mgmt", "core-1-mgmt"},
+		{"h", "docker0", ""},
+		{"h", "br-0a1b2c3d", ""},
+		{"h", "bridge1", "h-bridge-1"},
+	} {
+		if got := IfDNSName(def, c.host, c.ifn); got != c.want {
+			t.Errorf("%s %s: %q, want %q", c.host, c.ifn, got, c.want)
+		}
+	}
+	rules := []IfDNSRule{{"Loopback0, lo", "{host}"}, {"Gi1/0/*", "{port}.{type}.{host}"}, {"docker0", "{host}-docker"}, {"mgmt*", ""}, {"*", "{host}-{port}-x-{type}"}}
+	for _, c := range []struct{ ifn, want string }{
+		{"loopback0", "r1"}, {"GigabitEthernet1/0/7", "1-0-7.gigabitethernet.r1"}, {"docker0", "r1-docker"}, {"mgmt0", ""}, {"Ethernet3", "r1-3-x-ethernet"}, {"wan", "r1-x-wan"},
+	} {
+		if got := IfDNSName(rules, "r1", c.ifn); got != c.want {
+			t.Errorf("%s: %q, want %q", c.ifn, got, c.want)
+		}
+	}
+}
+
+func TestDeviceWanted(t *testing.T) {
+	for _, c := range []struct {
+		pats []string
+		name string
+		want bool
+	}{
+		{nil, "a", true}, {[]string{"core*"}, "CORE1", true}, {[]string{"core*"}, "edge1", false}, {[]string{"!lab*"}, "edge1", true},
+		{[]string{"!lab*"}, "lab1", false}, {[]string{"*", "!lab*"}, "lab1", false}, {[]string{"nptx???"}, "nptx123", true}, {[]string{"*sw*", "fw1"}, "fw1", true},
+	} {
+		if got := DeviceWanted(c.pats, c.name); got != c.want {
+			t.Errorf("%v %s: %v", c.pats, c.name, got)
+		}
+	}
+}
+
+func TestIfDescText(t *testing.T) {
+	v := map[string]string{"neighbor": "sw\n2\"", "neighbor_port": ""}
+	if got := IfDescText("{neighbor} {neighbor_port}", v, 64); got != "sw 2" {
+		t.Errorf("%q", got)
+	}
+	if got := IfDescText("to {neighbor} ({neighbor_port}) - ", v, 64); got != "to sw 2" {
+		t.Errorf("%q", got)
+	}
+	if got := IfDescText(strings.Repeat("a", 90), v, 64); len(got) != 64 {
+		t.Errorf("%d", len(got))
+	}
+}
+
+func TestIfAutoValidate(t *testing.T) {
+	bad := []IfDNSConfig{{Minutes: 1}, {Devices: []string{"a b"}}, {Domains: []IfDNSDomain{{Domain: "no good"}}}, {Domains: []IfDNSDomain{{Domain: "a.b"}, {Domain: "A.b."}}},
+		{Domains: []IfDNSDomain{{Domain: "a.b", Key: "nokey"}}}, {Rules: []IfDNSRule{{Interfaces: " ", Name: "x"}}}, {Rules: []IfDNSRule{{Interfaces: "*", Name: "{hots}"}}}, {TTL: -1}}
+	for i, c := range bad {
+		if c.Validate() == nil {
+			t.Errorf("DNS %d is accepted", i)
+		}
+	}
+	neg := -1
+	for i, c := range []IfDescConfig{{OfflineDays: &neg}, {Rules: []IfDescRule{{Interfaces: "*", Host: "{neighbor_port}"}}}, {Rules: []IfDescRule{{Interfaces: "*", Neighbor: "{a"}}}} {
+		if c.Validate() == nil {
+			t.Errorf("descriptions %d is accepted", i)
+		}
+	}
+	for _, x := range []string{"{host}-{interface}", ""} {
+		c := IfDNSConfig{Rules: []IfDNSRule{{"*", x}}, Domains: []IfDNSDomain{{"X.Example.", "k:" + "c2VjcmV0"}}}
+		if err := c.Validate(); err != nil || c.Domains[0].Domain != "x.example" {
+			t.Errorf("%v %v", err, c.Domains)
+		}
+	}
+	// a file with the settings loads, and one without them has none
+	p := filepath.Join(t.TempDir(), "c.json")
+	os.WriteFile(p, []byte(`{"groups":[],"settings":{"interface_dns":{"enabled":true,"domains":[{"domain":"a.b"}]},"interface_descriptions":{"offline_days":0}}}`), 0o600)
+	dc, err := LoadConfig(p)
+	if err != nil || dc.Settings.IfDNS == nil || dc.Settings.IfDesc == nil || dc.Settings.IfDesc.Offline() != 0 || dc.Settings.IfDNS.Every() != 60 {
+		t.Fatalf("%v %+v", err, dc)
+	}
+}
+
+func TestIfDNSRun(t *testing.T) {
+	spec := "k1:c2VjcmV0c2VjcmV0"
+	key, _ := parseTSIGSpec(spec)
+	f := newFakeDNS(t, "net.example", key)
+	r := testRegistrar(t, f, nil)
+	cfg := &IfDNSConfig{Domains: []IfDNSDomain{{Domain: "net.example", Key: spec}, {Domain: "mgmt.net.example", Key: spec}}, NoPTR: true}
+	devs := []IfDNSDev{
+		{Name: "sw1", Host: "sw1", Known: true, Ifs: []IfDNSIf{{"Vlan10", []string{"10.1.10.1/24", "2001:db8::1/64", "fe80::1/64"}}, {"Ethernet1/2", []string{"10.1.2.1/30", "127.0.0.1/8"}}}},
+		{Name: "sw2", Host: "sw2", Known: true, Ifs: []IfDNSIf{{"Vlan10", []string{"10.1.10.2/24"}}}},
+	}
+	f.set("sw2-vlan-10.net.example", dnsTypeA, "192.0.2.9") // somebody else's
+
+	rep, have := ifDNSRun(r, cfg, devs, nil, true, false)
+	if f.updates != 0 || have != nil || rep.Counts[IfDNSAdded] != 7 || rep.Counts[IfDNSConflict] != 1 {
+		t.Fatalf("dry: %d updates, %v", f.updates, rep)
+	}
+	rep, have = ifDNSRun(r, cfg, devs, nil, false, false)
+	if rep.Counts[IfDNSAdded] != 7 || rep.Counts[IfDNSConflict] != 1 || rep.Counts[IfDNSFailed] != 0 || len(have) != 7 {
+		t.Fatalf("%+v %v", rep, have)
+	}
+	if got := f.get("sw1-ethernet-1-2.mgmt.net.example", dnsTypeA); !reflect.DeepEqual(got, []string{"10.1.2.1"}) {
+		t.Fatal(got)
+	}
+	if got := f.get("sw2-vlan-10.net.example", dnsTypeA); !reflect.DeepEqual(got, []string{"192.0.2.9"}) {
+		t.Fatalf("another's record was written over: %v", got)
+	}
+	n := f.updates
+	rep, have = ifDNSRun(r, cfg, devs, have, false, false)
+	if f.updates != n || rep.Counts[IfDNSOK] != 7 || len(have) != 7 {
+		t.Fatalf("a second run is not quiet: %+v", rep)
+	}
+
+	// an address changes, an interface goes, and sw2 is not known just now
+	devs[0].Ifs = []IfDNSIf{{"Vlan10", []string{"10.1.10.3/24"}}}
+	devs[1].Known, devs[1].Ifs = false, nil
+	rep, have = ifDNSRun(r, cfg, devs, have, false, false)
+	if rep.Counts[IfDNSRemoved] != 4 || rep.Counts[IfDNSChanged] != 2 || rep.Counts[IfDNSOK] != 1 || len(have) != 3 {
+		t.Fatalf("%+v %v", rep, have)
+	}
+	if got := f.get("sw2-vlan-10.mgmt.net.example", dnsTypeA); len(got) != 1 {
+		t.Fatal("the record of a device nothing is known of was taken out")
+	}
+	if got := f.get("sw1-ethernet-1-2.net.example", dnsTypeA); len(got) != 0 {
+		t.Fatal(got)
+	}
+
+	// a domain is taken off the list: its records stay, and are still remembered
+	one := *cfg
+	one.Domains = cfg.Domains[:1]
+	_, have = ifDNSRun(r, &one, devs[:1], have, false, false)
+	if len(f.get("sw1-vlan-10.mgmt.net.example", dnsTypeA)) != 1 || len(have) != 3 {
+		t.Fatal(have)
+	}
+
+	// a record somebody changed by hand is no longer ours, unless Replace
+	f.set("sw1-vlan-10.net.example", dnsTypeA, "192.0.2.77")
+	rep, have2 := ifDNSRun(r, cfg, devs, have, false, false)
+	if rep.Counts[IfDNSConflict] != 1 || len(have2) != 2 {
+		t.Fatalf("%+v %v", rep, have2)
+	}
+	cfg.Replace = true
+	rep, have = ifDNSRun(r, cfg, devs, have2, false, false)
+	if rep.Counts[IfDNSChanged] != 1 || len(have) != 3 {
+		t.Fatalf("%+v", rep)
+	}
+
+	// everything out
+	rep, have = ifDNSRun(r, cfg, devs, have, false, true)
+	if rep.Counts[IfDNSRemoved] != 3 || len(have) != 0 || len(f.get("sw1-vlan-10.net.example", dnsTypeA)) != 0 {
+		t.Fatalf("%+v %v", rep, have)
+	}
+
+	// an address whose reverse zone nobody has: the name is registered, and it is no failure
+	rep, have = ifDNSRun(r, &IfDNSConfig{Domains: cfg.Domains[:1]}, devs[:1], nil, false, false)
+	if rep.Counts[IfDNSNoZone] != 1 || rep.Counts[IfDNSFailed] != 0 || rep.Counts[IfDNSAdded] != 1 || len(have) != 1 {
+		t.Fatalf("%+v", rep)
+	}
+
+	// a name that is right already is not written again, and as it is not ours it is not taken out later
+	f.set("sw1-vlan-10.net.example", dnsTypeA, "10.1.10.3")
+	n = f.updates
+	rep, have = ifDNSRun(r, &IfDNSConfig{Domains: cfg.Domains[:1], NoPTR: true}, devs[:1], nil, false, false)
+	if f.updates != n || rep.Counts[IfDNSOK] != 1 || len(have) != 0 {
+		t.Fatalf("%+v %v", rep, have)
+	}
+	ifDNSRun(r, &IfDNSConfig{Domains: cfg.Domains[:1], NoPTR: true}, nil, have, false, true)
+	if f.updates != n || len(f.get("sw1-vlan-10.net.example", dnsTypeA)) != 1 {
+		t.Fatal("a record that was there before was taken out")
+	}
+
+	// the wrong key: refused, given up on after a few, and nothing is taken for registered
+	bad := &IfDNSConfig{Domains: []IfDNSDomain{{Domain: "net.example", Key: "k1:d3JvbmdzZWNyZXQ="}}, NoPTR: true}
+	many := []IfDNSDev{{Name: "x", Host: "x", Known: true}}
+	for i := 0; i < 60; i++ {
+		many[0].Ifs = append(many[0].Ifs, IfDNSIf{"Vlan" + string(rune('A'+i%26)) + strings.Repeat("a", i/26+1), []string{"10.2.0.1"}})
+	}
+	rep, have = ifDNSRun(r, bad, many, nil, false, false)
+	if rep.Counts[IfDNSFailed] != 60 || len(have) != 0 {
+		t.Fatalf("%v %v", rep.Counts, have)
+	}
+}
+
+func TestIfDNSPlanPTR(t *testing.T) {
+	cfg := &IfDNSConfig{Domains: []IfDNSDomain{{Domain: "a.example"}, {Domain: "b.example"}, {Domain: "10.in-addr.arpa", Key: "k"}}}
+	devs := []IfDNSDev{{Name: "z", Host: "z", Known: true, Ifs: []IfDNSIf{{"Vlan1", []string{"10.0.0.1"}}}}, {Name: "a", Host: "a", Known: true, Ifs: []IfDNSIf{{"Vlan1", []string{"10.0.0.1"}}}}}
+	var ptr []string
+	n := 0
+	for _, s := range ifDNSPlan(cfg, devs, nil) {
+		if s.typ == dnsTypePTR {
+			ptr = append(ptr, s.name+" "+strings.Join(s.want, ","))
+		} else {
+			n++
+		}
+	}
+	if !reflect.DeepEqual(ptr, []string{"1.0.0.10.in-addr.arpa a-vlan-1.a.example"}) || n != 4 {
+		t.Fatal(ptr, n)
+	}
+	z := &ifDNSZones{keys: map[string]*tsigKey{"a.example": {Name: "a"}, "10.in-addr.arpa": {Name: "rev"}}, bad: map[string]error{}, def: "a.example"}
+	for zone, want := range map[string]string{"0.0.10.in-addr.arpa": "rev", "10.in-addr.arpa": "rev", "168.192.in-addr.arpa": "a"} {
+		if k, _ := z.keyFor(zone, ""); k == nil || k.Name != want {
+			t.Errorf("%s: %+v", zone, k)
+		}
+	}
+}
+
+func TestIfDNSKeyIsSecret(t *testing.T) {
+	b, _ := json.Marshal(IfDNSDomain{Domain: "a", Key: "s"})
+	if !strings.Contains(string(b), `"key":`) { // the name the pages and MCP hide
+		t.Fatal(string(b))
+	}
+}

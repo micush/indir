@@ -332,7 +332,8 @@ type ipCounters struct {
 	Multicast int64 `json:"multicast"`
 }
 
-const linuxIfaceScript = `ip -j -s addr 2>/dev/null || ip -j addr
+// -d: without it ip leaves an interface's alias (its description) out of the JSON.
+const linuxIfaceScript = `ip -j -s -d addr 2>/dev/null || ip -j -s addr 2>/dev/null || ip -j addr
 echo
 echo "@@speed"
 for i in /sys/class/net/*; do n=${i##*/}; printf '%s %s %s\n' "$n" "$(cat "$i/speed" 2>/dev/null)" "$(cat "$i/duplex" 2>/dev/null)"; done

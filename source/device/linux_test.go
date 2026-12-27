@@ -52,7 +52,7 @@ func (f *fakeLinux) exec(_ context.Context, _ linuxTarget, script string, priv b
 		return "", "", nil
 	}
 	switch {
-	case strings.Contains(script, "ip -j -s addr"):
+	case strings.Contains(script, "ip -j -s -d addr"):
 		js := ipJSON
 		for n, d := range f.down {
 			if !d {

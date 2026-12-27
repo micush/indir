@@ -163,6 +163,34 @@ const INDIR_HELP = {
       ["cli", "indir --show-config"],
     ],
   },
+  config_ifdns: {
+    title: "Configure: Devices: DNS",
+    body: [
+      "Puts the addresses of the devices' interfaces into DNS on a schedule, by dynamic update (RFC 2136): a name for every interface that has an address, such as `core1-ethernet-1-2.net.example.com`, and the reverse record of the address. It is off until you switch it on. The settings are shared by the cluster; one node does the work, and another takes over if it goes away.",
+      ["h", "What you can do here"],
+      ["ul", ["**Preview** shows every record it would add, change or remove, and changes nothing. It works before the switch is on.", "**Register now** does it at once.", "**Remove records** takes out everything indir registered here.", "Add, change and remove rows by right-clicking a table."]],
+      ["h", "Fields"],
+      ["fields", [["Register the interfaces of the devices in DNS", "Switches the schedule on. Switching it off leaves the records in DNS; **Remove records** takes them out."], ["Reverse records too (PTR)", "On by default. The address points back at its name in the first domain of the list."], ["Replace records indir did not write", "Off by default: a name that already holds something else is left alone and listed as **not ours**. On, it is overwritten."], ["Register every", "Minutes between two runs, 60 unless changed."], ["Record TTL", "Seconds other servers may keep an answer, 900 unless changed."], ["Devices to register", "Device names, one to a row, with `*` for any characters and `?` for one. `!` in front leaves out: `*` and `!lab*` is every device but the lab's. No rows: every device."], ["Domains", "Each device goes into every one of them. The server to update is the primary named in the zone's SOA record. **TSIG key** is optional: `NAME:SECRET`, `NAME:SECRET:hmac-sha512`, or the path of a BIND key file on the nodes. A row with a reverse zone, such as `10.in-addr.arpa`, gives the key of that zone; reverse zones without a row use the key of the first domain."], ["Naming rules", "Which interfaces (wildcards, separated by commas) get which name. The first row that matches is used. `{host}` is the device's name up to the first dot, `{interface}` the interface with a dash for everything a name cannot hold (`Ethernet1/2` is `ethernet-1-2`), `{type}` and `{port}` its two halves (`ethernet`, `1-2`). An empty name leaves the interfaces out. No rows: `{host}-{interface}` for all, without the bridges and virtual ports of container hosts."]]],
+      ["h", "Good to know"],
+      ["ul", ["A name that already holds the right address is not written again. If indir did not write it, indir never removes it either.", "A record indir wrote is taken out again when the interface or its address goes, or when the device leaves the inventory or the list above. A device that does not answer keeps its records.", "Loopback (127.0.0.1) and link-local addresses are never registered.", "**no zone**: nobody here serves the reverse zone of the address, so it has no PTR record. Its name is registered all the same.", "A domain taken off the list keeps its records, since its key is gone with the row. Use **Remove records** first if you want them out."]],
+      ["cli", "GET /api/nms/ifdns\nPOST /api/nms/ifdns {\"action\": \"preview\"}   (or run, remove)"],
+    ],
+  },
+  config_ifdesc: {
+    title: "Configure: Devices: Descriptions",
+    body: [
+      "Writes the description of every interface from what is connected to it, on a schedule: the neighbor LLDP names, else the one CDP names, else the reverse DNS name of the one host whose address ARP has there. It is off until you switch it on. The settings are shared by the cluster; each device is written by the node that polls it.",
+      ["h", "What you can do here"],
+      ["ul", ["**Preview** shows every description it would write or remove, and changes nothing. It works before the switch is on.", "**Update now** does it at once.", "Add, change and remove rows by right-clicking a table."]],
+      ["h", "Fields"],
+      ["fields", [["Write the interface descriptions", "Switches the schedule on."], ["Save the device's configuration afterwards", "Off by default: the descriptions are in the running configuration, and are written again after a restart. On, indir saves the configuration of a device it changed, with everything else that was not saved yet."], ["Update every", "Minutes between two runs, 60 unless changed."], ["Remove when offline for", "Days, 7 unless changed; 0 is never. The description of an interface that was offline all that time is removed, whoever wrote it. Shut down counts as offline."], ["Devices to describe", "Device names, one to a row, with `*` for any characters and `?` for one. `!` in front leaves out. No rows: every device."], ["Description rules", "Which interfaces (wildcards, separated by commas) get which text: one for a neighbor from LLDP or CDP, one for a host found by ARP and DNS. The first row that matches is used. A row with no texts leaves its interfaces alone altogether, also when they are offline. `{neighbor}` is the neighbor's name up to the first dot, `{neighbor_fqdn}` all of it, `{neighbor_port}` its port, `{neighbor_ip}` its address, `{protocol}` LLDP, CDP or ARP, `{host}` and `{interface}` this device and interface."]]],
+      ["h", "What it leaves alone"],
+      ["ul", ["A description somebody typed. Only an empty one is filled, and one that indir wrote is kept up to date.", "A description that already says the same, also with the short form of a port's name (`Gi1/0/1`).", "An interface where nothing is known to be connected right now: what indir wrote there before stays.", "An interface with several different neighbors, or where ARP finds hosts of several names or more than three addresses: there is no one name for it.", "VLAN, loopback and tunnel interfaces, for the names from ARP."]],
+      ["h", "Good to know"],
+      ["ul", ["The days offline are counted from when indir first saw the interface offline with its description, so nothing is removed in the first 7 days. The count starts again when the interface comes up, when the description changes, and when the device was not checked for a day.", "Works on AOS-CX, BIG-IP, EOS, FortiOS, IOS-XE, Junos, Linux and NX-OS devices, with a login that may change the configuration. On a Linux host only LLDP is used (lldpd has to run there); its ARP table is not read.", "Every device that was changed gets an event. A text the device refuses is tried again a day later."]],
+      ["cli", "GET /api/nms/ifdesc\nPOST /api/nms/ifdesc {\"action\": \"preview\"}   (or run)"],
+    ],
+  },
   config_tags: {
     title: "Configure: Devices: Tags",
     body: [

@@ -86,7 +86,7 @@ func configPage(path string) string {
 		return "cfg_web"
 	case "settings":
 		switch {
-		case strings.HasPrefix(key, "device") || strings.HasPrefix(key, "nms_") || key == "poll_s":
+		case strings.HasPrefix(key, "device") || strings.HasPrefix(key, "nms_") || strings.HasPrefix(key, "interface_") || key == "poll_s":
 			return "cfg_devices"
 		case strings.HasPrefix(key, "mcp"):
 			return "cfg_mcp"

@@ -86,6 +86,8 @@ type Service struct {
 	refill   CopiesStatus
 	askDay   func(ctx context.Context, p cluster.ClusterPeer, m queryMsg) (queryReply, error) // tests: another node's answer
 
+	ifa ifAuto // the names in DNS and the descriptions of the interfaces (ifauto.go)
+
 	cancel context.CancelFunc
 	base   context.Context // ends with Stop: what a read that has its own time limit hangs from
 	wg     sync.WaitGroup
@@ -149,6 +151,8 @@ func (s *Service) Start() {
 	go func() { defer s.wg.Done(); s.viewLoop(ctx) }()
 	s.wg.Add(1)
 	go func() { defer s.wg.Done(); s.refillLoop(ctx) }()
+	s.wg.Add(1)
+	go func() { defer s.wg.Done(); s.ifAutoLoop(ctx) }()
 	s.dashCached() // the dashboard's interface and traffic figures are worked out now, not when the page first asks (they took minutes after a start)
 	s.wg.Add(1)
 	go func() {

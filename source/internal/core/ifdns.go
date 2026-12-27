@@ -1,0 +1,493 @@
+package core
+
+import (
+	"fmt"
+	"net/netip"
+	"sort"
+	"strings"
+	"sync"
+	"sync/atomic"
+)
+
+// The interfaces of the devices in DNS: one name per interface with its addresses (A and AAAA) in every domain, and a PTR for each
+// address, by dynamic update to the primary the SOA record of the zone names.  This file works out the records and brings DNS in
+// line; internal/nms/ifdns.go says when, on which node, and keeps what was registered.
+//
+// A record that was there and holds something else is another's and stays, unless Replace is set.  What this wrote is remembered
+// (IfDNSRec), so that it can be changed and taken out again when the interface or its address goes away.
+
+const (
+	ifDNSWorkers  = 8
+	ifDNSShown    = 3000 // the records kept in a report
+	ifDNSGiveUp   = 3    // a zone that refused this many updates in a row, and took none, is not asked again in the same run
+	IfDNSOK       = "ok"
+	IfDNSAdded    = "added"
+	IfDNSChanged  = "changed"
+	IfDNSRemoved  = "removed"
+	IfDNSConflict = "not ours"
+	IfDNSFailed   = "failed"
+	IfDNSNoZone   = "no zone" // a PTR for an address nobody here serves the reverse zone of: nothing to put right on every run
+)
+
+// IfDNSDev is a device as the registration sees it.  Known is false when nothing is known of its interfaces now: what was
+// registered for it stays.
+type IfDNSDev struct {
+	Name  string
+	Host  string
+	Known bool
+	Ifs   []IfDNSIf
+}
+
+// IfDNSIf is one interface with its addresses ("10.0.0.1/24" or bare).
+type IfDNSIf struct {
+	Name  string
+	Addrs []string
+}
+
+// IfDNSRec is one record that is registered: which device it is there for, and where it goes.
+type IfDNSRec struct {
+	Name   string `json:"name"`
+	Type   string `json:"type"` // A, AAAA or PTR
+	Value  string `json:"value"`
+	Device string `json:"device"`
+	Domain string `json:"domain,omitempty"` // the row its key comes from (A, AAAA)
+}
+
+// IfDNSRow is what a run did, or would do, with one name.
+type IfDNSRow struct {
+	Name   string `json:"name"`
+	Type   string `json:"type"`
+	Value  string `json:"value,omitempty"`
+	Was    string `json:"was,omitempty"` // what DNS held, when that differs
+	Device string `json:"device,omitempty"`
+	Result string `json:"result"`
+	Error  string `json:"error,omitempty"`
+}
+
+// IfDNSZone is a domain and where its updates go.
+type IfDNSZone struct {
+	Domain string `json:"domain"`
+	Zone   string `json:"zone,omitempty"`
+	Server string `json:"server,omitempty"`
+	Signed bool   `json:"signed,omitempty"`
+	Error  string `json:"error,omitempty"`
+}
+
+// IfDNSReport is the outcome of a run.
+type IfDNSReport struct {
+	Zones  []IfDNSZone    `json:"zones"`
+	Counts map[string]int `json:"counts"`
+	Rows   []IfDNSRow     `json:"rows"`
+	More   int            `json:"more,omitempty"` // rows left out of Rows
+	Error  string         `json:"error,omitempty"`
+}
+
+// rrset is what a name should hold.
+type rrset struct {
+	name, domain string
+	typ          uint16
+	want         []string
+	ours         map[string]bool // what this registered there before
+	recs         []IfDNSRec      // the records of want
+	dev          string
+}
+
+var dnsTypeWord = map[uint16]string{dnsTypeA: "A", dnsTypeAAAA: "AAAA", dnsTypePTR: "PTR"}
+
+func isReverseZone(d string) bool {
+	return strings.HasSuffix(d, ".in-addr.arpa") || strings.HasSuffix(d, ".ip6.arpa")
+}
+
+func parseIfAddr(s string) netip.Addr {
+	s, _, _ = strings.Cut(strings.TrimSpace(s), "/")
+	a, err := netip.ParseAddr(s)
+	if err != nil {
+		return netip.Addr{}
+	}
+	return a.WithZone("").Unmap()
+}
+
+// ifDNSPlan works out what every name should hold.  have is what was registered; what is left of it with no place in the plan
+// comes back as sets with nothing wanted (to be taken out).
+func ifDNSPlan(cfg *IfDNSConfig, devs []IfDNSDev, have []IfDNSRec) []*rrset {
+	sets := map[string]*rrset{}
+	get := func(name, typ, domain string) *rrset {
+		k := name + "/" + typ
+		s := sets[k]
+		if s == nil {
+			t := map[string]uint16{"A": dnsTypeA, "AAAA": dnsTypeAAAA, "PTR": dnsTypePTR}[typ]
+			s = &rrset{name: name, typ: t, domain: domain, ours: map[string]bool{}}
+			sets[k] = s
+		}
+		return s
+	}
+	put := func(r IfDNSRec) {
+		s := get(r.Name, r.Type, r.Domain)
+		if r.Type == "PTR" && len(s.want) > 0 || ContainsStr(s.want, r.Value) { // one name to an address: the first device's, in the first domain
+			return
+		}
+		s.want = append(s.want, r.Value)
+		s.recs = append(s.recs, r)
+		if s.dev == "" {
+			s.dev = r.Device
+		}
+	}
+	devs = append([]IfDNSDev(nil), devs...)
+	sort.Slice(devs, func(i, j int) bool { return devs[i].Name < devs[j].Name })
+	unknown := map[string]bool{}
+	rules := cfg.NameRules()
+	for _, d := range devs {
+		if !d.Known {
+			unknown[d.Name] = true
+			continue
+		}
+		for _, x := range d.Ifs {
+			name := IfDNSName(rules, d.Host, x.Name)
+			if name == "" {
+				continue
+			}
+			for _, as := range x.Addrs {
+				a := parseIfAddr(as)
+				if !dnsRegUsable(a) {
+					continue
+				}
+				typ := "A"
+				if a.Is6() {
+					typ = "AAAA"
+				}
+				for _, dom := range cfg.Domains {
+					if isReverseZone(dom.Domain) {
+						continue
+					}
+					fq := name + "." + dom.Domain
+					if !validDNSName(fq) {
+						continue
+					}
+					put(IfDNSRec{Name: fq, Type: typ, Value: a.String(), Device: d.Name, Domain: dom.Domain})
+					if !cfg.NoPTR {
+						rn, _ := dnsRegReverse(a)
+						put(IfDNSRec{Name: rn, Type: "PTR", Value: fq, Device: d.Name})
+					}
+				}
+			}
+		}
+	}
+	domains := map[string]bool{}
+	for _, d := range cfg.Domains {
+		domains[d.Domain] = true
+	}
+	for _, r := range have {
+		if r.Type == "PTR" && cfg.NoPTR || r.Type != "PTR" && !domains[r.Domain] { // no longer looked after, or its key is gone: it stays as it is
+			continue
+		}
+		get(r.Name, r.Type, r.Domain).ours[r.Value] = true
+		if unknown[r.Device] {
+			put(r)
+		}
+	}
+	out := make([]*rrset, 0, len(sets))
+	for _, s := range sets {
+		sort.Strings(s.want)
+		out = append(out, s)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].name != out[j].name {
+			return out[i].name < out[j].name
+		}
+		return out[i].typ < out[j].typ
+	})
+	return out
+}
+
+// ifDNSZones finds each zone once.
+type ifDNSZones struct {
+	r    *dnsReg
+	keys map[string]*tsigKey // by domain
+	bad  map[string]error    // a key that cannot be read
+	def  string              // the first domain that is not a reverse zone: its key signs a reverse zone that has no row
+	mu   sync.Mutex
+	z    map[string]*ifZone
+}
+
+type ifZone struct {
+	once    sync.Once
+	z       dnsZone
+	key     *tsigKey
+	err     error
+	none    bool // there is no zone (err says so)
+	refused atomic.Int32
+	took    atomic.Bool
+	silent  atomic.Int32 // questions the server did not answer, while it answered none
+	heard   atomic.Bool
+}
+
+// keyFor is the key for a zone: of the row with the longest name the zone is in, or that is in the zone.
+func (s *ifDNSZones) keyFor(zone, domain string) (*tsigKey, error) {
+	if domain != "" {
+		return s.keys[domain], s.bad[domain]
+	}
+	best := ""
+	for d := range s.keys {
+		if isReverseZone(d) && (zone == d || strings.HasSuffix(zone, "."+d) || strings.HasSuffix(d, "."+zone)) && len(d) > len(best) {
+			best = d
+		}
+	}
+	if best == "" {
+		best = s.def
+	}
+	return s.keys[best], s.bad[best]
+}
+
+func (s *ifDNSZones) find(set *rrset) *ifZone {
+	at := set.domain
+	ask := at
+	if set.typ == dnsTypePTR {
+		ask = set.name
+		if n := strings.Split(set.name, "."); strings.HasSuffix(set.name, ".ip6.arpa") {
+			at = strings.Join(n[16:], ".")
+		} else {
+			at = strings.Join(n[1:], ".")
+		}
+	}
+	s.mu.Lock()
+	z := s.z[at]
+	if z == nil {
+		z = &ifZone{}
+		s.z[at] = z
+	}
+	s.mu.Unlock()
+	z.once.Do(func() {
+		if z.z, z.err = s.r.findZone(&DNSRegConfig{}, ask); z.err != nil {
+			z.none = true
+			return
+		}
+		zone := strings.ToLower(strings.TrimSuffix(z.z.Zone, "."))
+		switch {
+		case set.typ != dnsTypePTR && (zone != at && !strings.HasSuffix(at, "."+zone) || !strings.Contains(zone, ".") && zone != at):
+			z.err = fmt.Errorf("no zone holds %s (the SOA found is that of %q)", at, zone)
+			return
+		case strings.Contains(strings.ToLower(z.z.Host), "iana.org") || strings.HasPrefix(z.z.Host, "192.175.48."): // the sink for private reverse zones nobody serves
+			z.err, z.none = fmt.Errorf("no server of this network has the reverse zone %s", at), true
+			return
+		}
+		dom := set.domain
+		if set.typ == dnsTypePTR {
+			dom = ""
+		}
+		z.key, z.err = s.keyFor(zone, dom)
+	})
+	return z
+}
+
+func onlyFrom(cur []string, ours map[string]bool, want []string) bool {
+	for _, c := range cur {
+		if !ours[c] && !ContainsStr(want, c) {
+			return false
+		}
+	}
+	return true
+}
+
+// ifDNSSet brings one name in line (or, dry, says what would be done).  kept is what is registered there afterwards.
+func ifDNSSet(r *dnsReg, zones *ifDNSZones, cfg *IfDNSConfig, s *rrset, dry bool) (row IfDNSRow, kept []IfDNSRec) {
+	row = IfDNSRow{Name: s.name, Type: dnsTypeWord[s.typ], Value: strings.Join(s.want, ", "), Device: s.dev}
+	old := func() []IfDNSRec { // what was registered before stays ours
+		var l []IfDNSRec
+		for v := range s.ours {
+			rec := IfDNSRec{Name: s.name, Type: row.Type, Value: v, Domain: s.domain, Device: s.dev}
+			for _, x := range s.recs {
+				if x.Value == v {
+					rec = x
+				}
+			}
+			l = append(l, rec)
+		}
+		return l
+	}
+	fail := func(err error) (IfDNSRow, []IfDNSRec) {
+		row.Result, row.Error = IfDNSFailed, err.Error()
+		return row, old()
+	}
+	z := zones.find(s)
+	if z.none && s.typ == dnsTypePTR && len(s.want) > 0 {
+		row.Result, row.Error = IfDNSNoZone, z.err.Error()
+		return row, old()
+	}
+	if z.err != nil {
+		return fail(z.err)
+	}
+	if z.silent.Load() >= ifDNSGiveUp && !z.heard.Load() {
+		return fail(fmt.Errorf("%s does not answer", z.z.Host))
+	}
+	cur, err := r.current(z.z, s.name, s.typ)
+	if err != nil {
+		z.silent.Add(1)
+		return fail(err)
+	}
+	z.heard.Store(true)
+	for i := range cur {
+		cur[i] = strings.TrimSuffix(cur[i], ".")
+	}
+	if sameStrings(cur, s.want) {
+		if len(s.want) == 0 { // already gone
+			row.Result = ""
+			return row, nil
+		}
+		row.Result = IfDNSOK
+		for _, x := range s.recs { // one that was right before this ever wrote it stays somebody else's: it is never taken out
+			if s.ours[x.Value] {
+				kept = append(kept, x)
+			}
+		}
+		return row, kept
+	}
+	row.Was = strings.Join(cur, ", ")
+	if len(cur) > 0 && !onlyFrom(cur, s.ours, s.want) && !(cfg.Replace && len(s.want) > 0) {
+		if len(s.want) == 0 { // somebody took the name over: it is not ours to take out
+			row.Result = ""
+			return row, nil
+		}
+		row.Result = IfDNSConflict
+		return row, nil
+	}
+	switch {
+	case len(s.want) == 0:
+		row.Result, row.Value = IfDNSRemoved, ""
+	case len(cur) == 0:
+		row.Result = IfDNSAdded
+	default:
+		row.Result = IfDNSChanged
+	}
+	if dry {
+		return row, old()
+	}
+	if z.refused.Load() >= ifDNSGiveUp && !z.took.Load() {
+		return fail(fmt.Errorf("%s refused the updates before this one", z.z.Host))
+	}
+	ops := []dnsUpdateOp{{Name: s.name, Type: s.typ}}
+	ttl := uint32(orDef(cfg.TTL, ifDNSTTLDef))
+	for _, v := range s.want {
+		rd, err := dnsRegRData(s.typ, v)
+		if err != nil {
+			return fail(err)
+		}
+		ops = append(ops, dnsUpdateOp{Add: true, Name: s.name, Type: s.typ, TTL: ttl, RData: rd})
+	}
+	if err := r.update(z.z, ops, z.key); err != nil {
+		if strings.Contains(err.Error(), " answered ") {
+			z.refused.Add(1)
+			return fail(err)
+		}
+		row, kept = fail(err) // no answer: it may have been done, and is this one's then
+		for _, x := range s.recs {
+			if !s.ours[x.Value] {
+				kept = append(kept, x)
+			}
+		}
+		return row, kept
+	}
+	z.took.Store(true)
+	now, err := r.current(z.z, s.name, s.typ) // a server that keeps something else at the name (a CNAME) says yes and changes nothing
+	if err == nil {
+		for i := range now {
+			now[i] = strings.TrimSuffix(now[i], ".")
+		}
+		if !sameStrings(now, s.want) {
+			return fail(fmt.Errorf("%s took the update, but the name does not hold it (is there a CNAME at the name?)", z.z.Host))
+		}
+	}
+	return row, s.recs
+}
+
+// IfDNSRun brings DNS in line with the devices and returns what it did and what is registered now.  dry only looks.  remove takes
+// out everything that is registered.
+func IfDNSRun(cfg *IfDNSConfig, devs []IfDNSDev, have []IfDNSRec, dry, remove bool) (IfDNSReport, []IfDNSRec) {
+	return ifDNSRun(&dnsReg{port: DnsRegistrar.port, resolvPath: DnsRegistrar.resolvPath}, cfg, devs, have, dry, remove)
+}
+
+func ifDNSRun(r *dnsReg, cfg *IfDNSConfig, devs []IfDNSDev, have []IfDNSRec, dry, remove bool) (IfDNSReport, []IfDNSRec) {
+	rep := IfDNSReport{Zones: []IfDNSZone{}, Counts: map[string]int{}, Rows: []IfDNSRow{}}
+	zones := &ifDNSZones{r: r, keys: map[string]*tsigKey{}, bad: map[string]error{}, z: map[string]*ifZone{}}
+	domains := map[string]bool{}
+	for _, d := range cfg.Domains {
+		k, err := loadTSIGKey(d.Key)
+		if err != nil {
+			zones.bad[d.Domain] = fmt.Errorf("TSIG key: %v", err)
+		}
+		zones.keys[d.Domain] = k
+		domains[d.Domain] = true
+		if zones.def == "" && !isReverseZone(d.Domain) {
+			zones.def = d.Domain
+		}
+	}
+	if zones.def == "" {
+		rep.Error = "no domain to register in"
+		return rep, have
+	}
+	if remove {
+		devs = nil
+	}
+	sets := ifDNSPlan(cfg, devs, have)
+	// what the plan does not look after stays registered as it is
+	var left []IfDNSRec
+	for _, h := range have {
+		if h.Type == "PTR" && cfg.NoPTR || h.Type != "PTR" && !domains[h.Domain] {
+			left = append(left, h)
+		}
+	}
+	for _, d := range cfg.Domains { // the domains first, so that one that cannot be used says so once
+		if isReverseZone(d.Domain) {
+			continue
+		}
+		z := zones.find(&rrset{name: d.Domain, domain: d.Domain, typ: dnsTypeA})
+		iz := IfDNSZone{Domain: d.Domain, Zone: z.z.Zone, Server: z.z.Host, Signed: z.key != nil}
+		if z.err != nil {
+			iz.Error = z.err.Error()
+		}
+		rep.Zones = append(rep.Zones, iz)
+	}
+	usable := false
+	for _, z := range rep.Zones {
+		usable = usable || z.Error == ""
+	}
+	if !usable {
+		rep.Error = "none of the domains can be used: " + rep.Zones[0].Error
+		return rep, have
+	}
+	rows, kept := make([]IfDNSRow, len(sets)), make([][]IfDNSRec, len(sets))
+	var wg sync.WaitGroup
+	next := make(chan int)
+	for w := 0; w < ifDNSWorkers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range next {
+				rows[i], kept[i] = ifDNSSet(r, zones, cfg, sets[i], dry)
+			}
+		}()
+	}
+	for i := range sets {
+		next <- i
+	}
+	close(next)
+	wg.Wait()
+	now := left
+	for i, row := range rows {
+		now = append(now, kept[i]...)
+		if row.Result == "" {
+			continue
+		}
+		rep.Counts[row.Result]++
+		rep.Rows = append(rep.Rows, row)
+	}
+	order := map[string]int{IfDNSFailed: 0, IfDNSConflict: 1, IfDNSRemoved: 2, IfDNSChanged: 3, IfDNSAdded: 4, IfDNSNoZone: 5, IfDNSOK: 6}
+	sort.SliceStable(rep.Rows, func(i, j int) bool { return order[rep.Rows[i].Result] < order[rep.Rows[j].Result] })
+	if len(rep.Rows) > ifDNSShown {
+		rep.More = len(rep.Rows) - ifDNSShown
+		rep.Rows = rep.Rows[:ifDNSShown]
+	}
+	if dry {
+		now = have
+	}
+	return rep, now
+}

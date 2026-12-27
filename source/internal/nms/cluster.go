@@ -22,6 +22,7 @@ import (
 //	snaps     {}                     every snapshot this node kept, without the long parts (the devices list)
 //	samples   {device, from, to}     the samples this node kept of the device in the range
 //	events    {device, from, to, max} the events this node found
+//	ifdns…, ifdesc…, ifarp           the names in DNS and the descriptions of the interfaces (ifauto.go)
 //	costs     {}                     the polling costs of the devices this node polls (replica.go)
 //	dash      {}                     the Dashboard's part of every device this node keeps (dashboard.go)
 //	dashpast  {from, to}             the traffic of an earlier stretch, for the Dashboard's throughput chart (dashboard.go)
@@ -46,6 +47,8 @@ type queryMsg struct {
 	Devs   []string  `json:"devs,omitempty"`    // days: the devices asked about
 	Day    string    `json:"day,omitempty"`     // day: which one (YYYY-MM-DD)
 	User   string    `json:"user,omitempty"`    // portchange, reboot: the account that asked, for the event
+
+	Auto *ifAutoMsg `json:"auto,omitempty"` // ifdns…, ifdesc…, ifarp: the names in DNS and the descriptions of the interfaces (ifauto.go)
 }
 
 type queryReply struct {
@@ -69,6 +72,7 @@ type queryReply struct {
 	Days    map[string]map[string]dayCount `json:"days,omitempty"`  // days: the samples held, by device and day (Done: all is counted)
 	Blob    []byte                         `json:"blob,omitempty"`  // day: the samples, gzipped
 	Hour    bool                           `json:"hour,omitempty"`  // day: they are hourly ones
+	Auto    *ifAutoReply                   `json:"auto,omitempty"`  // ifdns…, ifdesc…, ifarp (ifauto.go)
 	node    string
 }
 
@@ -235,6 +239,8 @@ func (s *Service) answer(m queryMsg) queryReply {
 			r.Done = true
 		}
 		s.mu.Unlock()
+	case "ifdns", "ifdnsrun", "ifdnskeep", "ifdesc", "ifdescrun", "ifdescmem", "ifdesckeep", "ifarp":
+		r = s.answerIfAuto(m)
 	case "days": // the chart history another node looks for (refill.go)
 		r.Days, r.Done = s.Store.daysOf(m.Devs)
 	case "day":

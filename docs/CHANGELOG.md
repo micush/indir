@@ -1,5 +1,52 @@
 # Changelog
 
+## [v420] - 2026-12-27 — No secrets in the change summaries
+
+### Fixed
+- The one-line summary of a configuration change (Operate ▸ History, and the log): a webhook address is shown as its host alone, since the token is
+  often in the rest of it. v419 hid the passwords and keys, not this.
+
+### Verified
+- `gofmt`, `go vet`, `go test -race ./...`, `CGO_ENABLED=0` vet; builds for linux/amd64, arm64, arm, 386 and riscv64. The summary itself in a unit test.
+
+## [v419] - 2026-12-27 — Interface names in DNS and interface descriptions
+
+### Added
+- Configure ▸ Devices ▸ DNS: the interfaces of the devices are registered in DNS by dynamic update, every 60 minutes unless changed. Every matching
+  device goes into every domain listed; the server is the primary of the zone's SOA record; a TSIG key per domain is optional, and a row with a
+  reverse zone gives that zone's key. Naming rules by interface wildcard with `{host}`, `{interface}`, `{type}` and `{port}` (default
+  `{host}-{interface}`: `core1-ethernet-1-2`), a device filter with wildcards (`!` leaves out), PTR records, TTL. A record that holds something else and
+  was not written by indir is left alone unless **Replace records indir did not write** is on. Records are taken out when the interface, its address or
+  the device goes; a device nothing is known of keeps its records. A name that is right already is not written again, and one indir did not write
+  is never taken out.
+- Configure ▸ Devices ▸ Descriptions: the descriptions of the interfaces are written on the devices from LLDP, then CDP, then the reverse DNS name of the one
+  host ARP finds at the port, every 60 minutes unless changed. Empty descriptions are filled and indir's own kept up to date; a typed one is never
+  changed, and one that says the same already (`Gi1/0/1` for `GigabitEthernet1/0/1` too) is not written again. Any description of an interface that was offline for 7 days (0: never) is removed. Rules by interface wildcard, the same device filter,
+  and an option to save the device's configuration afterwards.
+- Both are off until switched on, and both have **Preview** (nothing is changed) and a run on demand. `GET` and `POST /api/nms/ifdns`, `/api/nms/ifdesc`.
+- DNS is registered by one node (the lowest node ID that is up), descriptions are written by the node that polls the device. What was registered and
+  written is copied to every node after a run (`nms/ifdns.json`, `nms/ifdesc.json`).
+
+### Fixed
+- Linux devices: an interface's description (its alias) was never read, and setting one from the Device page failed and was undone: `ip -j addr` leaves the
+  alias out unless asked for details.
+- The one-line summary of a configuration change, in Operate ▸ History and in the log, could show a secret or the start of one: the mail or webhook
+  password in the alert settings, the LDAP bind password, a single sign-on client secret. It now says only that it changed. Summaries kept from before
+  are not rewritten.
+
+### Verified
+- `gofmt`, `go vet`, `go test -race ./...`, `CGO_ENABLED=0` vet; builds for linux/amd64, arm64, arm, 386 and riscv64. `node --check` and ESLint
+  `no-undef` over the scripts.
+- One running node against BIND 9.18 (one zone with a TSIG key, one without, a reverse zone), three Linux hosts in network namespaces with real lldpd, and a
+  made-up EOS switch: preview, run, the schedule, a changed address, a filter and rules added later, another's records, a CNAME at the name, removal;
+  descriptions from LLDP and from ARP with BIND's reverse names, a typed one left alone, removal of one offline for 7 days (its start date moved
+  back), save. Two nodes, one taking over from the other: in the unit tests only.
+
+### Not verified
+- A real switch of any make. CDP as the source outside the unit tests. DNS servers other than BIND (Windows DNS with secure updates only takes GSS-TSIG,
+  which is not supported). A real cluster of several nodes.
+- Linux hosts are described from LLDP alone: their ARP table is not read.
+
 ## [v418] - 2026-12-26 — Device flows further back than six hours
 
 ### Fixed

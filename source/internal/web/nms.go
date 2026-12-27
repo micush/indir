@@ -20,6 +20,7 @@ import (
 //	GET /api/nms/series?device=D&kind=K[&key=X]&range=R   a chart: kind if (key: interface), health, sensors, probe (key: probe ID), service (key: service name), poll
 //	GET /api/nms/events?[device=D]&range=R[&max=N]        the changes polls found, newest first
 //	GET /api/nms/map?gateway=N&layer=2|3                  the Layer 2 or Layer 3 drawing of a gateway's devices
+//	GET /api/nms/ifdns, /api/nms/ifdesc                   what the interface names in DNS and the descriptions did last (nms_ifauto.go)
 //	GET /api/nms/billing?[bill=ID][&ago=N]                the bills (or one, with its chart) for the period N periods back (0: the current one)
 
 func (w *WebServer) nmsGate(rw http.ResponseWriter) bool {

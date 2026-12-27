@@ -61,7 +61,7 @@ func expectedHelpTopics(sidebar []string) []string {
 		case "cfg_privacy":
 			want = append(want, "config_privacy")
 		case "cfg_devices":
-			want = append(want, "config_devices", "config_logins", "config_checks", "config_tags")
+			want = append(want, "config_devices", "config_logins", "config_checks", "config_tags", "config_ifdns", "config_ifdesc")
 		case "cfg_web":
 			want = append(want, "config_web")
 		default:

@@ -1551,6 +1551,7 @@ const makeConfigView = (only) => {
     const tagCol = ROW_TABLES.devices.cols.findIndex((c) => c.name === "Tags");
     ROW_TABLES.devices.tagsNow = () => devices.table("devices").words(tagCol);
     let tabsShow = () => {};
+    const ifdns = IFAUTO.dns(set.interface_dns), ifdesc = IFAUTO.desc(set.interface_descriptions);
     const tagsTab = tagTable(() => devices.table("devices"), tagCol, () => { tabsShow(0); });
     devices.el.addEventListener("change", tagsTab.refresh);
     const devcheck = fieldset(DEVCHECK_FIELDS, { nms_copies: set.nms_copies, poll_s: set.poll_s, dns_cache: set.dns_cache, dns_cache_min: set.dns_cache_min, poll_timeout_s: set.poll_timeout_s, device_neighbors_min: set.device_neighbors_min, nms_keep_days: set.nms_keep_days, nms_history_days: set.nms_history_days, backup_tags: set.backup_tags, device_check_s: set.device_check_s, device_facts_min: set.device_facts_min, device_live_check_s: set.device_live_check_s, device_live_facts_min: set.device_live_facts_min });
@@ -1629,7 +1630,7 @@ const makeConfigView = (only) => {
       ...logs.get(),
       // keep what this form has no fields for (pauses, removed nodes, the order of the nodes, anycast addresses)
       groups: groups.map((g) => ({ ...(g.orig.paused ? { paused: true } : {}), ...(g.orig.paused_all ? { paused_all: true } : {}), ...(g.orig.excluded_nodes ? { excluded_nodes: g.orig.excluded_nodes } : {}), ...(g.orig.node_order ? { node_order: g.orig.node_order } : {}), ...(g.orig.paused_vips ? { paused_vips: g.orig.paused_vips } : {}), ...(g.orig.paused_vips_here ? { paused_vips_here: g.orig.paused_vips_here } : {}), ...(g.orig.extra_vips ? { extra_vips: g.orig.extra_vips } : {}), ...gwDevices(g.orig, devs.devices || []), ...g.fs.get() })),
-      settings: { ...(set.schedule ? { schedule: set.schedule } : {}), ...devs, ...devcreds.get(), ...devcheckShared(), ...snmpShared(), ...lldpShared(), ...topoShared(), ...(set.map_hidden ? { map_hidden: set.map_hidden } : {}), ...privShared(), ...alertsShared(), ...billingShared(), ...backupShared() },
+      settings: { ...(set.schedule ? { schedule: set.schedule } : {}), ...devs, ...devcreds.get(), ...devcheckShared(), ...ifdns.get(), ...ifdesc.get(), ...snmpShared(), ...lldpShared(), ...topoShared(), ...(set.map_hidden ? { map_hidden: set.map_hidden } : {}), ...privShared(), ...alertsShared(), ...billingShared(), ...backupShared() },
       // the certificate is managed under Web GUI; keep any file paths already in the config
       web: { cert_file: cfg.web.cert_file || "", key_file: cfg.web.key_file || "", ...web.get(), ...sso.get(), ...ldap.get() },
       cluster: cluster.get(),
@@ -1705,9 +1706,10 @@ const makeConfigView = (only) => {
       show(state.monTab >= 0 && state.monTab < TABS.length ? state.monTab : 0);
       return h("div", {}, strip, ...panes);
     };
-    // the Devices page is four tabs: Devices, Logins, Checks and Tags (every table stays in the page, so a save reads them all)
+    // the Devices page is six tabs: Devices, Logins, Checks, Tags, DNS and Descriptions (every table stays in the page, so a save reads them all)
     const devicesTabs = () => {
-      const TABS = [["Devices", section("Devices", devices.el, loginList, nodeList)], ["Logins", section("Logins", devcreds.el)], ["Checks", section("Checks", devcheck.el)], ["Tags", section("Tags", tagsTab.el)]];
+      const TABS = [["Devices", section("Devices", devices.el, loginList, nodeList)], ["Logins", section("Logins", devcreds.el)], ["Checks", section("Checks", devcheck.el)], ["Tags", section("Tags", tagsTab.el)],
+        ["DNS", h("div", {}, section("Interfaces in DNS", ifdns.el, ifdns.bar), ifdns.card)], ["Descriptions", h("div", {}, section("Interface descriptions", ifdesc.el, ifdesc.bar), ifdesc.card)]];
       const panes = TABS.map(([, el]) => h("div", { role: "tabpanel" }, el));
       const buttons = TABS.map(([name], i) => h("button", { type: "button", role: "tab", class: "dtab", onclick: () => show(i) }, name));
       function show(i, focus) {

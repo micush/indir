@@ -500,6 +500,9 @@ type Settings struct {
 	Backup *BackupConfig `json:"backup,omitempty"`
 	// Billing is the bills of Configure ▸ Billing (billing.go): interfaces charged by the 95th percentile or by the data moved.
 	Billing *BillingConfig `json:"billing,omitempty"`
+	// IfDNS keeps the addresses of the devices' interfaces in DNS, and IfDesc writes their descriptions (ifauto.go).
+	IfDNS  *IfDNSConfig  `json:"interface_dns,omitempty"`
+	IfDesc *IfDescConfig `json:"interface_descriptions,omitempty"`
 	// DeviceCheckSec and DeviceFactsMin are how often the devices are checked while nobody is looking at them (device.Monitor):
 	// a reach check every DeviceCheckSec seconds (30 to 3600; 0 is the default, 180) and the facts every DeviceFactsMin minutes (5 to
 	// 1440; 0 is the default, 360).  DeviceLiveCheckSec and DeviceLiveFactsMin are the same while someone is looking: 10 to 600
@@ -979,6 +982,22 @@ func (dc *DaemonConfig) Validate() error {
 			}
 			if len(dc.Settings.Billing.Bills) == 0 {
 				dc.Settings.Billing = nil
+			}
+		}
+		if dc.Settings.IfDNS != nil {
+			if err := dc.Settings.IfDNS.Validate(); err != nil {
+				return err
+			}
+			if dc.Settings.IfDNS.Empty() {
+				dc.Settings.IfDNS = nil
+			}
+		}
+		if dc.Settings.IfDesc != nil {
+			if err := dc.Settings.IfDesc.Validate(); err != nil {
+				return err
+			}
+			if dc.Settings.IfDesc.Empty() {
+				dc.Settings.IfDesc = nil
 			}
 		}
 		if dc.Settings.Alerts != nil {
