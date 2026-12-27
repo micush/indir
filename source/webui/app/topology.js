@@ -511,6 +511,8 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
         ? h("input", { type: "checkbox", checked: !!f.v })
         : f.multi
         ? h("select", { multiple: true, size: String(Math.min(Math.max(f.options.length, 3), 10)) }, f.options.map((o) => h("option", { value: o, selected: o === f.v }, o)))   // Shift-click and Ctrl-click pick several
+        : f.filter
+        ? filterSelect(f.options, f.v, { "aria-label": f.l })
         : f.options
         ? h("select", {}, f.options.map((o) => h("option", { value: o, selected: o === f.v }, (f.labels && f.labels[o]) || o)))   // labels: what each value is called
         : h("input", { type: f.secret ? "password" : "text", autocomplete: f.secret ? "new-password" : "off", spellcheck: "false", value: f.v || "", disabled: f.disabled, placeholder: f.ph || "" });
@@ -781,7 +783,7 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
         { k: "enable", l: "Resume the paused ones", check: true, v: false }]),
       { k: "name", l: "Name", v: d ? d.name : "", ph: "core-sw1", ...(src ? { hint: "A new name; the rest is copied from " + copyOf + "." } : {}) },
       // a cloud service has one API address: choosing it fills the address in (an address typed by hand is left alone)
-      { k: "platform", l: "Platform", options: PLATFORMS, labels: PLATFORM_LABEL, v: pre ? pre.platform : firstPlat, initOn: true, on: (els) => {
+      { k: "platform", l: "Platform", options: PLATFORMS, filter: true, v: pre ? pre.platform : firstPlat, initOn: true, on: (els) => {
         const def = SERVICE_ADDR[els.platform.value] || "", cur = els.address.value.trim();
         if (!cur || Object.values(SERVICE_ADDR).includes(cur)) els.address.value = def;
         els.address.placeholder = def || "10.0.0.2";

@@ -1,5 +1,21 @@
 # Changelog
 
+## [v423] - 2026-12-27 — Find a platform by typing; PTR records that are right stay
+
+### Added
+- The Platform field of a device is a box to type in: the list under it keeps the platforms that hold every word typed, in the name shown (`cisco xe`) or the stored one
+  (`nxos`). Enter, Tab or a click takes one, Esc puts the former back, a click opens the whole list. In the device form of the topology and the table of
+  Configure ▸ Devices.
+
+### Changed
+- Configure ▸ Devices ▸ DNS: with **Replace records indir did not write** on, a PTR record is no longer replaced when its name has the address (`files.example.com` for the address of
+  files.example.com). It is listed as **not ours**, with the reason. When the name cannot be looked up, the record stays too.
+- The temporary (privacy) IPv6 addresses of a Linux host are not registered. The next run takes out the ones that were. A host read over SNMP does not tell them apart.
+
+### Verified
+- `gofmt`, `go vet`, `go test -race ./...`, `CGO_ENABLED=0` vet; builds for linux/amd64, arm64, arm, 386 and riscv64. `node --check` and ESLint `no-undef`.
+- The DNS changes in unit tests against a DNS server of their own. The Platform field in Chromium with the daemon running and a PAM sign-in.
+
 ## [v422] - 2026-12-27 — Interface names in DNS as the device writes them
 
 ### Changed

@@ -317,6 +317,7 @@ type ipAddr struct {
 	AddrInfo  []struct {
 		Local     string `json:"local"`
 		Prefixlen int    `json:"prefixlen"`
+		Temporary bool   `json:"temporary"`
 	} `json:"addr_info"`
 	Stats64 struct {
 		Rx ipCounters `json:"rx"`
@@ -379,7 +380,11 @@ func (a ipAddr) iface(sp map[string][2]string) Interface {
 		i.MAC = a.Address
 	}
 	for _, ai := range a.AddrInfo {
-		i.Addresses = append(i.Addresses, fmt.Sprintf("%s/%d", ai.Local, ai.Prefixlen))
+		ad := fmt.Sprintf("%s/%d", ai.Local, ai.Prefixlen)
+		i.Addresses = append(i.Addresses, ad)
+		if ai.Temporary {
+			i.Temporary = append(i.Temporary, ad)
+		}
 	}
 	if n, err := strconv.ParseInt(sp[a.Ifname][0], 10, 64); err == nil && n > 0 {
 		i.SpeedMbps = n

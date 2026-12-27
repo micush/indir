@@ -3,6 +3,7 @@ package core
 import (
 	"fmt"
 	"net/netip"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -279,6 +280,59 @@ func (s *ifDNSZones) find(set *rrset) *ifZone {
 	return z
 }
 
+// ptrAddr is the address a reverse name stands for.
+func ptrAddr(name string) netip.Addr {
+	if l, ok := strings.CutSuffix(name, ".in-addr.arpa"); ok {
+		p := strings.Split(l, ".")
+		slices.Reverse(p)
+		a, _ := netip.ParseAddr(strings.Join(p, "."))
+		return a
+	}
+	if l, ok := strings.CutSuffix(name, ".ip6.arpa"); ok {
+		p := strings.Split(l, ".")
+		slices.Reverse(p)
+		var b strings.Builder
+		for i, x := range p {
+			if i > 0 && i%4 == 0 {
+				b.WriteByte(':')
+			}
+			b.WriteString(x)
+		}
+		a, _ := netip.ParseAddr(b.String())
+		return a
+	}
+	return netip.Addr{}
+}
+
+// pointsBack says whether one of the names a PTR record holds has the address of the record.  When that cannot be found out, it counts as
+// yes: a record is not written over on a guess.
+func (s *ifDNSZones) pointsBack(ptr string, names []string) bool {
+	a := ptrAddr(ptr)
+	if !a.IsValid() {
+		return true
+	}
+	typ := uint16(dnsTypeA)
+	if a.Is6() {
+		typ = dnsTypeAAAA
+	}
+	for _, n := range names {
+		z, err := s.r.findZone(&DNSRegConfig{}, n)
+		if err != nil {
+			return true
+		}
+		rep, err := dnsAsk(z.Host, z.Port, n, typ)
+		if err != nil || rep.Rcode != 0 && rep.Rcode != 3 {
+			return true
+		}
+		for _, g := range rep.Answers { // through a CNAME too
+			if x, err := netip.ParseAddr(g.Data); err == nil && g.Type == typ && x == a {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func onlyFrom(cur []string, ours map[string]bool, want []string) bool {
 	for _, c := range cur {
 		if !ours[c] && !ContainsStr(want, c) {
@@ -348,6 +402,10 @@ func ifDNSSet(r *dnsReg, zones *ifDNSZones, cfg *IfDNSConfig, s *rrset, dry bool
 			return row, nil
 		}
 		row.Result = IfDNSConflict
+		return row, nil
+	}
+	if len(cur) > 0 && s.typ == dnsTypePTR && len(s.want) > 0 && !onlyFrom(cur, s.ours, s.want) && zones.pointsBack(s.name, cur) { // Replace is on, but this one is right as it is
+		row.Result, row.Error = IfDNSConflict, "it points back to the address, so it stays"
 		return row, nil
 	}
 	switch {

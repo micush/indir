@@ -40,6 +40,7 @@ type MapIf struct {
 	MAC       string   `json:"mac,omitempty"`
 	Down      bool     `json:"down,omitempty"`
 	Addresses []string `json:"addresses,omitempty"`
+	Temporary []string `json:"temporary,omitempty"` // of Addresses: not for DNS
 	Rate      *MapRate `json:"rate,omitempty"`
 }
 
@@ -98,7 +99,7 @@ func mapDataOf(sn *Snapshot) MapData {
 		if len(p.Addresses) == 0 && p.MAC == "" && (p.OperUp == nil || *p.OperUp) {
 			continue
 		}
-		d.Ifs = append(d.Ifs, MapIf{Name: p.Name, MAC: p.MAC, Down: p.OperUp != nil && !*p.OperUp, Addresses: p.Addresses})
+		d.Ifs = append(d.Ifs, MapIf{Name: p.Name, MAC: p.MAC, Down: p.OperUp != nil && !*p.OperUp, Addresses: p.Addresses, Temporary: p.Temporary})
 	}
 	for _, n := range sn.Neighbors {
 		if endpoint(n.Detail) {

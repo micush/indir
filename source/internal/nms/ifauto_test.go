@@ -301,7 +301,7 @@ func TestIfDNSAcrossNodes(t *testing.T) {
 			got, had = d, append(had, h)
 			return core.IfDNSReport{Counts: map[string]int{}}, append(h, core.IfDNSRec{Name: fmt.Sprint(len(h))})
 		}
-		s.Store.SaveSnapshot(&Snapshot{Device: dev, At: time.Now().Unix(), Ports: []device.Port{{Interface: device.Interface{Name: "Vlan1", Addresses: []string{"10.0.0.1/24"}}}}})
+		s.Store.SaveSnapshot(&Snapshot{Device: dev, At: time.Now().Unix(), Ports: []device.Port{{Interface: device.Interface{Name: "Vlan1", Addresses: []string{"10.0.0.1/24", "2001:db8::1/64", "2001:db8::abcd/64"}, Temporary: []string{"2001:db8::abcd/64"}}}}})
 		return s
 	}
 	a, b := mk("a", "sw1.example.com"), mk("b", "sw2")
@@ -344,6 +344,9 @@ func TestIfDNSAcrossNodes(t *testing.T) {
 		names = append(names, fmt.Sprintf("%s/%s/%v/%d", d.Name, d.Host, d.Known, len(d.Ifs)))
 	}
 	sort.Strings(names)
+	if a := got[0].Ifs[0].Addrs; len(a) != 2 || a[1] != "2001:db8::1/64" {
+		t.Fatal("a temporary address is there, or a lasting one is not: ", a)
+	}
 	if !reflect.DeepEqual(names, []string{"sw1.example.com/sw1/true/1", "sw2/sw2/true/1", "sw3/sw3/false/0"}) {
 		t.Fatal(names)
 	}

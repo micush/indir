@@ -272,6 +272,80 @@ function parseOpts(line) {
 const platformName = (p) => PLATFORM_LABEL[p] || p;
 const PLATFORMS = Object.keys(PLATFORM_LABEL).sort((a, b) => PLATFORM_LABEL[a].localeCompare(PLATFORM_LABEL[b]));   // as the person reads them
 
+// A box to choose one of a list by typing: the list under it keeps what holds every word typed (in the name shown or in the stored one), a click opens all of it.
+// It stands in for a select: `value` is the stored value of the choice, and "change" is sent when another one is chosen.  Leaving the box with
+// something typed takes the only match, or puts the choice back.
+function filterSelect(values, value, attrs) {
+  const label = (v) => PLATFORM_LABEL[v] || v;
+  const inp = h("input", { type: "text", class: "filtersel", role: "combobox", "aria-expanded": "false", "aria-autocomplete": "list", autocomplete: "off", spellcheck: "false", ...(attrs || {}) });
+  const text = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+  const shown = () => text.get.call(inp), show = (t) => text.set.call(inp, t);
+  let cur = value, pop = null, items = [], at = -1, typed = false, own = false;
+  Object.defineProperty(inp, "value", { get: () => cur, set: (v) => { cur = v; typed = false; show(label(v)); } });
+  inp.shown = shown;
+  show(label(cur));
+  const find = (t) => {
+    const q = parseFilter(t), w = t.trim().toLowerCase();
+    const rank = (v) => (v.toLowerCase() === w || label(v).toLowerCase() === w ? 0 : label(v).toLowerCase().startsWith(w) || v.toLowerCase().startsWith(w) ? 1 : 2);
+    const l = values.filter((v) => q.match((x) => (label(v) + " " + v).toLowerCase().includes(x)));
+    return w ? l.map((v, i) => [rank(v), i, v]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[2]) : l;
+  };
+  const away = (e) => { if (e.target !== inp && !(pop && pop.contains(e.target))) close(); };   // the page scrolled away under the list (a long name scrolls in its box too: that is nothing)
+  function close() {
+    if (!pop) return;
+    pop.remove(); pop = null; items = []; at = -1;
+    inp.setAttribute("aria-expanded", "false");
+    window.removeEventListener("scroll", away, true); window.removeEventListener("resize", close);
+  }
+  function choose(v) {
+    const was = cur;
+    inp.value = v;
+    close();
+    if (v !== was) { own = true; try { inp.dispatchEvent(new Event("change", { bubbles: true })); } finally { own = false; } }
+  }
+  const paint = () => { if (pop) [...pop.children].forEach((b, i) => { const on = i === at; b.classList.toggle("on", on); if (on) b.scrollIntoView({ block: "nearest" }); }); };
+  function open() {
+    items = find(typed ? shown() : "");
+    if (!pop) {
+      // the mouse down must not take the focus from the box (that would close the list), on its scroll bar too
+      pop = h("div", { class: "tagpop", role: "listbox", "aria-label": inp.getAttribute("aria-label") || "Choices", onmousedown: (e) => e.preventDefault() });
+      (inp.closest("dialog") || document.body).append(pop);
+      inp.setAttribute("aria-expanded", "true");
+      window.addEventListener("scroll", away, true); window.addEventListener("resize", close);
+    }
+    clear(pop).append(...(items.length ? items.map((v) => h("button", { type: "button", role: "option", tabindex: "-1", onclick: () => choose(v) }, label(v))) : [h("div", { class: "none" }, "No match")]));
+    const r = inp.getBoundingClientRect(), below = window.innerHeight - r.bottom, up = below < pop.offsetHeight + 6 && r.top > below;
+    pop.style.left = r.left + "px"; pop.style.minWidth = r.width + "px";
+    pop.style.top = (up ? Math.max(4, r.top - pop.offsetHeight - 2) : r.bottom + 2) + "px";
+    at = typed ? (items.length ? 0 : -1) : items.indexOf(cur);
+    paint();
+  }
+  // what is typed is a filter, not yet a choice: a page that saves on input or change must not hear of it
+  inp.addEventListener("input", (e) => { e.stopImmediatePropagation(); typed = true; open(); });
+  inp.addEventListener("change", (e) => { if (!own) e.stopImmediatePropagation(); });
+  inp.addEventListener("focus", () => inp.select());
+  inp.addEventListener("mousedown", (e) => {   // opens and closes like a select; while something is typed the click only moves the caret
+    if (e.button !== 0 || typed || e.ctrlKey || e.metaKey || e.shiftKey) return;   // those pick rows of a table
+    e.preventDefault();   // or the browser drops the selection when the button goes up
+    inp.focus(); inp.select();
+    if (pop) close(); else open();
+  });
+  inp.addEventListener("blur", () => {
+    const l = typed && shown().trim() ? find(shown()) : [], w = shown().trim().toLowerCase();
+    close();
+    if (l.length && (l.length === 1 || l[0].toLowerCase() === w || label(l[0]).toLowerCase() === w)) choose(l[0]);
+    else inp.value = cur;
+  });
+  inp.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault(); e.stopPropagation();
+      if (!pop) { open(); return; }
+      if (items.length) { at = at < 0 ? 0 : (at + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length; paint(); }
+    } else if (pop && e.key === "Enter") { e.preventDefault(); e.stopPropagation(); if (at >= 0) choose(items[at]); } else if (pop && e.key === "Tab") { if (at >= 0 && (typed || items[at] !== cur)) choose(items[at]); } else if (e.key === "Escape" && (pop || typed)) { e.preventDefault(); e.stopPropagation(); inp.value = cur; close(); inp.select(); }
+  });
+  return inp;
+}
+
 // morph makes the children of dst the same as the children of src, reusing the elements that are already there (only
 // their text and attributes are patched).  A page that is redrawn on a timer uses it so that what the browser keeps
 // about an element survives the redraw: the position of a horizontal scroll bar, a text selection.  Emptying a

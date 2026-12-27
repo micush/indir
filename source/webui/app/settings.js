@@ -405,7 +405,7 @@ function rowTable(spec, lines) {
       let inp;
       if (c.opts) {
         const opts = c.opts.includes(row.v[i]) || !row.v[i] ? c.opts : [...c.opts, row.v[i]];   // a value this list does not know is kept
-        inp = h("select", { "aria-label": c.name }, opts.map((o) => h("option", { value: o }, PLATFORM_LABEL[o] || o)));
+        inp = c.filter ? filterSelect(opts, row.v[i] || opts[0], { "aria-label": c.name }) : h("select", { "aria-label": c.name }, opts.map((o) => h("option", { value: o }, PLATFORM_LABEL[o] || o)));
         if (!row.v[i]) row.v[i] = c.opts[0];
         inp.value = row.v[i];
         inp.addEventListener("change", () => {
@@ -426,7 +426,7 @@ function rowTable(spec, lines) {
           inp.addEventListener("focus", () => { if (spec.onList) spec.onList(c.list); });
         }
       }
-      if (!c.tags && !c.secret) tipWhenCut(inp, () => (inp.tagName === "SELECT" ? (inp.selectedOptions[0] ? inp.selectedOptions[0].textContent : "") : inp.value));
+      if (!c.tags && !c.secret) tipWhenCut(inp, () => (inp.tagName === "SELECT" ? (inp.selectedOptions[0] ? inp.selectedOptions[0].textContent : "") : inp.shown ? inp.shown() : inp.value));
       tr.append(h("td", {}, inp));
     });
     grip.addEventListener("dragstart", (e) => {
@@ -595,7 +595,7 @@ const ROW_TABLES = {
       if (box) box.value = row.v[3];
     },
     keep: true, multi: true, isOff: (d) => !!d.disabled, offWords: ["Pause", "Resume"], offAs: (x) => ({ ...x, disabled: true }),
-    cols: [{ name: "Name", ph: "core-sw1" }, { name: "Platform", opts: PLATFORMS }, { name: "Address", ph: "10.0.0.2" }, { name: "Port", ph: "443; TCP ports: 22,80", def: "443" },
+    cols: [{ name: "Name", ph: "core-sw1" }, { name: "Platform", opts: PLATFORMS, filter: true }, { name: "Address", ph: "10.0.0.2" }, { name: "Port", ph: "443; TCP ports: 22,80", def: "443" },
       { name: "Login", ph: "a login's name", list: "device-logins" }, { name: "Gateways", tags: true, tagsNow: () => devChoices.gateways.map(gwWord) }, { name: "Poll from", ph: "any node", list: "poll-nodes" }, { name: "Tags", ph: "site=dc1 role=core", tags: true }, { name: "Certificate", opts: ["skip check", "check"] }, { name: "Options", ph: "snmp_version=3 auth=sha256 priv=aes" }, { name: "Poll every (s)", ph: "cluster" }, { name: "Time limit (s)", ph: "cluster" }],
     parse: (d) => {
       if (typeof d === "string") { const f = d.split(/\s+/); return [f[0] || "", f[1] || PLATFORMS[0], f[2] || "", f[3] || "", f[4] || "", defaultGw(), "", "", "skip check", "", "", ""]; }

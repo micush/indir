@@ -242,3 +242,34 @@ func TestIfDNSRenames(t *testing.T) { // from host-eth-0 to host-eth0, as v422 d
 		t.Fatal(have)
 	}
 }
+
+func TestIfDNSLeavesAGoodPTR(t *testing.T) { // Replace is on, and still: a PTR whose name has the address is right as it is
+	f := newFakeDNS(t, "net.example", nil)
+	f.rev = "10.in-addr.arpa"
+	r := testRegistrar(t, f, nil)
+	cfg := &IfDNSConfig{Domains: []IfDNSDomain{{Domain: "net.example"}}, Replace: true}
+	devs := []IfDNSDev{{Name: "h1", Host: "h1", Known: true, Ifs: []IfDNSIf{{"eth0", []string{"10.0.0.1/24"}}, {"eth1", []string{"10.0.0.2/24"}}}}}
+	f.set("1.0.0.10.in-addr.arpa", dnsTypePTR, "files.net.example")
+	f.set("files.net.example", dnsTypeA, "10.0.0.1")
+	f.set("2.0.0.10.in-addr.arpa", dnsTypePTR, "gone.net.example") // nothing at that name any more
+	rep, have := ifDNSRun(r, cfg, devs, nil, false, false)
+	if got := f.get("1.0.0.10.in-addr.arpa", dnsTypePTR); len(got) != 1 || got[0] != "files.net.example" {
+		t.Fatalf("%v %+v", got, rep)
+	}
+	if got := f.get("2.0.0.10.in-addr.arpa", dnsTypePTR); len(got) != 1 || got[0] != "h1-eth1.net.example" {
+		t.Fatalf("%v %+v", got, rep)
+	}
+	if rep.Counts[IfDNSConflict] != 1 || rep.Counts[IfDNSChanged] != 1 || rep.Counts[IfDNSAdded] != 2 || len(have) != 3 {
+		t.Fatalf("%+v %v", rep, have)
+	}
+	// the one it wrote is its own, and follows a new name though the old name still points back at this moment
+	devs[0].Host = "h2"
+	if ifDNSRun(r, cfg, devs, have, false, false); f.get("2.0.0.10.in-addr.arpa", dnsTypePTR)[0] != "h2-eth1.net.example" {
+		t.Fatal(f.get("2.0.0.10.in-addr.arpa", dnsTypePTR))
+	}
+	for n, w := range map[string]string{"1.0.0.10.in-addr.arpa": "10.0.0.1", "1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa": "2001:db8::1", "x": "invalid IP"} {
+		if got := ptrAddr(n).String(); got != w {
+			t.Errorf("%s: %s", n, got)
+		}
+	}
+}

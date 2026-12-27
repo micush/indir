@@ -755,6 +755,7 @@ table.policy .rownum { display: inline-block; vertical-align: middle; font-size:
 table.policy tr.incomplete td { box-shadow: inset 0 0 0 2px var(--amber); }
 table.policy.zones th:nth-child(n+2) { width: auto; }
 table.policy td select { width: 100%; min-width: 0; max-width: none; border: 0; border-radius: 0; }
+table.policy td input.filtersel { font: inherit; padding-right: 1.3rem; background: var(--bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 4l4 4 4-4' fill='none' stroke='%238b9bb0' stroke-width='2'/%3E%3C/svg%3E") no-repeat right .3rem center / .7rem; }
 table.zones.one th:first-child, table.zones.one td.grip { width: 6rem; }
 
 .sso-buttons { display: grid; gap: .5rem; margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--border); }
@@ -901,6 +902,11 @@ table.policy td .devpick input[type=text] { flex: 1 1 7rem; width: auto; min-wid
 /* the tags in use, offered under a Tags box while it is typed in; the Tags tab */
 .tagpop { position: fixed; z-index: 1000; display: flex; flex-direction: column; max-height: 14rem; overflow-y: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 4px 14px rgba(0, 0, 0, .25); padding: 2px; }
 .tagpop button { text-align: left; background: none; border: 0; color: var(--text); font: inherit; padding: .25rem .6rem; border-radius: 4px; cursor: pointer; }
+.tagpop button { flex: none; }
+.tagpop .none { color: var(--muted); padding: .25rem .6rem; }
+/* a list to choose from by typing (filterSelect): the arrow of a select at its end */
+input.filtersel { padding-right: 1.5rem; text-overflow: ellipsis; background-repeat: no-repeat; background-size: .7rem; background-position: right .45rem center;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 4l4 4 4-4' fill='none' stroke='%238b9bb0' stroke-width='2'/%3E%3C/svg%3E"); }
 .tagpop button:hover, .tagpop button.on { background: var(--surface-2); outline: 1px solid var(--accent); }
 table.tagtable td.num, table.tagtable th.num { text-align: right; width: 8rem; padding-right: 1rem; }
 table.tagtable td:nth-child(2) input { width: 100%; min-width: 14rem; }

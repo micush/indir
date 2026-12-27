@@ -126,6 +126,7 @@ type Interface struct {
 	SpeedMbps   int64    `json:"speed_mbps,omitempty"`
 	MAC         string   `json:"mac,omitempty"`
 	Addresses   []string `json:"addresses,omitempty"`
+	Temporary   []string `json:"temporary,omitempty"` // those of Addresses that the device changes on its own (IPv6 privacy addresses), where it says so
 }
 
 // Neighbor is one LLDP (or CDP) neighbor a device reports.

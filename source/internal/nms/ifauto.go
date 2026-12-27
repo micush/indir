@@ -330,8 +330,14 @@ func (s *Service) ifDNSDevs(ctx context.Context, cfg *core.IfDNSConfig) []core.I
 				x.Host = shortName(md.Hostname)
 			}
 			for _, i := range md.Ifs {
-				if len(i.Addresses) > 0 {
-					x.Ifs = append(x.Ifs, core.IfDNSIf{Name: i.Name, Addrs: i.Addresses})
+				var l []string
+				for _, a := range i.Addresses {
+					if !core.ContainsStr(i.Temporary, a) { // another one tomorrow
+						l = append(l, a)
+					}
+				}
+				if len(l) > 0 {
+					x.Ifs = append(x.Ifs, core.IfDNSIf{Name: i.Name, Addrs: l})
 				}
 			}
 		}

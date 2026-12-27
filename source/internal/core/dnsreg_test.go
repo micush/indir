@@ -24,6 +24,7 @@ type fakeDNS struct {
 	mu      sync.Mutex
 	recs    map[string][]string // "name/type" -> values (lowercase)
 	zone    string
+	rev     string   // a second zone it serves, if any
 	key     *tsigKey // nil: updates need no signature
 	updates int
 	port    string
@@ -149,7 +150,10 @@ func (f *fakeDNS) handle(msg []byte) []byte {
 	n := 0
 	switch qtype {
 	case dnsTypeSOA:
-		if name == f.zone || strings.HasSuffix(name, "."+f.zone) { // a name below the apex: the SOA still names the zone
+		if f.rev != "" && strings.HasSuffix(name, "."+f.rev) {
+			m, _ := dnsWireName("ns." + f.zone)
+			an, n = fakeRR(f.rev, dnsTypeSOA, append(append(append([]byte{}, m...), m...), make([]byte, 20)...)), 1
+		} else if name == f.zone || strings.HasSuffix(name, "."+f.zone) { // a name below the apex: the SOA still names the zone
 			m, _ := dnsWireName("ns." + f.zone)
 			rn, _ := dnsWireName("admin." + f.zone)
 			rd := append(append([]byte{}, m...), rn...)
