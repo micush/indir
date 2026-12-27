@@ -1,5 +1,16 @@
 # Changelog
 
+## [v422] - 2026-12-27 — Interface names in DNS as the device writes them
+
+### Changed
+- Configure ▸ Devices ▸ DNS: `{interface}` no longer puts a dash between the type and the number of an interface: `eth0` is `eth0` (it was `eth-0`), `Ethernet1/2` is
+  `ethernet1-2`, `vlan10` is `vlan10`. A dash stands only where the device has something a DNS name cannot hold. `{type}` and `{port}` are as they were, so
+  `{host}-{type}-{port}` gives the old names. The next run takes out the names indir registered before and registers the new ones, PTR records too.
+
+### Verified
+- `gofmt`, `go vet`, `go test -race ./...`, `CGO_ENABLED=0` vet; builds for linux/amd64, arm64, arm, 386 and riscv64; `node --check`. The change of the names in a
+  unit test against a DNS server of its own.
+
 ## [v421] - 2026-12-27 — Interfaces with several neighbors
 
 ### Fixed

@@ -232,7 +232,7 @@ indir --dnsreg-remove     # take this node's records out (turn registration off 
 
 ### The interfaces of the devices
 
-Configure ▸ Devices ▸ DNS does the same for the devices indir polls: every interface with an address gets a name, such as `core1-ethernet-1-2.net.example.com`, in every domain listed, and the
+Configure ▸ Devices ▸ DNS does the same for the devices indir polls: every interface with an address gets a name, such as `core1-ethernet1-2.net.example.com`, in every domain listed, and the
 address a PTR record. Naming rules, a device filter, a TSIG key per domain and the interval (60 minutes) are set there; the server is the primary in each zone's SOA record. Records indir did not
 write are left alone unless it is told to replace them. It is off until switched on, and **Preview** shows what it would do.
 

@@ -198,6 +198,7 @@ func fillPlaces(tpl string, v map[string]string) string {
 	return placeRE.ReplaceAllStringFunc(tpl, func(m string) string { return v[m[1:len(m)-1]] })
 }
 
+// {interface} is the interface as the device writes it, with a dash only where a name cannot hold what is there: eth0, ethernet1-2, 1-1-1.
 // IfDNSName is the name (without the domain) of an interface by the rules, "" when it is left out.
 func IfDNSName(rules []IfDNSRule, host, ifname string) string {
 	for _, r := range rules {
@@ -206,7 +207,7 @@ func IfDNSName(rules []IfDNSRule, host, ifname string) string {
 			continue
 		}
 		typ, port := IfNameWords(ifname)
-		name := fillPlaces(r.Name, map[string]string{"host": dnsLabelOf(host), "interface": strings.Trim(typ+"-"+port, "-"), "type": typ, "port": port})
+		name := fillPlaces(r.Name, map[string]string{"host": dnsLabelOf(host), "interface": dnsLabelOf(ifname), "type": typ, "port": port})
 		var labels []string
 		for _, l := range strings.Split(name, ".") { // a name may have more than one label: {interface}.{host}
 			if l = dnsLabelOf(l); l != "" {

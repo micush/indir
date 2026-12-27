@@ -12,17 +12,17 @@ import (
 func TestIfDNSNames(t *testing.T) {
 	def := DefIfDNSRules
 	for _, c := range []struct{ host, ifn, want string }{
-		{"core1", "Ethernet1/2", "core1-ethernet-1-2"},
-		{"core1", "GigabitEthernet1/0/3", "core1-gigabitethernet-1-0-3"},
-		{"core1", "Vlan10", "core1-vlan-10"},
-		{"core1", "vlan10", "core1-vlan-10"},
+		{"core1", "Ethernet1/2", "core1-ethernet1-2"},
+		{"core1", "GigabitEthernet1/0/3", "core1-gigabitethernet1-0-3"},
+		{"core1", "Vlan10", "core1-vlan10"},
+		{"core1", "eth0", "core1-eth0"},
 		{"core1", "Vlan 10", "core1-vlan-10"},
-		{"core1", "Port-channel1.100", "core1-port-channel-1-100"},
+		{"core1", "Port-channel1.100", "core1-port-channel1-100"},
 		{"cx1", "1/1/1", "cx1-1-1-1"},
 		{"Core_1", "mgmt", "core-1-mgmt"},
 		{"h", "docker0", ""},
 		{"h", "br-0a1b2c3d", ""},
-		{"h", "bridge1", "h-bridge-1"},
+		{"h", "bridge1", "h-bridge1"},
 	} {
 		if got := IfDNSName(def, c.host, c.ifn); got != c.want {
 			t.Errorf("%s %s: %q, want %q", c.host, c.ifn, got, c.want)
@@ -105,7 +105,7 @@ func TestIfDNSRun(t *testing.T) {
 		{Name: "sw1", Host: "sw1", Known: true, Ifs: []IfDNSIf{{"Vlan10", []string{"10.1.10.1/24", "2001:db8::1/64", "fe80::1/64"}}, {"Ethernet1/2", []string{"10.1.2.1/30", "127.0.0.1/8"}}}},
 		{Name: "sw2", Host: "sw2", Known: true, Ifs: []IfDNSIf{{"Vlan10", []string{"10.1.10.2/24"}}}},
 	}
-	f.set("sw2-vlan-10.net.example", dnsTypeA, "192.0.2.9") // somebody else's
+	f.set("sw2-vlan10.net.example", dnsTypeA, "192.0.2.9") // somebody else's
 
 	rep, have := ifDNSRun(r, cfg, devs, nil, true, false)
 	if f.updates != 0 || have != nil || rep.Counts[IfDNSAdded] != 7 || rep.Counts[IfDNSConflict] != 1 {
@@ -115,10 +115,10 @@ func TestIfDNSRun(t *testing.T) {
 	if rep.Counts[IfDNSAdded] != 7 || rep.Counts[IfDNSConflict] != 1 || rep.Counts[IfDNSFailed] != 0 || len(have) != 7 {
 		t.Fatalf("%+v %v", rep, have)
 	}
-	if got := f.get("sw1-ethernet-1-2.mgmt.net.example", dnsTypeA); !reflect.DeepEqual(got, []string{"10.1.2.1"}) {
+	if got := f.get("sw1-ethernet1-2.mgmt.net.example", dnsTypeA); !reflect.DeepEqual(got, []string{"10.1.2.1"}) {
 		t.Fatal(got)
 	}
-	if got := f.get("sw2-vlan-10.net.example", dnsTypeA); !reflect.DeepEqual(got, []string{"192.0.2.9"}) {
+	if got := f.get("sw2-vlan10.net.example", dnsTypeA); !reflect.DeepEqual(got, []string{"192.0.2.9"}) {
 		t.Fatalf("another's record was written over: %v", got)
 	}
 	n := f.updates
@@ -134,10 +134,10 @@ func TestIfDNSRun(t *testing.T) {
 	if rep.Counts[IfDNSRemoved] != 4 || rep.Counts[IfDNSChanged] != 2 || rep.Counts[IfDNSOK] != 1 || len(have) != 3 {
 		t.Fatalf("%+v %v", rep, have)
 	}
-	if got := f.get("sw2-vlan-10.mgmt.net.example", dnsTypeA); len(got) != 1 {
+	if got := f.get("sw2-vlan10.mgmt.net.example", dnsTypeA); len(got) != 1 {
 		t.Fatal("the record of a device nothing is known of was taken out")
 	}
-	if got := f.get("sw1-ethernet-1-2.net.example", dnsTypeA); len(got) != 0 {
+	if got := f.get("sw1-ethernet1-2.net.example", dnsTypeA); len(got) != 0 {
 		t.Fatal(got)
 	}
 
@@ -145,12 +145,12 @@ func TestIfDNSRun(t *testing.T) {
 	one := *cfg
 	one.Domains = cfg.Domains[:1]
 	_, have = ifDNSRun(r, &one, devs[:1], have, false, false)
-	if len(f.get("sw1-vlan-10.mgmt.net.example", dnsTypeA)) != 1 || len(have) != 3 {
+	if len(f.get("sw1-vlan10.mgmt.net.example", dnsTypeA)) != 1 || len(have) != 3 {
 		t.Fatal(have)
 	}
 
 	// a record somebody changed by hand is no longer ours, unless Replace
-	f.set("sw1-vlan-10.net.example", dnsTypeA, "192.0.2.77")
+	f.set("sw1-vlan10.net.example", dnsTypeA, "192.0.2.77")
 	rep, have2 := ifDNSRun(r, cfg, devs, have, false, false)
 	if rep.Counts[IfDNSConflict] != 1 || len(have2) != 2 {
 		t.Fatalf("%+v %v", rep, have2)
@@ -163,7 +163,7 @@ func TestIfDNSRun(t *testing.T) {
 
 	// everything out
 	rep, have = ifDNSRun(r, cfg, devs, have, false, true)
-	if rep.Counts[IfDNSRemoved] != 3 || len(have) != 0 || len(f.get("sw1-vlan-10.net.example", dnsTypeA)) != 0 {
+	if rep.Counts[IfDNSRemoved] != 3 || len(have) != 0 || len(f.get("sw1-vlan10.net.example", dnsTypeA)) != 0 {
 		t.Fatalf("%+v %v", rep, have)
 	}
 
@@ -174,14 +174,14 @@ func TestIfDNSRun(t *testing.T) {
 	}
 
 	// a name that is right already is not written again, and as it is not ours it is not taken out later
-	f.set("sw1-vlan-10.net.example", dnsTypeA, "10.1.10.3")
+	f.set("sw1-vlan10.net.example", dnsTypeA, "10.1.10.3")
 	n = f.updates
 	rep, have = ifDNSRun(r, &IfDNSConfig{Domains: cfg.Domains[:1], NoPTR: true}, devs[:1], nil, false, false)
 	if f.updates != n || rep.Counts[IfDNSOK] != 1 || len(have) != 0 {
 		t.Fatalf("%+v %v", rep, have)
 	}
 	ifDNSRun(r, &IfDNSConfig{Domains: cfg.Domains[:1], NoPTR: true}, nil, have, false, true)
-	if f.updates != n || len(f.get("sw1-vlan-10.net.example", dnsTypeA)) != 1 {
+	if f.updates != n || len(f.get("sw1-vlan10.net.example", dnsTypeA)) != 1 {
 		t.Fatal("a record that was there before was taken out")
 	}
 
@@ -209,7 +209,7 @@ func TestIfDNSPlanPTR(t *testing.T) {
 			n++
 		}
 	}
-	if !reflect.DeepEqual(ptr, []string{"1.0.0.10.in-addr.arpa a-vlan-1.a.example"}) || n != 4 {
+	if !reflect.DeepEqual(ptr, []string{"1.0.0.10.in-addr.arpa a-vlan1.a.example"}) || n != 4 {
 		t.Fatal(ptr, n)
 	}
 	z := &ifDNSZones{keys: map[string]*tsigKey{"a.example": {Name: "a"}, "10.in-addr.arpa": {Name: "rev"}}, bad: map[string]error{}, def: "a.example"}
@@ -224,5 +224,21 @@ func TestIfDNSKeyIsSecret(t *testing.T) {
 	b, _ := json.Marshal(IfDNSDomain{Domain: "a", Key: "s"})
 	if !strings.Contains(string(b), `"key":`) { // the name the pages and MCP hide
 		t.Fatal(string(b))
+	}
+}
+
+func TestIfDNSRenames(t *testing.T) { // from host-eth-0 to host-eth0, as v422 did
+	f := newFakeDNS(t, "net.example", nil)
+	r := testRegistrar(t, f, nil)
+	cfg := &IfDNSConfig{Domains: []IfDNSDomain{{Domain: "net.example"}}, NoPTR: true, Rules: []IfDNSRule{{"*", "{host}-{type}-{port}"}}}
+	devs := []IfDNSDev{{Name: "h1", Host: "h1", Known: true, Ifs: []IfDNSIf{{"eth0", []string{"10.0.0.1/24"}}}}}
+	_, have := ifDNSRun(r, cfg, devs, nil, false, false)
+	if len(f.get("h1-eth-0.net.example", dnsTypeA)) != 1 {
+		t.Fatal(have)
+	}
+	cfg.Rules = nil
+	_, have = ifDNSRun(r, cfg, devs, have, false, false)
+	if len(f.get("h1-eth-0.net.example", dnsTypeA)) != 0 || len(f.get("h1-eth0.net.example", dnsTypeA)) != 1 || len(have) != 1 {
+		t.Fatal(have)
 	}
 }
