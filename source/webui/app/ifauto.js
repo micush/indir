@@ -79,7 +79,7 @@ const IFAUTO = (() => {
       return b;
     });
     function draw(v, nodes) {
-      const prev = !!v.preview, r = v.preview || v.report;
+      const prev = !!v.preview, part = v.preview || v.last || v.report, r = part && (part.report || part);   // DNS: a part has the nodes beside the report
       clear(bar).append(h("h2", {}, tc(prev ? "Preview" : "Last run")), h("span", { class: "grow" }));
       clear(table);
       clear(say).append(...spec.words(v, r, prev, (id) => nodes[id] || id).flatMap((x) => (x ? [h("div", {}, x)] : [])));
@@ -88,7 +88,7 @@ const IFAUTO = (() => {
       const pg = DATAVIEW.pager(() => paint(), 25, kept[spec.key]);
       const trs = rows.map((x) => {
         const cells = spec.row(x), res = spec.result(x, prev);
-        const tr = h("tr", {}, cells.map((c) => h("td", {}, c || h("span", { class: "muted" }, "–"))), h("td", {}, TONE[x.result] ? pill(res, TONE[x.result] + " tiny") : res, x.error ? h("div", { class: "hint" }, x.error) : null));
+        const tr = h("tr", {}, cells.map((c) => h("td", {}, c || h("span", { class: "muted" }, "–"))), h("td", {}, TONE[x.result] ? pill(res, TONE[x.result] + " tiny") : res, x.error ? h("div", { class: "hint" }, x.error + (x.node ? " (on " + (nodes[x.node] || x.node) + ")" : "")) : null));
         tr.dataset.text = cells.concat(res, x.error || "").join(" ");
         return tr;
       });
@@ -131,11 +131,15 @@ const IFAUTO = (() => {
       result: (x, prev) => (prev ? { added: "to add", changed: "to change", removed: "to remove" }[x.result] || x.result : x.result),
       words: (v, r, prev, node) => {
         if (!r) return ["Nothing registered yet.", nextWord(v)];
+        const part = prev ? v.preview : v.last, nodes = (part.nodes || []).slice().sort((a, b) => node(a.node).localeCompare(node(b.node)));
         const w = prev ? [["added", "to add"], ["changed", "to change"], ["removed", "to remove"], ["ok", "right"], ["not ours", "not ours"], ["no zone", "without a reverse zone"], ["failed", "failed"]]
           : [["added", "added"], ["changed", "changed"], ["removed", "removed"], ["ok", "right"], ["not ours", "not ours"], ["no zone", "without a reverse zone"], ["failed", "failed"]];
+        const share = (n) => node(n.node) + (n.state === "done" ? " " + n.names.toLocaleString() : n.state === "working" ? " (working)" : " (did not answer)");
         return [
-          (prev ? "Preview of " + dateTime(v.previewed_at * 1000) + ", nothing was changed: " : (v.action === "remove" ? "Removal of " : "") + dateTime(v.at * 1000) + " on " + node(v.node) + ": ") + (r.error || count(r, w) || "no interface with an address"),
+          (prev ? "Preview of " + dateTime(part.at * 1000) + ", nothing was changed: " : (part.action === "remove" ? "Removal of " : "") + dateTime(part.at * 1000) + ": ") + (r.error || count(r, w) || "no interface with an address"),
           ...(r.zones || []).map((z) => z.domain + ": " + (z.error || "zone " + z.zone + " on " + z.server + (z.signed ? ", signed" : ", not signed"))),
+          nodes.length > 1 ? "Names by node: " + nodes.map(share).join(" · ") : "",
+          ...nodes.flatMap((n) => (n.notes || []).map((t) => node(n.node) + ": " + t + ".")),
           nextWord(v)];
       },
       buttons: [["Preview", "preview"], ["Register now", "run"], ["Remove records", "remove", "Remove every record indir registered for the interfaces?\n\nWhile this is switched on they are registered again at the next run."]],

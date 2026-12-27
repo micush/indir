@@ -245,7 +245,9 @@ func TestIfDNSRenames(t *testing.T) { // from host-eth-0 to host-eth0, as v422 d
 
 func TestIfDNSLeavesAGoodPTR(t *testing.T) { // Replace is on, and still: a PTR whose name has the address is right as it is
 	f := newFakeDNS(t, "net.example", nil)
+	f.mu.Lock()
 	f.rev = "10.in-addr.arpa"
+	f.mu.Unlock()
 	r := testRegistrar(t, f, nil)
 	cfg := &IfDNSConfig{Domains: []IfDNSDomain{{Domain: "net.example"}}, Replace: true}
 	devs := []IfDNSDev{{Name: "h1", Host: "h1", Known: true, Ifs: []IfDNSIf{{"eth0", []string{"10.0.0.1/24"}}, {"eth1", []string{"10.0.0.2/24"}}}}}

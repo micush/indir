@@ -239,7 +239,7 @@ func (s *Service) answer(m queryMsg) queryReply {
 			r.Done = true
 		}
 		s.mu.Unlock()
-	case "ifdns", "ifdnsrun", "ifdnskeep", "ifdesc", "ifdescrun", "ifdescmem", "ifdesckeep", "ifarp":
+	case "ifdns", "ifdnsrun", "ifdnskeep", "ifdnsprobe", "ifdnsgo", "ifdnsdevs", "ifdnsmem", "ifdnsadd", "ifdnsview", "ifdesc", "ifdescrun", "ifdescmem", "ifdesckeep", "ifarp":
 		r = s.answerIfAuto(m)
 	case "days": // the chart history another node looks for (refill.go)
 		r.Days, r.Done = s.Store.daysOf(m.Devs)

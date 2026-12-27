@@ -1,5 +1,28 @@
 # Changelog
 
+## [v424] - 2026-12-27 — The interface names in DNS are shared out among the nodes
+
+### Changed
+- Configure ▸ Devices ▸ DNS: all the nodes register, not one. Each name, and each reverse name, belongs to one node of a run, worked out from the name and the nodes that take
+  part, so an address several devices have is still written by one node. When a node goes, the others do its names at the next run; the rest stay where they are.
+- Any node starts a run that is due; the next one does if the first does not. In a run on schedule the nodes start 3 seconds apart.
+- Before a run every node says whether it reaches the DNS servers (UDP and TCP). One that does not, or that a server refuses, leaves the names of those zones to the others;
+  when that shows only during the run, the run is repeated without it there. A refusal is remembered for a day, or until the domains or keys change.
+- Every node has to be allowed to update: with a TSIG key it is, with a list of addresses put all the nodes on it.
+- What is registered is remembered name by name, with the newest word on a name counting, and is the same on every node (`nms/ifdnsnames.json`). What v419 to v423 kept
+  (`nms/ifdns.json`) is taken over. While a cluster is being updated, a node of before goes on doing all the names, and the new ones take over what it did.
+- The page shows the run of all the nodes put together, how many names each had, and which could not do their part. `GET /api/nms/ifdns` has `last` and `preview`, each with
+  `at`, `action`, `report` and `nodes`, in place of `report`, `preview`, `at`, `action`, `node` and `previewed_at`.
+
+### Verified
+- `gofmt`, `go vet`, `go test -race ./...`, `CGO_ENABLED=0` vet; builds for linux/amd64, arm64, arm, 386 and riscv64; `node --check`, ESLint `no-undef`. Unit tests with 8 nodes: each
+  name done once, a node away and back, a restart, removal, nodes without the server.
+- A real cluster of four nodes in network namespaces, BIND 9.18 and 30 made-up switches with 900 names: preview, run, removal; a node without DNS and one the server refused;
+  a node killed, and the schedule carried on by the others with every address changed; a node of v423 among those of v424, before and after it was updated.
+
+### Not verified
+- Nodes in different datacenters. More than four real nodes.
+
 ## [v423] - 2026-12-27 — Find a platform by typing; PTR records that are right stay
 
 ### Added

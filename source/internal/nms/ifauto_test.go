@@ -2,11 +2,7 @@ package nms
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
-	"reflect"
-	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -278,93 +274,6 @@ func TestIfDescChecksTheDeviceFirst(t *testing.T) {
 	l.runIfDesc(context.Background(), false, "")
 	if l.drv.text("GigabitEthernet1/0/1") != "typed a second ago" {
 		t.Fatal("a text typed since the last poll was written over")
-	}
-}
-
-func TestIfDNSAcrossNodes(t *testing.T) {
-	// two nodes; the first knows sw1, the second sw2, and sw3 is known to neither
-	inv := func() ([]device.Device, map[string]device.Credential, []core.GroupConfig) {
-		return []device.Device{{Name: "sw1.example.com"}, {Name: "sw2"}, {Name: "sw3"}, {Name: "lab1"}}, nil, nil
-	}
-	cfg := &core.IfDNSConfig{Enabled: true, Devices: []string{"*", "!lab*"}, Domains: []core.IfDNSDomain{{Domain: "a.example"}}}
-	var got []core.IfDNSDev
-	var had [][]core.IfDNSRec
-	mk := func(id string, dev string) *Service {
-		s, err := NewService(nil, nil, t.TempDir())
-		if err != nil {
-			t.Fatal(err)
-		}
-		s.invFn = inv
-		s.started = time.Now().Add(-time.Hour)
-		s.ifa.cfgFn = func() (*core.IfDNSConfig, *core.IfDescConfig) { return cfg, nil }
-		s.ifa.runFn = func(_ *core.IfDNSConfig, d []core.IfDNSDev, h []core.IfDNSRec, dry, remove bool) (core.IfDNSReport, []core.IfDNSRec) {
-			got, had = d, append(had, h)
-			return core.IfDNSReport{Counts: map[string]int{}}, append(h, core.IfDNSRec{Name: fmt.Sprint(len(h))})
-		}
-		s.Store.SaveSnapshot(&Snapshot{Device: dev, At: time.Now().Unix(), Ports: []device.Port{{Interface: device.Interface{Name: "Vlan1", Addresses: []string{"10.0.0.1/24", "2001:db8::1/64", "2001:db8::abcd/64"}, Temporary: []string{"2001:db8::abcd/64"}}}}})
-		return s
-	}
-	a, b := mk("a", "sw1.example.com"), mk("b", "sw2")
-	up := map[string]bool{"a": true, "b": true}
-	for _, x := range []struct {
-		s  *Service
-		id string
-	}{{a, "a"}, {b, "b"}} {
-		x.s.members = func() []Member {
-			return []Member{{NodeID: x.id, Self: true, Up: true}, {NodeID: map[string]string{"a": "b", "b": "a"}[x.id], Up: up["a"] && up["b"]}}
-		}
-		x.s.fanFn = func(_ context.Context, m queryMsg, _ time.Duration) ([]queryReply, []NodeError) {
-			var out []queryReply
-			for id, n := range map[string]*Service{"a": a, "b": b} {
-				if !up[id] {
-					continue
-				}
-				var q queryMsg // over the wire and back
-				var r, w queryReply
-				j, _ := json.Marshal(m)
-				json.Unmarshal(j, &q)
-				r = n.answer(q)
-				j, _ = json.Marshal(r)
-				json.Unmarshal(j, &w)
-				out = append(out, w)
-			}
-			return out, nil
-		}
-	}
-	if !a.ifDNSLeader() || b.ifDNSLeader() {
-		t.Fatal("one node registers, the lowest")
-	}
-	if err := b.RunIfDNS(context.Background(), false, false, "alice"); err != nil { // asked on b, done by a
-		t.Fatal(err)
-	}
-	a.wg.Wait()
-	b.wg.Wait()
-	var names []string
-	for _, d := range got {
-		names = append(names, fmt.Sprintf("%s/%s/%v/%d", d.Name, d.Host, d.Known, len(d.Ifs)))
-	}
-	sort.Strings(names)
-	if a := got[0].Ifs[0].Addrs; len(a) != 2 || a[1] != "2001:db8::1/64" {
-		t.Fatal("a temporary address is there, or a lasting one is not: ", a)
-	}
-	if !reflect.DeepEqual(names, []string{"sw1.example.com/sw1/true/1", "sw2/sw2/true/1", "sw3/sw3/false/0"}) {
-		t.Fatal(names)
-	}
-	if v := b.IfDNSStatus(context.Background()); v.Node != "a" || v.Records != 1 || v.Next <= v.At {
-		t.Fatalf("%+v", v)
-	}
-	// a goes away: b goes on with what a registered
-	up["a"] = false
-	b.ifAutoDue()
-	b.wg.Wait()
-	if len(had) != 1 {
-		t.Fatal("it ran again before the hour was over")
-	}
-	b.ifa.dns.At -= 3600
-	b.ifAutoDue()
-	b.wg.Wait()
-	if len(had) != 2 || len(had[1]) != 1 {
-		t.Fatalf("%v", had)
 	}
 }
 

@@ -16,9 +16,9 @@ import (
 
 // The two jobs of Configure ▸ Devices ▸ DNS and ▸ Descriptions: when they run, on which node, and what they remember.
 //
-// The addresses of the interfaces are put into DNS by one node (the one with the lowest ID that is up), since a name can hold the
-// addresses of several devices.  A device's descriptions are written by the node that polls it.  What was registered and what was
-// written is remembered, and every node gets a copy after a run, so that whichever node goes on knows it.
+// The names in DNS are shared out among the nodes, each name to one of them (ifdns.go).  A device's descriptions are written by the
+// node that polls it (ifdesc.go).  What was registered and what was written is remembered, and every node gets a copy after a run, so
+// that whichever node goes on knows it.
 
 const (
 	ifAutoTick     = time.Minute
@@ -26,15 +26,6 @@ const (
 	ifAutoAsk      = 30 * time.Second
 	ifAutoRowsKept = 3000
 )
-
-// IfDNSState is what the registration remembers, the same on every node.
-type IfDNSState struct {
-	At     int64             `json:"at"` // the last run
-	Node   string            `json:"node,omitempty"`
-	Recs   []core.IfDNSRec   `json:"recs,omitempty"`
-	Report *core.IfDNSReport `json:"report,omitempty"`
-	Action string            `json:"action,omitempty"` // register or remove
-}
 
 // ifDescMem is what is remembered of one device's ports.
 type ifDescMem struct {
@@ -88,17 +79,22 @@ type ifDescState struct {
 type ifAuto struct {
 	mu       sync.Mutex
 	loaded   bool
-	dns      IfDNSState
+	dns      ifDNSMem
 	desc     ifDescState
-	dnsBusy  bool
+	dnsRun   int64         // the run in progress (0: none)
+	dnsNext  *ifDNSPlan    // the run after it: this node was still at the one before when it was told
+	dnsRep   bool          // a run is to be repeated soon
+	dnsStart bool          // this node is starting one
+	dnsView  *ifDNSRunDone // this node's part of the last preview
+	dnsAgain time.Time     // when a run was last repeated because a node could not do its part
 	descBusy bool
-	dnsView  *core.IfDNSReport // the last preview
-	dnsViewT int64
 	descView *IfDescReport
 
-	cfgFn func() (*core.IfDNSConfig, *core.IfDescConfig)                                                            // tests
-	runFn func(*core.IfDNSConfig, []core.IfDNSDev, []core.IfDNSRec, bool, bool) (core.IfDNSReport, []core.IfDNSRec) // tests
-	ptrFn func(ctx context.Context, ip string) string                                                               // tests
+	cfgFn func() (*core.IfDNSConfig, *core.IfDescConfig)                                                                               // tests
+	runFn func(*core.IfDNSConfig, []core.IfDNSDev, []core.IfDNSRec, bool, bool, *core.IfDNSShare) (core.IfDNSReport, core.IfDNSResult) // tests
+	prbFn func(cfg *core.IfDNSConfig, more []string, wait time.Duration) ([]string, bool)                                              // tests
+	wait  time.Duration                                                                                                                // tests: how long until a run is repeated
+	ptrFn func(ctx context.Context, ip string) string                                                                                  // tests
 }
 
 // ifAutoMsg is the part of a query between the nodes that is about these two.
@@ -107,16 +103,23 @@ type ifAutoMsg struct {
 	Remove bool         `json:"remove,omitempty"`
 	Node   string       `json:"node,omitempty"`
 	MACs   []string     `json:"macs,omitempty"`
-	DNS    *IfDNSState  `json:"dns,omitempty"`
+	DNS    *ifDNSOld    `json:"dns,omitempty"` // from a node of v419 to v423
 	Desc   []*ifDescMem `json:"desc,omitempty"`
+	Plan   *ifDNSPlan   `json:"plan,omitempty"`
+	Digest string       `json:"digest,omitempty"`
+	Names  []ifDNSName  `json:"names,omitempty"`
 }
 
 type ifAutoReply struct {
 	Node     string              `json:"node"`
 	Busy     bool                `json:"busy,omitempty"`
-	DNS      *IfDNSState         `json:"dns,omitempty"`
-	View     *core.IfDNSReport   `json:"view,omitempty"`
-	ViewAt   int64               `json:"view_at,omitempty"`
+	DNS      *ifDNSOld           `json:"dns,omitempty"` // for a node of v419 to v423
+	Probe    *core.IfDNSNode     `json:"probe,omitempty"`
+	Devs     []ifDNSAddrs        `json:"devs,omitempty"`
+	Names    []ifDNSName         `json:"names,omitempty"`
+	Last     *ifDNSRunDone       `json:"last,omitempty"`
+	View     *ifDNSRunDone       `json:"dns_view,omitempty"`
+	Count    int                 `json:"count,omitempty"`
 	Desc     []*ifDescMem        `json:"desc,omitempty"`
 	Report   *IfDescReport       `json:"report,omitempty"`
 	DescView *IfDescReport       `json:"desc_view,omitempty"`
@@ -154,7 +157,13 @@ func (s *Service) ifAutoLoadLocked() {
 			core.Warnf("nms: %s cannot be read: %v", name, err)
 		}
 	}
-	read("ifdns.json", &s.ifa.dns)
+	read("ifdnsnames.json", &s.ifa.dns)
+	if s.ifa.dns.Names == nil {
+		s.ifa.dns.Names = map[string]*ifDNSName{}
+		var old ifDNSOld // what one node kept until v423
+		read("ifdns.json", &old)
+		s.ifDNSOldLocked(&old)
+	}
 	read("ifdesc.json", &s.ifa.desc)
 	if s.ifa.desc.Mem == nil {
 		s.ifa.desc.Mem = map[string]*ifDescMem{}
@@ -164,7 +173,7 @@ func (s *Service) ifAutoLoadLocked() {
 func (s *Service) ifAutoSaveLocked(dns bool) {
 	name, v := "ifdesc.json", any(s.ifa.desc)
 	if dns {
-		name, v = "ifdns.json", any(s.ifa.dns)
+		name, v = "ifdnsnames.json", any(s.ifa.dns)
 	}
 	b, err := json.Marshal(v)
 	if err == nil {
@@ -176,20 +185,6 @@ func (s *Service) ifAutoSaveLocked(dns bool) {
 	if err != nil {
 		core.Warnf("nms: keeping %s: %v", name, err)
 	}
-}
-
-// ifDNSLeader says whether this node is the one that registers: the lowest node ID of those that are up.
-func (s *Service) ifDNSLeader() bool {
-	low, self := "", ""
-	for _, m := range s.members() {
-		if m.Self {
-			self = m.NodeID
-		}
-		if (m.Up || m.Self) && (low == "" || m.NodeID < low) {
-			low = m.NodeID
-		}
-	}
-	return self == low
 }
 
 // ifAutoLoop starts the jobs when they are due.
@@ -215,10 +210,13 @@ func (s *Service) ifAutoDue() {
 	s.ifAutoLoadLocked()
 	dnsAt, descAt := s.ifa.dns.At, s.ifa.desc.At
 	s.ifa.mu.Unlock()
-	if dns != nil && dns.Enabled && len(dns.Domains) > 0 && now-dnsAt >= int64(dns.Every())*60 && s.ifDNSLeader() {
-		if s.startIfDNS(false, false, "") {
-			core.Debugf("nms: registering the interfaces in DNS")
-		}
+	// any node may start a run for all of them; each waits a little longer than the one before it in the list, so that one does
+	if dns != nil && dns.Enabled && len(dns.Domains) > 0 && now-dnsAt >= int64(dns.Every())*60+int64(s.ifDNSRank())*ifDNSTurn {
+		s.aside(func(ctx context.Context) {
+			if err := s.beginIfDNS(ctx, ifDNSPlan{Spread: true}); err != nil {
+				core.Debugf("nms: registering the interfaces in DNS: %v", err)
+			}
+		})
 	}
 	if desc != nil && desc.Enabled && now-descAt >= int64(desc.Every())*60 {
 		if s.startIfDesc(false, "") {
@@ -250,25 +248,8 @@ func (s *Service) answerIfAuto(m queryMsg) queryReply {
 	s.ifAutoLoadLocked()
 	s.ifa.mu.Unlock()
 	switch m.Op {
-	case "ifdns": // the state and the last preview
-		s.ifa.mu.Lock()
-		d := s.ifa.dns
-		a.DNS, a.Busy, a.View, a.ViewAt = &d, s.ifa.dnsBusy, s.ifa.dnsView, s.ifa.dnsViewT
-		s.ifa.mu.Unlock()
-	case "ifdnsrun":
-		if q.Node == a.Node { // the node that was picked by the one that asks
-			r.Done = s.startIfDNS(q.Dry, q.Remove, m.User)
-			a.Busy = !r.Done
-		}
-	case "ifdnskeep":
-		if q.DNS != nil {
-			s.ifa.mu.Lock()
-			if q.DNS.At > s.ifa.dns.At {
-				s.ifa.dns = *q.DNS
-				s.ifAutoSaveLocked(true)
-			}
-			s.ifa.mu.Unlock()
-		}
+	case "ifdns", "ifdnsrun", "ifdnskeep", "ifdnsprobe", "ifdnsgo", "ifdnsdevs", "ifdnsmem", "ifdnsadd", "ifdnsview":
+		s.answerIfDNS(m, q, a, &r)
 	case "ifdesc":
 		s.ifa.mu.Lock()
 		a.Report, a.DescView, a.Busy = s.ifa.desc.Report, s.ifa.descView, s.ifa.descBusy
@@ -299,193 +280,6 @@ func (s *Service) selfNode() string {
 		}
 	}
 	return "self"
-}
-
-// ── DNS ──
-
-// ifDNSDevs are the devices the registration is for, with the interfaces every node knows.
-func (s *Service) ifDNSDevs(ctx context.Context, cfg *core.IfDNSConfig) []core.IfDNSDev {
-	reps, _ := s.fan(ctx, queryMsg{Op: "map"}, ifAutoAsk)
-	best := map[string]MapData{}
-	for _, r := range reps {
-		for _, d := range r.Map {
-			if d.Light || len(d.Ifs) == 0 {
-				continue
-			}
-			if b, ok := best[d.Device]; !ok || d.At > b.At {
-				best[d.Device] = d
-			}
-		}
-	}
-	devs, _, _ := s.inventory()
-	var out []core.IfDNSDev
-	for _, d := range devs {
-		if !core.DeviceWanted(cfg.Devices, d.Name) {
-			continue
-		}
-		x := core.IfDNSDev{Name: d.Name, Host: shortName(d.Name)}
-		if md, ok := best[d.Name]; ok {
-			x.Known = true
-			if _, _, isIP := parseAddr(d.Name); isIP && md.Hostname != "" { // named by its address: its own name says more
-				x.Host = shortName(md.Hostname)
-			}
-			for _, i := range md.Ifs {
-				var l []string
-				for _, a := range i.Addresses {
-					if !core.ContainsStr(i.Temporary, a) { // another one tomorrow
-						l = append(l, a)
-					}
-				}
-				if len(l) > 0 {
-					x.Ifs = append(x.Ifs, core.IfDNSIf{Name: i.Name, Addrs: l})
-				}
-			}
-		}
-		out = append(out, x)
-	}
-	return out
-}
-
-// startIfDNS starts a run in the background; false when one is running already.
-func (s *Service) startIfDNS(dry, remove bool, who string) bool {
-	s.ifa.mu.Lock()
-	if s.ifa.dnsBusy {
-		s.ifa.mu.Unlock()
-		return false
-	}
-	s.ifa.dnsBusy = true
-	s.ifa.mu.Unlock()
-	s.aside(func(ctx context.Context) {
-		defer func() { s.ifa.mu.Lock(); s.ifa.dnsBusy = false; s.ifa.mu.Unlock() }()
-		s.runIfDNS(ctx, dry, remove, who)
-	})
-	return true
-}
-
-func (s *Service) runIfDNS(ctx context.Context, dry, remove bool, who string) {
-	cfg, _ := s.ifAutoConfig()
-	if cfg == nil {
-		cfg = &core.IfDNSConfig{}
-	}
-	cfg = cfg.Clone()
-	// the newest memory of the cluster: another node may have registered last
-	reps, _ := s.fan(ctx, queryMsg{Op: "ifdns"}, ifAutoAsk)
-	s.ifa.mu.Lock()
-	s.ifAutoLoadLocked()
-	for _, r := range reps {
-		if r.Auto != nil && r.Auto.DNS != nil && r.Auto.DNS.At > s.ifa.dns.At {
-			s.ifa.dns = *r.Auto.DNS
-		}
-	}
-	have := append([]core.IfDNSRec(nil), s.ifa.dns.Recs...)
-	s.ifa.mu.Unlock()
-	var devs []core.IfDNSDev
-	if !remove {
-		devs = s.ifDNSDevs(ctx, cfg)
-	}
-	run := core.IfDNSRun
-	if s.ifa.runFn != nil {
-		run = s.ifa.runFn
-	}
-	rep, now := run(cfg, devs, have, dry, remove)
-	if ctx.Err() != nil {
-		return
-	}
-	s.ifa.mu.Lock()
-	if dry {
-		s.ifa.dnsView, s.ifa.dnsViewT = &rep, s.now().Unix()
-		s.ifa.mu.Unlock()
-		return
-	}
-	st := IfDNSState{At: max(s.now().Unix(), s.ifa.dns.At+1), Node: s.selfNode(), Recs: now, Report: &rep, Action: "register"}
-	if remove {
-		st.Action = "remove"
-	}
-	s.ifa.dns, s.ifa.dnsView = st, nil
-	s.ifAutoSaveLocked(true)
-	s.ifa.mu.Unlock()
-	by := ""
-	if who != "" {
-		by = " (asked by " + who + ")"
-	}
-	n := rep.Counts
-	line := core.Debugf
-	switch {
-	case rep.Error != "" || n[core.IfDNSFailed] > 0:
-		line = core.Warnf
-	case n[core.IfDNSAdded]+n[core.IfDNSChanged]+n[core.IfDNSRemoved] > 0:
-		line = core.Infof
-	}
-	line("nms: interfaces in DNS%s: %d added, %d changed, %d removed, %d right, %d not ours, %d failed %s", by, n[core.IfDNSAdded], n[core.IfDNSChanged], n[core.IfDNSRemoved], n[core.IfDNSOK],
-		n[core.IfDNSConflict], n[core.IfDNSFailed], rep.Error)
-	s.fan(ctx, queryMsg{Op: "ifdnskeep", Auto: &ifAutoMsg{DNS: &st}}, ifAutoAsk)
-}
-
-// IfDNSView is what the DNS page shows.
-type IfDNSView struct {
-	Enabled  bool              `json:"enabled"`
-	Running  bool              `json:"running"`
-	At       int64             `json:"at,omitempty"`
-	Action   string            `json:"action,omitempty"`
-	Node     string            `json:"node,omitempty"`
-	Next     int64             `json:"next,omitempty"`
-	Records  int               `json:"records"` // registered now
-	Report   *core.IfDNSReport `json:"report,omitempty"`
-	Preview  *core.IfDNSReport `json:"preview,omitempty"`
-	ViewedAt int64             `json:"previewed_at,omitempty"`
-}
-
-// IfDNSStatus is the state of the registration, from the node that ran last.
-func (s *Service) IfDNSStatus(ctx context.Context) IfDNSView {
-	cfg, _ := s.ifAutoConfig()
-	var v IfDNSView
-	reps, _ := s.fan(ctx, queryMsg{Op: "ifdns"}, ifAutoAsk)
-	for _, r := range reps {
-		a := r.Auto
-		if a == nil {
-			continue
-		}
-		v.Running = v.Running || a.Busy
-		if a.DNS != nil && a.DNS.At > v.At {
-			v.At, v.Action, v.Node, v.Records, v.Report = a.DNS.At, a.DNS.Action, a.DNS.Node, len(a.DNS.Recs), a.DNS.Report
-		}
-		if a.View != nil && a.ViewAt > v.ViewedAt {
-			v.Preview, v.ViewedAt = a.View, a.ViewAt
-		}
-	}
-	if v.ViewedAt < v.At {
-		v.Preview, v.ViewedAt = nil, 0
-	}
-	if v.Enabled = cfg != nil && cfg.Enabled; v.Enabled {
-		v.Next = max(v.At+int64(cfg.Every())*60, s.now().Unix())
-	}
-	return v
-}
-
-// RunIfDNS starts a run (dry: a preview; remove: everything registered is taken out) on the node that registers.
-func (s *Service) RunIfDNS(ctx context.Context, dry, remove bool, who string) error {
-	cfg, _ := s.ifAutoConfig()
-	if cfg == nil || len(cfg.Domains) == 0 {
-		return errors.New("no domain to register in: add one first")
-	}
-	low := ""
-	for _, m := range s.members() {
-		if (m.Up || m.Self) && (low == "" || m.NodeID < low) {
-			low = m.NodeID
-		}
-	}
-	reps, _ := s.fan(ctx, queryMsg{Op: "ifdnsrun", User: who, Auto: &ifAutoMsg{Dry: dry, Remove: remove, Node: low}}, ifAutoAsk)
-	busy := false
-	for _, r := range reps {
-		if r.Done {
-			return nil
-		}
-		busy = busy || r.Auto != nil && r.Auto.Busy
-	}
-	if busy {
-		return errors.New("it is running already")
-	}
-	return errors.New("the node that registers did not answer")
 }
 
 // ── descriptions ──

@@ -63,6 +63,7 @@ type IfDNSRow struct {
 	Device string `json:"device,omitempty"`
 	Result string `json:"result"`
 	Error  string `json:"error,omitempty"`
+	Node   string `json:"node,omitempty"` // of a failure: the node that had the name
 }
 
 // IfDNSZone is a domain and where its updates go.
@@ -79,7 +80,8 @@ type IfDNSReport struct {
 	Zones  []IfDNSZone    `json:"zones"`
 	Counts map[string]int `json:"counts"`
 	Rows   []IfDNSRow     `json:"rows"`
-	More   int            `json:"more,omitempty"` // rows left out of Rows
+	More   int            `json:"more,omitempty"`  // rows left out of Rows
+	Names  int            `json:"names,omitempty"` // how many names this node had to look after
 	Error  string         `json:"error,omitempty"`
 }
 
@@ -200,6 +202,21 @@ func ifDNSPlan(cfg *IfDNSConfig, devs []IfDNSDev, have []IfDNSRec) []*rrset {
 	return out
 }
 
+func newIfDNSZones(r *dnsReg, cfg *IfDNSConfig) *ifDNSZones {
+	zones := &ifDNSZones{r: r, keys: map[string]*tsigKey{}, bad: map[string]error{}, z: map[string]*ifZone{}}
+	for _, d := range cfg.Domains {
+		k, err := loadTSIGKey(d.Key)
+		if err != nil {
+			zones.bad[d.Domain] = fmt.Errorf("TSIG key: %v", err)
+		}
+		zones.keys[d.Domain] = k
+		if zones.def == "" && !isReverseZone(d.Domain) {
+			zones.def = d.Domain
+		}
+	}
+	return zones
+}
+
 // ifDNSZones finds each zone once.
 type ifDNSZones struct {
 	r    *dnsReg
@@ -220,6 +237,7 @@ type ifZone struct {
 	took    atomic.Bool
 	silent  atomic.Int32 // questions the server did not answer, while it answered none
 	heard   atomic.Bool
+	cut     atomic.Bool // an update did not get through at all
 }
 
 // keyFor is the key for a zone: of the row with the longest name the zone is in, or that is in the zone.
@@ -239,16 +257,23 @@ func (s *ifDNSZones) keyFor(zone, domain string) (*tsigKey, error) {
 	return s.keys[best], s.bad[best]
 }
 
+// at is what a zone is looked up for: the domain, or the /24 or /64 of a reverse name.
+func (s *rrset) at() string {
+	if s.typ != dnsTypePTR {
+		return s.domain
+	}
+	n := strings.Split(s.name, ".")
+	if strings.HasSuffix(s.name, ".ip6.arpa") && len(n) > 16 {
+		return strings.Join(n[16:], ".")
+	}
+	return strings.Join(n[1:], ".")
+}
+
 func (s *ifDNSZones) find(set *rrset) *ifZone {
-	at := set.domain
+	at := set.at()
 	ask := at
 	if set.typ == dnsTypePTR {
 		ask = set.name
-		if n := strings.Split(set.name, "."); strings.HasSuffix(set.name, ".ip6.arpa") {
-			at = strings.Join(n[16:], ".")
-		} else {
-			at = strings.Join(n[1:], ".")
-		}
 	}
 	s.mu.Lock()
 	z := s.z[at]
@@ -436,6 +461,7 @@ func ifDNSSet(r *dnsReg, zones *ifDNSZones, cfg *IfDNSConfig, s *rrset, dry bool
 			z.refused.Add(1)
 			return fail(err)
 		}
+		z.cut.Store(true)
 		row, kept = fail(err) // no answer: it may have been done, and is this one's then
 		for _, x := range s.recs {
 			if !s.ours[x.Value] {
@@ -457,42 +483,51 @@ func ifDNSSet(r *dnsReg, zones *ifDNSZones, cfg *IfDNSConfig, s *rrset, dry bool
 	return row, s.recs
 }
 
-// IfDNSRun brings DNS in line with the devices and returns what it did and what is registered now.  dry only looks.  remove takes
-// out everything that is registered.
-func IfDNSRun(cfg *IfDNSConfig, devs []IfDNSDev, have []IfDNSRec, dry, remove bool) (IfDNSReport, []IfDNSRec) {
-	return ifDNSRun(&dnsReg{port: DnsRegistrar.port, resolvPath: DnsRegistrar.resolvPath}, cfg, devs, have, dry, remove)
+// ifDNSRun does all the names, on one node: what the tests of the records use.
+func ifDNSRun(r *dnsReg, cfg *IfDNSConfig, devs []IfDNSDev, have []IfDNSRec, dry, remove bool) (IfDNSReport, []IfDNSRec) {
+	rep, res := ifDNSShareRun(r, cfg, devs, have, dry, remove, nil)
+	if dry {
+		return rep, have
+	}
+	var now []IfDNSRec
+	for _, h := range have { // what was not looked after stays registered as it is
+		if _, ok := res.Done[h.Key()]; !ok {
+			now = append(now, h)
+		}
+	}
+	for _, l := range res.Done {
+		now = append(now, l...)
+	}
+	return rep, now
 }
 
-func ifDNSRun(r *dnsReg, cfg *IfDNSConfig, devs []IfDNSDev, have []IfDNSRec, dry, remove bool) (IfDNSReport, []IfDNSRec) {
+// ifDNSShareRun does the names of one node (share nil: all of them).
+func ifDNSShareRun(r *dnsReg, cfg *IfDNSConfig, devs []IfDNSDev, have []IfDNSRec, dry, remove bool, share *IfDNSShare) (IfDNSReport, IfDNSResult) {
+	res := IfDNSResult{Done: map[string][]IfDNSRec{}}
 	rep := IfDNSReport{Zones: []IfDNSZone{}, Counts: map[string]int{}, Rows: []IfDNSRow{}}
-	zones := &ifDNSZones{r: r, keys: map[string]*tsigKey{}, bad: map[string]error{}, z: map[string]*ifZone{}}
+	zones := newIfDNSZones(r, cfg)
 	domains := map[string]bool{}
 	for _, d := range cfg.Domains {
-		k, err := loadTSIGKey(d.Key)
-		if err != nil {
-			zones.bad[d.Domain] = fmt.Errorf("TSIG key: %v", err)
-		}
-		zones.keys[d.Domain] = k
 		domains[d.Domain] = true
-		if zones.def == "" && !isReverseZone(d.Domain) {
-			zones.def = d.Domain
-		}
 	}
 	if zones.def == "" {
 		rep.Error = "no domain to register in"
-		return rep, have
+		return rep, res
 	}
 	if remove {
 		devs = nil
 	}
 	sets := ifDNSPlan(cfg, devs, have)
-	// what the plan does not look after stays registered as it is
-	var left []IfDNSRec
-	for _, h := range have {
-		if h.Type == "PTR" && cfg.NoPTR || h.Type != "PTR" && !domains[h.Domain] {
-			left = append(left, h)
+	if share != nil {
+		mine := sets[:0]
+		for _, x := range sets {
+			if share.Owner(x.name, x.at()) == share.Self {
+				mine = append(mine, x)
+			}
 		}
+		sets = mine
 	}
+	rep.Names = len(sets)
 	for _, d := range cfg.Domains { // the domains first, so that one that cannot be used says so once
 		if isReverseZone(d.Domain) {
 			continue
@@ -510,12 +545,12 @@ func ifDNSRun(r *dnsReg, cfg *IfDNSConfig, devs []IfDNSDev, have []IfDNSRec, dry
 	}
 	if !usable {
 		rep.Error = "none of the domains can be used: " + rep.Zones[0].Error
-		return rep, have
+		return rep, res
 	}
 	rows, kept := make([]IfDNSRow, len(sets)), make([][]IfDNSRec, len(sets))
 	var wg sync.WaitGroup
 	next := make(chan int)
-	for w := 0; w < ifDNSWorkers; w++ {
+	for w := 0; w < share.workers(); w++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -529,23 +564,39 @@ func ifDNSRun(r *dnsReg, cfg *IfDNSConfig, devs []IfDNSDev, have []IfDNSRec, dry
 	}
 	close(next)
 	wg.Wait()
-	now := left
 	for i, row := range rows {
-		now = append(now, kept[i]...)
+		res.Done[sets[i].name+"/"+dnsTypeWord[sets[i].typ]] = kept[i]
 		if row.Result == "" {
 			continue
 		}
 		rep.Counts[row.Result]++
 		rep.Rows = append(rep.Rows, row)
 	}
+	SortIfDNSRows(&rep)
+	for _, h := range have { // no longer looked after (its domain left the list), at a name that is: it stays registered too
+		if l, ok := res.Done[h.Key()]; ok && h.Type != "PTR" && !domains[h.Domain] {
+			res.Done[h.Key()] = append(l, h)
+		}
+	}
+	res.Trouble = zones.trouble()
+	if dry {
+		res.Done = nil
+	}
+	return rep, res
+}
+
+// SortIfDNSRows puts what needs a look first, and keeps no more rows than are shown.
+func SortIfDNSRows(rep *IfDNSReport) {
 	order := map[string]int{IfDNSFailed: 0, IfDNSConflict: 1, IfDNSRemoved: 2, IfDNSChanged: 3, IfDNSAdded: 4, IfDNSNoZone: 5, IfDNSOK: 6}
-	sort.SliceStable(rep.Rows, func(i, j int) bool { return order[rep.Rows[i].Result] < order[rep.Rows[j].Result] })
+	sort.SliceStable(rep.Rows, func(i, j int) bool {
+		a, b := rep.Rows[i], rep.Rows[j]
+		if order[a.Result] != order[b.Result] {
+			return order[a.Result] < order[b.Result]
+		}
+		return a.Name < b.Name
+	})
 	if len(rep.Rows) > ifDNSShown {
-		rep.More = len(rep.Rows) - ifDNSShown
+		rep.More += len(rep.Rows) - ifDNSShown
 		rep.Rows = rep.Rows[:ifDNSShown]
 	}
-	if dry {
-		now = have
-	}
-	return rep, now
 }
