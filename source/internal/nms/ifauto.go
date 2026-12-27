@@ -63,7 +63,7 @@ type IfDescRow struct {
 	Was    string `json:"was,omitempty"`
 	Text   string `json:"text,omitempty"`
 	From   string `json:"from,omitempty"` // lldp, cdp, arp, offline
-	Result string `json:"result"`         // set, removed, failed
+	Result string `json:"result"`         // set, removed, failed, several (Error has the neighbors)
 	Error  string `json:"error,omitempty"`
 }
 
@@ -550,7 +550,7 @@ func joinDescReports(l []*IfDescReport) *IfDescReport {
 }
 
 func sortDescRows(rows []IfDescRow) {
-	order := map[string]int{"failed": 0, "removed": 1, "set": 2}
+	order := map[string]int{"failed": 0, "removed": 1, "set": 2, "several": 3}
 	sort.SliceStable(rows, func(i, j int) bool {
 		a, b := rows[i], rows[j]
 		if order[a.Result] != order[b.Result] {

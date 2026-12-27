@@ -376,12 +376,12 @@ func TestPortDescr(t *testing.T) {
 			t.Errorf("%d: %q", i, got)
 		}
 		n := []device.Neighbor{{RemoteName: "srv", RemotePort: "aa:bb:cc:dd:ee:ff", Protocol: "lldp", Detail: v}}
-		if w := neighborText(&core.DefIfDescRules[0], n, "sw1", "e1", 100); w.text != "srv eth3" {
+		if w, _ := neighborText(&core.DefIfDescRules[0], n, "sw1", "e1", 100); w.text != "srv eth3" {
 			t.Errorf("%d: %+v", i, w)
 		}
 	}
 	n := []device.Neighbor{{RemoteName: "srv", RemotePort: "aa:bb:cc:dd:ee:ff", Protocol: "lldp"}}
-	if w := neighborText(&core.DefIfDescRules[0], n, "sw1", "e1", 100); w.text != "srv" {
+	if w, _ := neighborText(&core.DefIfDescRules[0], n, "sw1", "e1", 100); w.text != "srv" {
 		t.Errorf("%+v", w)
 	}
 }
@@ -397,5 +397,60 @@ func TestIfDescLeavesTheProperOneAlone(t *testing.T) {
 	l.sn.Neighbors[0].RemotePort = "Ethernet1/9" // it is still the one somebody typed
 	if rep := l.run(false); l.drv.text(port) != "core1 Et1/7" || rep.Counts["kept"] != 1+1 {
 		t.Fatalf("%q %+v", l.drv.text(port), rep)
+	}
+}
+
+func TestIfDescSeveralNeighbors(t *testing.T) {
+	l := newDescLab(t)
+	port := "GigabitEthernet1/0/3" // ARP knows one host there: printer3
+	phone := device.Neighbor{LocalPort: "Gi1/0/3", RemoteName: "SEP001122334455", RemotePort: "Port 1", Protocol: "lldp", Detail: map[string]any{"capabilities": map[string]any{"mac-bridge": []any{nil}, "telephone": []any{nil}}}}
+	pc := device.Neighbor{LocalPort: "Gi1/0/3", RemoteName: "pc7.example.com", RemotePort: "00:11:22:33:44:77", Protocol: "lldp"}
+	sw := device.Neighbor{LocalPort: "Gi1/0/3", RemoteName: "desk-sw", RemotePort: "Gi0/8", Protocol: "lldp", Detail: map[string]any{"capabilities": map[string]any{"mac-bridge": []any{nil}}}}
+	l.sn.Neighbors = []device.Neighbor{phone, pc}
+	rep := l.run(false)
+	if l.drv.text(port) != "" || rep.Counts["several"] != 1 || len(rep.Rows) != 1 || rep.Rows[0].Error != "SEP001122334455 Port 1, pc7" || rep.Rows[0].From != "lldp" {
+		t.Fatalf("%q %+v", l.drv.text(port), rep)
+	}
+	l.sn.Neighbors = []device.Neighbor{phone, sw, sw} // the switch, seen twice
+	if rep = l.run(false); l.drv.text(port) != "desk-sw Gi0/8" || rep.Counts["several"] != 0 {
+		t.Fatalf("%q %+v", l.drv.text(port), rep)
+	}
+	l.sn.Neighbors = []device.Neighbor{sw, pc} // not known what the other one is; what was written stays
+	if rep = l.run(false); l.drv.text(port) != "desk-sw Gi0/8" || rep.Counts["several"] != 1 {
+		t.Fatalf("%q %+v", l.drv.text(port), rep)
+	}
+	l.drv.ifs[2].Description = "typed" // nothing would be written there anyway: not listed
+	if rep = l.run(false); rep.Counts["several"] != 0 || rep.Counts["kept"] == 0 {
+		t.Fatalf("%+v", rep)
+	}
+}
+
+func TestNeighborKind(t *testing.T) {
+	m := func(k string, v any) map[string]any { return map[string]any{k: v} }
+	for i, c := range []struct {
+		proto  string
+		detail map[string]any
+		want   int
+	}{
+		{"lldp", m("neighbor_info", map[string]any{"chassis_capability_available": "Bridge, WLAN, Router, Telephone", "chassis_capability_enabled": "Bridge, Router"}), kindSwitch}, // AOS-CX
+		{"lldp", m("neighbor_info", m("chassis_capability_enabled", "Bridge, Telephone")), kindEnd},
+		{"lldp", m("systemCapabilities", map[string]any{"bridge": true, "router": false}), kindSwitch}, // EOS
+		{"lldp", m("systemCapabilities", map[string]any{"stationOnly": true}), kindEnd},
+		{"lldp", m("enabledCapability", "B, R"), kindSwitch}, // NX-OS
+		{"lldp", m("enabled_capability", "S"), kindEnd},
+		{"cdp", m("capability", []any{"router", "switch", "IGMP_cnd_filtering"}), kindSwitch},
+		{"cdp", m("capability", "R S I"), kindSwitch},
+		{"cdp", m("capability", "Switch IGMP"), kindSwitch}, // IOS-XE
+		{"cdp", m("capability", "Host Phone Two-port Mac Relay"), kindEnd},
+		{"cdp", m("capability", "Router Trans-Bridge"), kindEnd},
+		{"lldp", m("lldp-remote-system-capabilities-enabled", []any{m("data", "Bridge Router")}), kindSwitch},                                                                     // Junos
+		{"lldp", m("chassis", m("sw9", m("capability", []any{map[string]any{"type": "Bridge", "enabled": true}, map[string]any{"type": "Wlan", "enabled": false}}))), kindSwitch}, // lldpctl
+		{"lldp", m("chassis", m("srv", m("capability", map[string]any{"type": "Station", "enabled": true}))), kindEnd},
+		{"lldp", m("port", m("descr", "bridge")), kindUnknown},
+		{"lldp", nil, kindUnknown},
+	} {
+		if got := neighborKind(&device.Neighbor{Protocol: c.proto, Detail: c.detail}); got != c.want {
+			t.Errorf("%d: %d, want %d", i, got, c.want)
+		}
 	}
 }

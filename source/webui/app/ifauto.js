@@ -96,7 +96,7 @@ const IFAUTO = (() => {
       function paint() { clear(tbody).append(...pg.slice(trs, (tr) => tr.dataset.text)); }
       paint();
       const cols = spec.cols.concat("Result");
-      bar.append(pg.el, csvButton(spec.title, () => [cols.concat("Error"), ...rows.map((x) => spec.row(x).concat(spec.result(x, prev), x.error || ""))]));
+      bar.append(pg.el, csvButton(spec.title, () => [cols.concat("Detail"), ...rows.map((x) => spec.row(x).concat(spec.result(x, prev), x.error || ""))]));
       table.append(h("div", { class: "body flush" }, h("div", { class: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, cols.map((c) => h("th", {}, c)))), tbody))));
       if (r.more) say.append(h("div", {}, r.more.toLocaleString() + " more are not listed."));
     }
@@ -160,12 +160,12 @@ const IFAUTO = (() => {
     const res = results({
       key: "desc", url: "/api/nms/ifdesc", title: "Interface descriptions", cols: ["Device", "Interface", "Description", "Was", "From"],
       row: (x) => [x.device, x.port, x.text || "", x.was || "", FROM[x.from] || x.from || ""],
-      result: (x, prev) => (prev ? { set: "to write", removed: "to remove" }[x.result] || x.result : x.result === "set" ? "written" : x.result),
+      result: (x, prev) => x.result === "several" ? "several neighbors" : (prev ? { set: "to write", removed: "to remove" }[x.result] || x.result : x.result === "set" ? "written" : x.result),
       words: (v, r, prev) => {
         if (!r) return ["No description written yet.", nextWord(v)];
         return [
           (prev ? "Preview of " + dateTime(r.at * 1000) + ", nothing was changed: " : dateTime(r.at * 1000) + ": ") + r.devices.toLocaleString() + (r.devices === 1 ? " device" : " devices")
-            + (r.devices ? " · " + (count(r, [["set", prev ? "to write" : "written"], ["removed", prev ? "to remove" : "removed"], ["ok", "right"], ["kept", "written by hand, left alone"], ["nothing", "offline or nothing known to be connected"], ["failed", "failed"]]) || "no interfaces") : ""),
+            + (r.devices ? " · " + (count(r, [["set", prev ? "to write" : "written"], ["removed", prev ? "to remove" : "removed"], ["ok", "right"], ["kept", "written by hand, left alone"], ["several", "with several neighbors"], ["nothing", "offline or nothing known to be connected"], ["failed", "failed"]]) || "no interfaces") : ""),
           ...(r.skipped || []).slice(0, 10).map((x) => "Passed over: " + x), (r.skipped || []).length > 10 ? "and " + (r.skipped.length - 10) + " more passed over" : "",
           ...(v.node_errors || []).map((x) => "Node " + x.node + " did not answer: " + x.error), nextWord(v)];
       },

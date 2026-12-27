@@ -49,44 +49,168 @@ type descWant struct {
 	text, from string
 }
 
-// neighborText is the description of a port from its LLDP or CDP neighbors ("" when none has a name, or several have).
-func neighborText(rule *core.IfDescRule, nb []device.Neighbor, dev, ifname string, max int) descWant {
-	if strings.TrimSpace(rule.Neighbor) == "" {
-		return descWant{}
-	}
+// neighborText is the description of a port from its LLDP or CDP neighbors.  several has their names when there is more than one, and
+// no one of them to name the port by.
+func neighborText(rule *core.IfDescRule, nb []device.Neighbor, dev, ifname string, max int) (w descWant, several []string) {
 	for _, proto := range []string{"lldp", "cdp"} {
-		var one *device.Neighbor
-		many := false
-		for i, n := range nb {
-			name := strings.TrimSpace(n.RemoteName)
-			if !strings.EqualFold(n.Protocol, proto) || name == "" || macKey(name) != "" {
-				continue
-			}
-			if one != nil && (!strings.EqualFold(one.RemoteName, n.RemoteName) || device.CanonPort(one.RemotePort) != device.CanonPort(n.RemotePort)) {
-				many = true
-			}
-			one = &nb[i]
+		one, several := pickNeighbor(nb, proto)
+		if several != nil {
+			return descWant{from: proto}, several
 		}
-		if many {
-			return descWant{}
-		}
-		if one == nil {
+		if one == nil || strings.TrimSpace(rule.Neighbor) == "" {
 			continue
 		}
 		full, short := hostWords(one.RemoteName)
-		port := strings.TrimSpace(one.RemotePort)
-		if macKey(port) != "" { // a host that names its port by its address: how it describes the port says more
-			if port = portDescr(one.Detail); macKey(port) != "" {
-				port = ""
-			}
-		}
-		t := core.IfDescText(rule.Neighbor, map[string]string{"neighbor": short, "neighbor_fqdn": full, "neighbor_port": port, "neighbor_ip": one.RemoteAddr,
+		t := core.IfDescText(rule.Neighbor, map[string]string{"neighbor": short, "neighbor_fqdn": full, "neighbor_port": remotePort(one), "neighbor_ip": one.RemoteAddr,
 			"protocol": strings.ToUpper(proto), "host": shortName(dev), "interface": ifname}, max)
 		if t != "" {
-			return descWant{t, proto}
+			return descWant{t, proto}, nil
 		}
 	}
-	return descWant{}
+	return descWant{}, nil
+}
+
+// remotePort is the neighbor's port, "" when it has no name.
+func remotePort(n *device.Neighbor) string {
+	port := strings.TrimSpace(n.RemotePort)
+	if macKey(port) != "" { // a host that names its port by its address: how it describes the port says more
+		if port = portDescr(n.Detail); macKey(port) != "" {
+			return ""
+		}
+	}
+	return port
+}
+
+// pickNeighbor is the neighbor a protocol has at a port: the only one with a name, or the only switch or router when all the others
+// are known to be phones, access points or hosts.  Otherwise it is none, and several has the names.
+func pickNeighbor(nb []device.Neighbor, proto string) (one *device.Neighbor, several []string) {
+	var l []*device.Neighbor
+next:
+	for i, n := range nb {
+		name := strings.TrimSpace(n.RemoteName)
+		if !strings.EqualFold(n.Protocol, proto) || name == "" || macKey(name) != "" {
+			continue
+		}
+		for _, x := range l { // the same one twice
+			if strings.EqualFold(strings.TrimSpace(x.RemoteName), name) && device.CanonPort(x.RemotePort) == device.CanonPort(n.RemotePort) {
+				continue next
+			}
+		}
+		l = append(l, &nb[i])
+	}
+	if len(l) == 0 {
+		return nil, nil
+	}
+	if len(l) == 1 {
+		return l[0], nil
+	}
+	sure := true
+	for _, n := range l {
+		switch neighborKind(n) {
+		case kindSwitch:
+			if one != nil {
+				sure = false
+			}
+			one = n
+		case kindUnknown:
+			sure = false
+		}
+	}
+	if sure && one != nil {
+		return one, nil
+	}
+	for _, n := range l {
+		_, short := hostWords(n.RemoteName)
+		several = append(several, strings.TrimSpace(short+" "+remotePort(n)))
+	}
+	sort.Strings(several)
+	return nil, several
+}
+
+const (
+	kindUnknown = iota
+	kindSwitch  // or a router
+	kindEnd     // a phone, an access point, a host
+)
+
+var capWordRE = regexp.MustCompile(`[^a-z]+`)
+
+// neighborKind is what a neighbor says it is, by the capabilities it announces.  A phone or an access point also calls itself a bridge.
+func neighborKind(n *device.Neighbor) int {
+	enabled, all := map[string]bool{}, map[string]bool{}
+	capWords(n.Detail, "", enabled, all)
+	words := enabled // what it does; else what it could do
+	if len(words) == 0 {
+		words = all
+	}
+	cdp := strings.EqualFold(n.Protocol, "cdp")
+	kind := kindUnknown
+	for w := range words {
+		switch w {
+		case "telephone", "phone", "t", "wlan", "wlanaccesspoint", "accesspoint", "w", "transbridge", "station", "stationonly", "host", "p", "h", "docsis", "docsiscabledevice":
+			return kindEnd
+		case "s":
+			if !cdp { // a station in LLDP, a switch in CDP
+				return kindEnd
+			}
+			kind = kindSwitch
+		case "bridge", "macbridge", "b", "router", "r", "switch":
+			kind = kindSwitch
+		}
+	}
+	return kind
+}
+
+// capWords collects the capabilities in what a device reported of a neighbor.  Each platform has its own shape: a text ("Bridge, Router",
+// "B, R"), a list, an object with a key for each, or lldpctl's list of {type, enabled}.
+func capWords(v any, key string, enabled, all map[string]bool) {
+	in := key != ""
+	put := func(w string) {
+		w = capWordRE.ReplaceAllString(strings.ToLower(w), "")
+		if w == "" {
+			return
+		}
+		all[w] = true
+		if strings.Contains(key, "enabled") {
+			enabled[w] = true
+		}
+	}
+	switch t := v.(type) {
+	case map[string]any:
+		if typ, ok := t["type"].(string); ok && in { // lldpctl
+			on, has := t["enabled"].(bool)
+			put(typ)
+			if has && on {
+				enabled[capWordRE.ReplaceAllString(strings.ToLower(typ), "")] = true
+			}
+			return
+		}
+		for k, x := range t {
+			lk := strings.ToLower(k)
+			switch {
+			case strings.Contains(lk, "capab"):
+				capWords(x, lk, enabled, all)
+			case !in:
+				capWords(x, "", enabled, all)
+			case lk == "data" || lk == "value" || strings.Contains(lk, "enabled") || strings.Contains(lk, "supported") || strings.Contains(lk, "available"): // {"data": "Bridge Router"}, {"enabled": …}
+				capWords(x, key+lk, enabled, all)
+			default: // {"bridge": true, "router": false}, {"mac-bridge": [null]}
+				if b, isBool := x.(bool); !isBool || b {
+					put(k)
+				}
+			}
+		}
+	case []any:
+		for _, x := range t {
+			capWords(x, key, enabled, all)
+		}
+	case string:
+		if in {
+			for _, w := range strings.FieldsFunc(t, func(r rune) bool { return r == ',' || r == ' ' || r == ';' || r == '(' || r == ')' }) {
+				put(w)
+			}
+		}
+	}
 }
 
 // portDescr is the port description in what a device reported of an LLDP neighbor, whatever the platform calls it.
@@ -236,6 +360,7 @@ type descDev struct {
 	mem  *ifDescMem
 	want map[string]descWant // by port
 	rule map[string]*core.IfDescRule
+	many map[string][]string // by port: the names of the neighbors, when there are several
 	host map[string][]string // by port: the MAC addresses there, for the ports LLDP and CDP say nothing of
 }
 
@@ -288,6 +413,10 @@ func descPlanOf(x *descDev, offline int, every, now int64, lastUp func(port stri
 		}
 		w := x.want[p.Name]
 		switch {
+		case w.text == "" && x.many[p.Name] != nil && (cur == "" || wrote[p.Name] != ""):
+			stuck = append(stuck, IfDescRow{Device: x.d.Name, Port: p.Name, Was: cur, From: w.from, Result: "several", Error: strings.Join(x.many[p.Name], ", ")})
+		case w.text == "" && x.many[p.Name] != nil:
+			counts["kept"]++
 		case w.text == "":
 			counts["nothing"]++
 		case sameDesc(w.text, cur): // as it should be, whoever wrote it
@@ -376,7 +505,7 @@ func (s *Service) runIfDesc(ctx context.Context, dry bool, who string) {
 			rep.Skipped = append(rep.Skipped, d.Name+": it does not answer")
 			continue
 		}
-		l = append(l, &descDev{d: d, sn: sn, want: map[string]descWant{}, rule: map[string]*core.IfDescRule{}, host: map[string][]string{}})
+		l = append(l, &descDev{d: d, sn: sn, want: map[string]descWant{}, rule: map[string]*core.IfDescRule{}, host: map[string][]string{}, many: map[string][]string{}})
 		names = append(names, d.Name)
 	}
 	rep.Devices = len(l)
@@ -407,7 +536,9 @@ func (s *Service) runIfDesc(ctx context.Context, dry bool, who string) {
 			rep.Counts[k] += n
 		}
 		if len(stuck) > 0 {
-			rep.Counts["failed"] += len(stuck)
+			for _, r := range stuck {
+				rep.Counts[r.Result]++
+			}
 			rep.Rows = append(rep.Rows, stuck...)
 		}
 		mu.Unlock()
@@ -506,7 +637,12 @@ func (s *Service) descWants(ctx context.Context, l []*descDev, rules []core.IfDe
 			x.rule[p.Name] = rule
 			k := device.CanonPort(p.Name)
 			if len(byPort[k]) > 0 {
-				if w := neighborText(rule, byPort[k], x.d.Name, p.Name, descMax(x.d.Platform)); w.text != "" {
+				w, several := neighborText(rule, byPort[k], x.d.Name, p.Name, descMax(x.d.Platform))
+				if several != nil { // no one name for it: not from ARP either, which may know the name of one of them
+					x.want[p.Name], x.many[p.Name] = w, several
+					continue
+				}
+				if w.text != "" {
 					x.want[p.Name] = w
 					continue
 				}

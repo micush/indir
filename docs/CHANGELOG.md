@@ -1,5 +1,22 @@
 # Changelog
 
+## [v421] - 2026-12-27 — Interfaces with several neighbors
+
+### Fixed
+- Configure ▸ Devices ▸ Descriptions: an interface with several LLDP or CDP neighbors could get the reverse DNS name of just one of them from ARP. It is left alone now.
+
+### Added
+- Such an interface is listed in the preview and the last run as **several neighbors**, with their names, unless its description was typed.
+- When exactly one of the neighbors announces itself as a switch or a router, and every other as a phone, an access point or a host, the interface is named
+  by that one. A neighbor that announces nothing leaves it undecided.
+
+### Verified
+- `gofmt`, `go vet`, `go test -race ./...`, `CGO_ENABLED=0` vet; builds for linux/amd64, arm64, arm, 386 and riscv64; `node --check`, ESLint `no-undef`.
+  The capabilities in the shapes expected of AOS-CX, EOS, NX-OS, IOS-XE, Junos and lldpctl, in unit tests; the list in Chromium with made-up answers.
+
+### Not verified
+- Real switches with several neighbors at a port, and so the exact form in which each make reports the capabilities.
+
 ## [v420] - 2026-12-27 — No secrets in the change summaries
 
 ### Fixed
