@@ -78,6 +78,8 @@ const IFAUTO = (() => {
       });
       return b;
     });
+    // a value too long for its column is cut with "…", and the whole of it is the tooltip
+    const cell = (c) => { const td = h("td", {}, c || h("span", { class: "muted" }, "–")); if (c) tipWhenCut(td, () => c); return td; };
     function draw(v, nodes) {
       const prev = !!v.preview, part = v.preview || v.last || v.report, r = part && (part.report || part);   // DNS: a part has the nodes beside the report
       clear(bar).append(h("h2", {}, tc(prev ? "Preview" : "Last run")), h("span", { class: "grow" }));
@@ -88,7 +90,7 @@ const IFAUTO = (() => {
       const pg = DATAVIEW.pager(() => paint(), 25, kept[spec.key]);
       const trs = rows.map((x) => {
         const cells = spec.row(x), res = spec.result(x, prev);
-        const tr = h("tr", {}, cells.map((c) => h("td", {}, c || h("span", { class: "muted" }, "–"))), h("td", {}, TONE[x.result] ? pill(res, TONE[x.result] + " tiny") : res, x.error ? h("div", { class: "hint" }, x.error + (x.node ? " (on " + (nodes[x.node] || x.node) + ")" : "")) : null));
+        const tr = h("tr", {}, cells.map(cell), h("td", { class: "ifres" }, TONE[x.result] ? pill(res, TONE[x.result] + " tiny") : res, x.error ? h("div", { class: "hint" }, x.error + (x.node ? " (on " + (nodes[x.node] || x.node) + ")" : "")) : null));
         tr.dataset.text = cells.concat(res, x.error || "").join(" ");
         return tr;
       });
@@ -97,7 +99,7 @@ const IFAUTO = (() => {
       paint();
       const cols = spec.cols.concat("Result");
       bar.append(pg.el, csvButton(spec.title, () => [cols.concat("Detail"), ...rows.map((x) => spec.row(x).concat(spec.result(x, prev), x.error || ""))]));
-      table.append(h("div", { class: "body flush" }, h("div", { class: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, cols.map((c) => h("th", {}, c)))), tbody))));
+      table.append(h("div", { class: "body flush" }, h("div", { class: "scroll" }, h("table", { class: "ifauto " + spec.key }, h("thead", {}, h("tr", {}, cols.map((c) => h("th", {}, c)))), tbody))));
       if (r.more) say.append(h("div", {}, r.more.toLocaleString() + " more are not listed."));
     }
     async function load() {

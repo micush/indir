@@ -1,5 +1,15 @@
 # Changelog
 
+## [v425] - 2026-12-27 — Long names are cut in the DNS and Descriptions tables
+
+### Changed
+- Configure ▸ Devices ▸ DNS and ▸ Descriptions: the table of the last run and the preview is never wider than the page. A value too long for its column is cut with "…", and
+  the whole of it is in the tooltip. The filter and the CSV file work on the whole value, as before.
+
+### Verified
+- `gofmt`, `go vet`, `go test -race ./...`, `CGO_ENABLED=0` vet; builds for linux/amd64, arm64, arm, 386 and riscv64; `node --check`, ESLint `no-undef`. Both tables in Chromium
+  with made-up long names.
+
 ## [v424] - 2026-12-27 — The interface names in DNS are shared out among the nodes
 
 ### Changed

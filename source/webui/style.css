@@ -1550,3 +1550,17 @@ tr.nosel { user-select: none; }
 /* Monitor ▸ Subnets: columns of equal width, the whole width of the card */
 table.subnets { width: 100%; table-layout: fixed; }
 table.subnets th, table.subnets td { text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Configure > Devices > DNS and > Descriptions: the runs.  The columns keep their widths, so a long name is cut instead of making the table wider than the page */
+table.ifauto { table-layout: fixed; }
+table.ifauto td { overflow: hidden; text-overflow: ellipsis; }
+table.ifauto td.ifres { white-space: normal; overflow-wrap: anywhere; }
+table.ifauto.dns th:nth-child(1), table.ifauto.dns th:nth-child(3) { width: 25%; }
+table.ifauto.dns th:nth-child(2) { width: 5rem; }
+table.ifauto.dns th:nth-child(4) { width: 18%; }
+table.ifauto.dns th:nth-child(5) { width: 12%; }
+table.ifauto.desc th:nth-child(1), table.ifauto.desc th:nth-child(2) { width: 15%; }
+table.ifauto.desc th:nth-child(3) { width: 25%; }
+table.ifauto.desc th:nth-child(4) { width: 19%; }
+table.ifauto.desc th:nth-child(5) { width: 8rem; }
+@media (max-width: 45rem) { table.ifauto { min-width: 44rem; } }
