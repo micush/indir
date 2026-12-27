@@ -141,7 +141,6 @@ const IFAUTO = (() => {
           (prev ? "Preview of " + dateTime(part.at * 1000) + ", nothing was changed: " : (part.action === "remove" ? "Removal of " : "") + dateTime(part.at * 1000) + ": ") + (r.error || count(r, w) || "no interface with an address"),
           ...(r.zones || []).map((z) => z.domain + ": " + (z.error || "zone " + z.zone + " on " + z.server + (z.signed ? ", signed" : ", not signed"))),
           nodes.length > 1 ? "Names by node: " + nodes.map(share).join(" · ") : "",
-          ...nodes.flatMap((n) => (n.notes || []).map((t) => node(n.node) + ": " + t + ".")),
           nextWord(v)];
       },
       buttons: [["Preview", "preview"], ["Register now", "run"], ["Remove records", "remove", "Remove every record indir registered for the interfaces?\n\nWhile this is switched on they are registered again at the next run."]],

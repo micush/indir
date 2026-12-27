@@ -275,3 +275,37 @@ func TestIfDNSLeavesAGoodPTR(t *testing.T) { // Replace is on, and still: a PTR 
 		}
 	}
 }
+
+func TestIfDNSOthersZone(t *testing.T) { // the reverse zone of a public address is the provider's
+	key, _ := parseTSIGSpec("k1:c2VjcmV0c2VjcmV0")
+	mine := newFakeDNS(t, "net.example", nil)
+	r := testRegistrar(t, mine, nil)
+	z := newIfDNSZones(r, &IfDNSConfig{Domains: []IfDNSDomain{{Domain: "net.example"}, {Domain: "113.0.203.in-addr.arpa"}}})
+	z.keys["113.0.203.in-addr.arpa"] = key
+	host := z.find(&rrset{name: "net.example", domain: "net.example", typ: dnsTypeA}).z.Host
+	for _, c := range []struct {
+		ptr, zone, host string
+		want            bool
+	}{
+		{"9.247.64.174.in-addr.arpa", "247.64.174.in-addr.arpa", "ns.provider.example", true},
+		{"9.247.64.174.in-addr.arpa", "247.64.174.in-addr.arpa", host, false},                // on our own server
+		{"9.113.0.203.in-addr.arpa", "113.0.203.in-addr.arpa", "ns.provider.example", false}, // it has a row
+		{"9.0.0.10.in-addr.arpa", "10.in-addr.arpa", "ns2.net.example", false},               // private: ours, wherever it is
+		{"9.0.64.100.in-addr.arpa", "64.100.in-addr.arpa", "ns2.net.example", false},
+		{strings.Repeat("0.", 24) + "8.b.d.0.1.0.0.2.ip6.arpa", "8.b.d.0.1.0.0.2.ip6.arpa", "ns.provider.example", true},
+		{strings.Repeat("0.", 24) + "0.0.0.0.0.0.d.f.ip6.arpa", "d.f.ip6.arpa", "ns2.net.example", false},
+	} {
+		if got := z.others(c.ptr, c.zone, c.host); got != c.want {
+			t.Errorf("%s on %s: %v", c.zone, c.host, got)
+		}
+	}
+	// on the server of the domain it is registered like any other
+	mine.mu.Lock()
+	mine.rev = "174.in-addr.arpa"
+	mine.mu.Unlock()
+	devs := []IfDNSDev{{Name: "fw", Host: "fw", Known: true, Ifs: []IfDNSIf{{"wan1", []string{"174.64.247.9/24"}}}}}
+	rep, _ := ifDNSRun(r, &IfDNSConfig{Domains: []IfDNSDomain{{Domain: "net.example"}}}, devs, nil, false, false)
+	if rep.Counts[IfDNSAdded] != 2 || rep.Counts[IfDNSFailed] != 0 {
+		t.Fatalf("%+v", rep)
+	}
+}

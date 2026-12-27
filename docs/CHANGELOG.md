@@ -1,5 +1,17 @@
 # Changelog
 
+## [v426] - 2026-12-27 — No updates to the DNS servers of others
+
+### Changed
+- Configure ▸ Devices ▸ DNS: what a node could not do (a server it does not reach, or that refuses it) is in that node's log, no longer on the page.
+
+### Fixed
+- The PTR record of a public address was sent to whoever serves its reverse zone, such as the internet provider, and failed at every run. The reverse zone of a public address is
+  left alone now unless it is on the server of one of the domains, or has a row of its own under Domains. The address is listed as **no zone**, with the reason.
+
+### Verified
+- `gofmt`, `go vet`, `go test -race ./...`, `CGO_ENABLED=0` vet; builds for linux/amd64, arm64, arm, 386 and riscv64; `node --check`, ESLint `no-undef`.
+
 ## [v425] - 2026-12-27 — Long names are cut in the DNS and Descriptions tables
 
 ### Changed

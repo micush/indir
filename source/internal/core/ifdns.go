@@ -240,17 +240,40 @@ type ifZone struct {
 	cut     atomic.Bool // an update did not get through at all
 }
 
-// keyFor is the key for a zone: of the row with the longest name the zone is in, or that is in the zone.
-func (s *ifDNSZones) keyFor(zone, domain string) (*tsigKey, error) {
-	if domain != "" {
-		return s.keys[domain], s.bad[domain]
-	}
+// reverseRow is the row of a reverse zone: the one with the longest name the zone is in, or that is in the zone.
+func (s *ifDNSZones) reverseRow(zone string) string {
 	best := ""
 	for d := range s.keys {
 		if isReverseZone(d) && (zone == d || strings.HasSuffix(zone, "."+d) || strings.HasSuffix(d, "."+zone)) && len(d) > len(best) {
 			best = d
 		}
 	}
+	return best
+}
+
+var cgnat = netip.MustParsePrefix("100.64.0.0/10")
+
+// others says whether a reverse zone is somebody else's: that of a public address, on a server that has none of the domains, with no row
+// of its own.  It is the provider's, who is not to be sent updates.
+func (s *ifDNSZones) others(ptr, zone, host string) bool {
+	a := ptrAddr(ptr)
+	if !a.IsValid() || a.IsPrivate() || cgnat.Contains(a) || s.reverseRow(zone) != "" {
+		return false
+	}
+	for d := range s.keys {
+		if !isReverseZone(d) && strings.EqualFold(s.find(&rrset{name: d, domain: d, typ: dnsTypeA}).z.Host, host) {
+			return false
+		}
+	}
+	return true
+}
+
+// keyFor is the key for a zone: of the row with the longest name the zone is in, or that is in the zone.
+func (s *ifDNSZones) keyFor(zone, domain string) (*tsigKey, error) {
+	if domain != "" {
+		return s.keys[domain], s.bad[domain]
+	}
+	best := s.reverseRow(zone)
 	if best == "" {
 		best = s.def
 	}
@@ -294,6 +317,10 @@ func (s *ifDNSZones) find(set *rrset) *ifZone {
 			return
 		case strings.Contains(strings.ToLower(z.z.Host), "iana.org") || strings.HasPrefix(z.z.Host, "192.175.48."): // the sink for private reverse zones nobody serves
 			z.err, z.none = fmt.Errorf("no server of this network has the reverse zone %s", at), true
+			return
+		}
+		if set.typ == dnsTypePTR && s.others(set.name, zone, z.z.Host) {
+			z.err, z.none = fmt.Errorf("the reverse zone %s is on %s, which has none of the domains: somebody else's (a row for the zone under Domains registers in it)", zone, z.z.Host), true
 			return
 		}
 		dom := set.domain

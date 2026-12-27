@@ -131,6 +131,12 @@ func ifDNSProbe(r *dnsReg, cfg *IfDNSConfig, more []string, wait time.Duration) 
 		go func() {
 			defer wg.Done()
 			z := zones.find(x)
+			if x.typ == dnsTypePTR && z.none { // nothing to be done there from any node
+				mu.Lock()
+				good[x.at()] = true
+				mu.Unlock()
+				return
+			}
 			if z.err != nil { // not found from here, or its key cannot be read here
 				return
 			}

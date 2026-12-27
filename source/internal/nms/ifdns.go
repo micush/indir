@@ -189,7 +189,7 @@ func (s *Service) ifDNSRank() int {
 
 func ifDNSCfgSum(cfg *core.IfDNSConfig) string {
 	b, _ := json.Marshal(cfg.Domains)
-	h := sha256.Sum256(b)
+	h := sha256.Sum256(append([]byte("v426"), b...)) // before that, zones of others were asked and marked too
 	return hex.EncodeToString(h[:8])
 }
 
@@ -555,6 +555,11 @@ func (s *Service) runIfDNS(ctx context.Context, p ifDNSPlan) {
 	}
 	line("nms: interfaces in DNS%s: %d names of this node (of %d nodes): %d added, %d changed, %d removed, %d right, %d not ours, %d failed %s", by, rep.Names, len(p.Nodes),
 		n[core.IfDNSAdded], n[core.IfDNSChanged], n[core.IfDNSRemoved], n[core.IfDNSOK], n[core.IfDNSConflict], n[core.IfDNSFailed], rep.Error)
+	for _, x := range p.Nodes {
+		if x.Node == self && len(x.Cant) > 0 {
+			core.Infof("nms: interfaces in DNS: this node is refused, or does not reach the server, for %s; the other nodes do those names", strings.Join(x.Cant, ", "))
+		}
+	}
 	for _, t := range res.Trouble {
 		core.Warnf("nms: interfaces in DNS: %s; the other nodes are to do those names", t)
 	}
