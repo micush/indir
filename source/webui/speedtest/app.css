@@ -163,19 +163,6 @@ color: #14b0fe;
   stroke-dashoffset: 0;
   display: block;
 }
-.Startsettings {
-  fill: url(#RadialGradient1);
-  -webkit-tap-highlight-color: rgba(0, 0, 0, 0);
-  -webkit-tap-highlight-color: transparent;
-  cursor: pointer;
-  pointer-events: visible;
-  opacity: 0.1;
-  transition: opacity 1s ease-in-out;
-}
-.Startsettings:hover {
-  opacity: 1;
-}
-
 .progressbg {
   stroke: rgb(231, 231, 232);
   stroke-width: 8px;
@@ -220,23 +207,6 @@ color: #14b0fe;
 }
 #downSymbolMob {
   fill: #14b0fe;
-  display: none;
-}
-
-#ipMob {
-  font-size: 15px;
-  fill: #201e1e;
-  font-family: Roboto, system-ui, sans-serif;
-  font-weight: 500;
-  text-anchor: middle;
-  display: none;
-}
-#ipDesk {
-  font-size: 15px;
-  fill: #201e1e;
-  font-family: Roboto, system-ui, sans-serif;
-  font-weight: 500;
-  text-anchor: middle;
   display: none;
 }
 

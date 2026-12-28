@@ -55,15 +55,10 @@ window.onload = function() {
     return c * (t * t * t + 1) + b;
   };
   var openSpeedtestShow = function() {
-    this.YourIP = _("YourIP");
-    this.ipDesk = _("ipDesk");
-    this.ipMob = _("ipMob");
     this.downSymbolDesk = _("downSymbolDesk");
     this.upSymbolDesk = _("upSymbolDesk");
     this.upSymbolMob = _("upSymbolMob");
     this.downSymbolMob = _("downSymbolMob");
-    this.settingsMob = _("settingsMob");
-    this.settingsDesk = _("settingsDesk");
     this.oDoLiveStatus = _("oDoLiveStatus");
     this.ConnectErrorMob = _("ConnectErrorMob");
     this.ConnectErrorDesk = _("ConnectErrorDesk");
@@ -122,16 +117,6 @@ window.onload = function() {
     this.vSteps = 5;
     this.measurements = [];
     this.points = [];
-  };
-  openSpeedtestShow.prototype.ip = function() {
-    var Self = this;
-    if (Self.ipDesk.el.style.display === "block") {
-      Self.ipDesk.el.style.display = "none";
-      Self.ipMob.el.style.display = "none";
-    } else {
-      Self.ipDesk.el.style.display = "block";
-      Self.ipMob.el.style.display = "block";
-    }
   };
   openSpeedtestShow.prototype.prePing = function() {
     this.loader.fade("out", 500);
@@ -589,8 +574,6 @@ window.onload = function() {
     setFinal();
     var launch = true;
     var init = true;
-    Get.addEvt(Show.settingsMob.el, "click", ShowIP);
-    Get.addEvt(Show.settingsDesk.el, "click", ShowIP);
     Get.addEvt(Show.startButtonDesk.el, "click", runTasks);
     Get.addEvt(Show.startButtonMob.el, "click", runTasks);
     Get.addEvt(document, "keypress", hiEnter);
@@ -800,15 +783,9 @@ window.onload = function() {
     }
     var Startit = 0;
     function removeEvts() {
-      Get.remEvt(Show.settingsMob.el, "click", ShowIP);
-      Get.remEvt(Show.settingsDesk.el, "click", ShowIP);
       Get.remEvt(Show.startButtonDesk.el, "click", runTasks);
       Get.remEvt(Show.startButtonMob.el, "click", runTasks);
       Get.remEvt(document, "keypress", hiEnter);
-    }
-    function ShowIP() {
-      Show.YourIP.el.textContent = yourIP;
-      Show.ip();
     }
     function runTasks() {
       if (addEvent) {

@@ -1,5 +1,16 @@
 # Changelog
 
+## [v436] - 2026-12-27 — Speed test without the options icon
+
+### Removed
+- The icon above **Start** on the speed test page, which only showed the visitor's address. The page is not told the address any more.
+
+### Changed
+- The speed test page follows the browser's light or dark mode also while it is open. The sun or moon still switches it; switched back, it follows the browser again.
+
+### Verified
+- `gofmt`, `go vet`, `go test ./...`, builds for linux/amd64, arm64, arm, 386 and riscv64, ESLint, and a whole test in Chrome, wide and narrow, with a running daemon; the light and dark modes in Chrome.
+
 ## [v435] - 2026-12-27 — Speed test links
 
 ### Fixed
