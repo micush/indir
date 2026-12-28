@@ -885,7 +885,7 @@ func (s *Service) AlertStates() []AlertState {
 		stamp()
 		from, prev = len(out), sn
 		d := sn.Device
-		out = append(out, AlertState{Rule: "device_down", Subject: d, Bad: sn.Status == "bad", Message: d + " is not answering: " + sn.Detail})
+		out = append(out, AlertState{Rule: "device_down", Subject: d, Bad: sn.Status == "bad", Message: d + " is down: " + sn.Detail})
 		ports := func() {
 			for _, p := range sn.PortChecks {
 				k := fmt.Sprintf("%s/%d", p.Proto, p.Port)
@@ -898,9 +898,9 @@ func (s *Service) AlertStates() []AlertState {
 			}
 			continue // what it said last time is not news
 		}
-		// some of its reads fail while others answer (the header says Partly): reported on its own, since device_down is for a device
+		// some of its reads fail while others answer (the status says Degraded): reported on its own, since device_down is for a device
 		// that answers nothing
-		out = append(out, AlertState{Rule: "device_partial", Subject: d, Bad: sn.Status == "warn" && len(sn.Errors) > 0, Message: d + " answers only in part: " + sn.Detail})
+		out = append(out, AlertState{Rule: "device_partial", Subject: d, Bad: sn.Status == "warn" && len(sn.Errors) > 0, Message: d + " is degraded: " + sn.Detail})
 		if sn.Peers != nil && !sn.peersQuiet() {
 			for _, p := range sn.Peers.Peers {
 				if p.AdminDown {

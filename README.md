@@ -60,7 +60,7 @@ On a Linux or Windows device, open its **Services** tab and choose **Choose serv
 
 The **Dashboard** is the start page and shows the whole cluster, whichever node you signed in to: a health ring, tiles for vendors, interfaces, throughput, routing sessions, probes and open alerts, six hours of throughput, the busiest interfaces, CPU and memory gauges, the last day's events and a map of your devices with the troubled ones first (up to 16; pick your own if you have more). Click a device and you're on its page.
 
-The **Topology** view draws each gateway, the nodes that serve it and a square for every device, coloured by its last poll: green answering, amber if some reads failed, red not answering, grey not polled yet. Drag the squares into the order you like. Right-click the gateway to add a device, or a device to edit, copy, pause or remove it.
+The **Topology** view draws each gateway, the nodes that serve it and a square for every device, coloured by its last poll: green up, amber degraded, red down, grey not polled yet. Drag the squares into the order you like. Right-click the gateway to add a device, or a device to edit, copy, pause or remove it.
 
 ![Topology: one gateway, the node serving it and the devices it polls](snaps/topology.png)
 

@@ -16,13 +16,14 @@ const NMS = (() => {
   const when = (u) => (localTime ? dateTime(u * 1000) : dateTime(u * 1000, { timeZone: "UTC" }) + " UTC");
   const localBox = (change) => { const b = h("input", { type: "checkbox", checked: localTime }); b.addEventListener("change", () => { useLocal(b.checked); change(); });
     return h("label", { class: "nt-opt", title: "Checked: times in your browser's time zone; unchecked: UTC" }, b, " Local time"); };
-  const STATUS = { ok: ["ok", "Answering"], warn: ["warn", "Partly"], bad: ["bad", "Not answering"], none: ["info", "Not polled yet"], off: ["", "Off"], orphan: ["warn", "No poller"] };
+  const STATUS = { ok: ["ok", "Up"], alert: ["warn", "Alert"], warn: ["warn", "Degraded"], bad: ["bad", "Down"], none: ["info", "Not polled yet"], off: ["", "Disabled"], orphan: ["bad", "No poller"] };   // alert: up, with an open alert
+  const statusWord = (st) => (STATUS[st] || ["", st])[1];
   const statusOf = (row) => (row.disabled ? "off" : !row.poller ? (row.pending ? "none" : "orphan") : row.snap ? row.snap.status : "none");
   // health is the score of the ring on the Dashboard and on Devices, and what lowers it. devs: [{name, state}]; open: the
   // open alerts that are not silenced, by device name. Each part's n is a number of devices and its q finds them in the
   // Devices filter (deviceMarks), so the card names what it counts.
-  const WHY = [["down", "bad", 1, "not answering", "is:down"], ["orphan", "bad", 1, "with no poller", "is:nopoller"], ["crit", "bad", 1, "with critical alerts", "is:critical"],
-    ["partly", "warn", 0.5, "partly answering", "is:partly"], ["alert", "warn", 0.5, "with other alerts", "is:alerting"], ["unpolled", "info", 1, "not polled yet", "is:unpolled"]];
+  const WHY = [["down", "bad", 1, "down", "is:down"], ["orphan", "bad", 1, "with no poller", "is:nopoller"], ["crit", "bad", 1, "with critical alerts", "is:critical"],
+    ["partly", "warn", 0.5, "degraded", "is:degraded"], ["alert", "warn", 0.5, "with other alerts", "is:alerting"], ["unpolled", "info", 1, "not polled yet", "is:unpolled"]];
   const whyOf = (state, list) => (state === "bad" ? "down" : state === "orphan" ? "orphan" : state === "warn" ? "partly" : state === "none" ? "unpolled"
     : state === "ok" && list && list.length ? (list.some((a) => a.severity === "critical" && !a.acked) ? "crit" : "alert") : "");
   const health = (devs, open) => {
@@ -38,7 +39,7 @@ const NMS = (() => {
     return { counted, lowering, parts, score: counted ? Math.max(0, (counted - lost) / counted) : 1 };
   };
   // the words of a device in the Devices filter that the card's parts search for
-  const STATE_MARK = { ok: "is:answering", warn: "is:partly", bad: "is:down", orphan: "is:nopoller", none: "is:unpolled" };
+  const STATE_MARK = { ok: "is:up is:answering", warn: "is:degraded is:partly", bad: "is:down", orphan: "is:nopoller", none: "is:unpolled", off: "is:disabled" };   // is:answering and is:partly: the words before v430
   const deviceMarks = (state, list) => [STATE_MARK[state] || "", { crit: "is:critical", alert: "is:alerting" }[whyOf(state, list)] || ""].join(" ").trim();
   const healthWhy = (parts, go) => (parts.length ? h("div", { class: "dash-why" }, parts.map((p) => h("button", { type: "button", class: "dash-why-b " + p.cls, title: "Show these devices",
     onclick: (e) => { e.stopPropagation(); go(p.q); } }, p.text))) : null);
@@ -135,7 +136,7 @@ const NMS = (() => {
   function eventsTable(evs, withDevice, open) {
     if (!evs.length) return h("div", { class: "empty" }, "No changes in this range.");
     return h("div", { class: "scroll" }, h("table", {},
-      h("thead", {}, h("tr", {}, ["When", ...(withDevice ? ["Device"] : []), "", "What", "Polling Node"].map((x) => h("th", {}, x)))),
+      h("thead", {}, h("tr", {}, ["When", ...(withDevice ? ["Device"] : []), "Kind", "What", "Polling Node"].map((x) => h("th", {}, x)))),
       h("tbody", {}, evs.map((e) => h("tr", {},
         h("td", { class: "mono", title: new Date(e.t * 1000).toISOString() }, when(e.t)),
         ...(withDevice ? [h("td", {}, open ? h("a", { href: "#", onclick: (ev) => { ev.preventDefault(); open(e.device); } }, e.device) : e.device)] : []),
@@ -172,7 +173,7 @@ const NMS = (() => {
     try { const m = (await api("POST", "/api/nms/backup?name=" + encodeURIComponent(name), {})).data.message; flash(m); return m; }
     catch (e) { flash(e.message || String(e), true); return null; }
   };
-  return { flash, recheck, backupNow, bits, pct, num, perSec, ago, dur, when, statusOf, statusPill, statePill, stateClass, grid, rangeBar, rangeQuery, rangeSpan, customRange, movedBase, moveRange, spanText, eventsTable, open, memPct, localBox, useLocal, health, healthWhy, deviceMarks };
+  return { flash, recheck, backupNow, bits, pct, num, perSec, ago, dur, when, statusOf, statusWord, statusPill, statePill, stateClass, grid, rangeBar, rangeQuery, rangeSpan, customRange, movedBase, moveRange, spanText, eventsTable, open, memPct, localBox, useLocal, health, healthWhy, deviceMarks };
 })();
 
 // Import: what a server (Observium, IP Fabric, ...) knows, listed first, then added to the inventory
@@ -263,7 +264,7 @@ VIEWS.devices = (() => {
   const picked = new Set();
   let anchor = null, pickOrder = [], shownAll = 0, countEl = null;   // pickOrder: the names as the list shows them (all pages)
   const DEV_CLS = { ok: "ok", warn: "warn", bad: "bad", orphan: "bad", none: "idle", off: "paused" };
-  const DEV_WORD = { ok: "answering", warn: "partly answering", bad: "not answering", orphan: "no poller", none: "not polled yet", off: "off" };
+  const shownState = (r) => { const st = NMS.statusOf(r); return st === "ok" && (alerting[r.name] || []).length ? "alert" : st; };   // the status a person sees
   const ICONS = {
     ok: "M5 12l4 4 10-10",
     warn: "M12 4l9 16H3zM12 10v4M12 17h.01",
@@ -341,21 +342,21 @@ VIEWS.devices = (() => {
       val, svl("text", { x: 100, y: 104, class: "ring-pct" }, rows.length ? Math.round(score * 100) + "%" : "–"), svl("text", { x: 100, y: 130, class: "ring-cap" }, "HEALTH"));
     const need = why.lowering;
     const hero = h("section", { class: "dash-card dash-hero span-4" }, h("div", { class: "dash-hero-in" }, h("div", { class: "dash-glow st-" + rcc }), ring,
-      h("div", { class: "dash-hero-text" }, h("div", { class: "dash-hero-h" }, !rows.length ? "No devices yet" : need ? need + " of " + rows.length + " need attention" : nAlerts ? nAlerts + (nAlerts === 1 ? " alert needs" : " alerts need") + " attention" : "All " + rows.length + " devices answering"),
+      h("div", { class: "dash-hero-text" }, h("div", { class: "dash-hero-h" }, !rows.length ? "No devices yet" : need ? need + " of " + rows.length + " need attention" : nAlerts ? nAlerts + (nAlerts === 1 ? " alert needs" : " alerts need") + " attention" : "All " + rows.length + " devices up"),
         NMS.healthWhy(why.parts, (q) => setFilter(kept.q === q ? "" : q)),
-        h("div", { class: "dash-hero-s" }, (counts.bad + counts.orphan + counts.warn || !nAlerts ? "" : "All " + rows.length + " devices answering · ") + "Polled every " + pollS + " s across the cluster" + (counts.off ? " · " + counts.off + " off" : "")))));
+        h("div", { class: "dash-hero-s" }, (counts.bad + counts.orphan + counts.warn || !nAlerts ? "" : "All " + rows.length + " devices up · ") + "Polled every " + pollS + " s across the cluster" + (counts.off ? " · " + counts.off + " disabled" : "")))));
     const tile = (cls, ic, label, n, line, q) => h("button", { type: "button", class: "dash-tile " + cls + (q && kept.q === q ? " on" : ""), title: q ? "Show only these devices (click again for all)" : "Show all devices",
       onclick: () => setFilter(q && kept.q !== q ? q : "") },
       h("div", { class: "dash-tile-top" }, svl("svg", { viewBox: "0 0 24 24", class: "dash-ico", "aria-hidden": "true" }, svl("path", { d: ic })), h("span", { class: "dash-tile-l" }, label)),
       h("div", { class: "dash-tile-v" }, String(n)), h("div", { class: "dash-tile-s" }, line || " "));
     const tiles = h("div", { class: "dash-tiles devtiles span-8" },
-      tile("c-ok", ICONS.ok, "Answering", counts.ok, counts.ok === counted && counted ? "all of them" : "of " + counted + " devices", "is:answering"),
-      tile(counts.warn ? "c-warn" : "c-t3", ICONS.warn, "Partly answering", counts.warn, "some reads failed", "is:partly"),
-      tile(counts.bad ? "c-bad" : "c-t3", ICONS.bad, "Not answering", counts.bad, "", "is:down"),
+      tile("c-ok", ICONS.ok, "Up", counts.ok, counts.ok === counted && counted ? "all of them" : "of " + counted + " devices", "is:up"),
+      tile(counts.warn ? "c-warn" : "c-t3", ICONS.warn, "Degraded", counts.warn, "some reads failed or a service is down", "is:degraded"),
+      tile(counts.bad ? "c-bad" : "c-t3", ICONS.bad, "Down", counts.bad, "did not answer the last poll", "is:down"),
       tile(counts.orphan ? "c-bad" : "c-t3", ICONS.orphan, "No poller", counts.orphan, "no node at their site answers", "is:nopoller"));
     const tbody = h("tbody", {}), cards = h("div", { class: "devcards" });
     countEl = h("span", { class: "policy-count muted" }, "");
-    const STATUS_WORDS = { ok: "answering ok", warn: "partly warn", bad: "not answering bad down", none: "not polled", orphan: "no poller", off: "off disabled" };
+    const STATUS_WORDS = { ok: "up answering ok", warn: "degraded partly warn", bad: "down not answering bad", none: "not polled", orphan: "no poller", off: "disabled off" };
     const hay = (r) => [r.snap && r.snap.peers_down ? "session down" : "", r.pin ? "pinned" : "", r.name, r.platform, platformName(r.platform), r.address, ...(r.tags || []), (STATUS_WORDS[NMS.statusOf(r)] || ""), NMS.deviceMarks(NMS.statusOf(r), alerting[r.name]), r.snap && r.snap.detail].filter(Boolean).join(" ").toLowerCase();
     const bar = (label, v) => h("div", { class: "dc-bar" }, h("span", { class: "dc-bl" }, label),
       h("span", { class: "dc-track" }, (() => { const f = h("span", { class: "dc-fill " + (v == null || v < 0 ? "" : v >= 90 ? "g-bad" : v >= 75 ? "g-warn" : "g-ok") }); f.style.width = (v == null || v < 0 ? 0 : Math.min(100, Math.max(2, v))) + "%"; return f; })()),
@@ -395,21 +396,21 @@ VIEWS.devices = (() => {
         clear(cards).append(...sorted.map((r, i) => {
           const sn = r.snap || {}, res = sn.resources || {}, cpu = res.cpu ? (res.cpu.one_min_percent || res.cpu.now_percent) : null, mem = NMS.memPct(res.memory), st = NMS.statusOf(r);
           return selectable(h("button", { type: "button", "data-device": r.name, class: "devcard st-" + (st === "ok" && nal(r) ? "warn" : DEV_CLS[st]) + (picked.has(r.name) ? " picked" : ""), style: listDrawn ? null : "animation-delay:" + Math.min(500, i * 20) + "ms",
-            title: [r.name + " — " + platformName(r.platform), DEV_WORD[st] + (sn.detail ? ": " + sn.detail : ""), r.pin ? "pinned to " + r.pin : "", r.copy ? "backup node: " + nodeName(r.copy) : ""].filter(Boolean).join("\n"),
+            title: [r.name + " — " + platformName(r.platform), NMS.statusWord(shownState(r)) + (sn.detail ? ": " + sn.detail : ""), r.pin ? "pinned to " + r.pin : "", r.copy ? "backup node: " + nodeName(r.copy) : ""].filter(Boolean).join("\n"),
             onclick: () => open(r.name), ...middle(r.name), oncontextmenu: itemMenu(r) },
             h("div", { class: "dc-head" }, h("span", { class: "dd-dot" }), h("span", { class: "dc-name" }, r.name), alertPill(r)),
             h("div", { class: "dc-sub" }, platformName(r.platform), r.address ? h("span", { class: "mono" }, r.address) : null),
             bar("CPU", cpu), bar("Mem", mem),
-            h("div", { class: "dc-foot" }, h("span", {}, h("span", { class: "dc-state" }, DEV_WORD[st]), " · " + nodeName(r.poller) + (r.pin ? " · pinned" : "")), h("span", {}, sn.at ? NMS.ago(sn.at) : "not polled yet")),
+            h("div", { class: "dc-foot" }, h("span", {}, h("span", { class: "dc-state" }, NMS.statusWord(shownState(r))), " · " + nodeName(r.poller) + (r.pin ? " · pinned" : "")), h("span", {}, sn.at ? NMS.ago(sn.at) : "not polled yet")),
             st !== "ok" && sn.detail ? h("div", { class: "dc-detail" }, sn.detail) : null), r.name);
         }));
         if (!sorted.length && rows.length) cards.append(h("div", { class: "dash-empty" }, "No device matches the filter."));
       } else {
         clear(tbody).append(...sorted.map((r) => {
-          const sn = r.snap || {}, st = NMS.statusOf(r);
+          const sn = r.snap || {};
           return selectable(h("tr", { "data-device": r.name, class: "click" + (r.disabled ? " muted" : "") + (picked.has(r.name) ? " picked" : ""), tabindex: "0", onclick: () => open(r.name), ...middle(r.name), onkeydown: (e) => { if (e.key === "Enter") open(r.name); },
             oncontextmenu: itemMenu(r) },
-          h("td", {}, (() => { const p = NMS.statusPill(st, sn.detail || null); if (st === "ok" && nal(r)) p.className = "pill warn"; return p; })()),   // answering, but with an open alert: amber
+          h("td", {}, NMS.statusPill(shownState(r), shownState(r) === "alert" ? "Up, with an open alert" : sn.detail || null)),
           h("td", {}, h("strong", {}, r.name)),
           h("td", {}, platformName(r.platform)),
           h("td", { class: "mono" }, r.address || "–"),
@@ -420,7 +421,7 @@ VIEWS.devices = (() => {
           h("td", {}, alertPill(r))), r.name);
         }));
       }
-      const on = { "is:answering": 0, "is:partly": 1, "is:down": 2, "is:nopoller": 3 }[kept.q];
+      const on = { "is:up": 0, "is:degraded": 1, "is:down": 2, "is:nopoller": 3 }[kept.q];
       if (on != null) tiles.children[on].classList.add("on");
     }
     filter.addEventListener("input", () => { kept.q = filter.value; kept.page = 0; fill(); });
@@ -431,7 +432,7 @@ VIEWS.devices = (() => {
     const listCard = h("section", { class: "dash-card span-12 devlist" },
       h("header", { class: "dash-head" }, h("h2", {}, "All devices"), h("span", { class: "dash-sub" }, "click one to open it"), h("span", { class: "grow" }),
         h("span", { class: "segs", role: "group", "aria-label": "View" }, viewBtn("cards", "Cards"), viewBtn("table", "Table")),
-        csvButton("Devices", () => [["Status", "Name", "Platform", "Address", "Make", "Model", "Serial", "Gateways", "Polling Node", "Last poll (UTC)", "Detail"], ...rows.map((r) => { const f = (r.snap && r.snap.facts) || {}; return [NMS.statusOf(r), r.name, r.platform, r.address, f.vendor || "", f.model || "", f.serial || "", (r.gateways || []).join(" "), nodeName(r.poller), r.snap && r.snap.at ? csvIso(r.snap.at) : "", (r.snap && r.snap.detail) || ""]; })]),
+        csvButton("Devices", () => [["Status", "Name", "Platform", "Address", "Make", "Model", "Serial", "Gateways", "Polling Node", "Last poll (UTC)", "Detail"], ...rows.map((r) => { const f = (r.snap && r.snap.facts) || {}; return [NMS.statusWord(shownState(r)), r.name, r.platform, r.address, f.vendor || "", f.model || "", f.serial || "", (r.gateways || []).join(" "), nodeName(r.poller), r.snap && r.snap.at ? csvIso(r.snap.at) : "", (r.snap && r.snap.detail) || ""]; })]),
         canEdit() ? h("button", { type: "button", class: "btn iconbtn", title: "Add a device", "aria-label": "Add a device", onclick: () => deviceDialog(null) }, "+") : null),
       h("div", { class: "policy-bar" }, filter, countEl, h("span", { class: "grow" }), pageBar),
       empty || (kept.view === "cards" ? cards : tableWrap));
@@ -1746,7 +1747,7 @@ VIEWS.devices = (() => {
       const selP = ps.find((x) => x.id === kept.probeSel);
       // ping and DNS checks on several gateways: what each polling node finds, since one gateway's answer is not another's
       const vs = (devData.platform === "dns" || devData.platform === "http" || devData.platform === "ping") ? devData.views || [] : [];
-      const word = { ok: "ok", warn: "partly", bad: "down" };
+      const word = { ok: "Up", warn: "Degraded", bad: "Down" };
       const perNode = vs.length > 1 ? tableCard("Every polling node", ["Node", "State", "RTT", "Last poll", "Detail"],
         vs.map((x) => h("tr", {}, h("td", {}, nodeName(x.node)), h("td", {}, x.status ? NMS.statePill(word[x.status] || x.status) : "–"), h("td", { class: "num" }, ms(x.rtt_ms)), h("td", {}, x.at ? NMS.ago(x.at) : "–"), h("td", { class: "trunc", title: x.detail || "" }, x.detail || ""))),
         () => [["Node", "State", "RTT (ms)", "Last poll", "Detail"], ...vs.map((x) => [nodeName(x.node), x.status || "", x.rtt_ms ?? "", x.at ? new Date(x.at * 1000).toISOString() : "", x.detail || ""])]) : null;

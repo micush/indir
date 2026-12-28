@@ -70,7 +70,7 @@ func TestPingDeviceUpAndDown(t *testing.T) {
 		texts = append(texts, e.Text)
 	}
 	all := strings.Join(texts, " | ")
-	if !strings.Contains(all, "Not answering: ping: no reply") || !strings.Contains(all, "Answering again") {
+	if !strings.Contains(all, "Down: ping: no reply") || !strings.Contains(all, "Up again") {
 		t.Errorf("events: %s", all)
 	}
 }

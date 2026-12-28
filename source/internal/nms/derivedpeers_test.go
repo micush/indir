@@ -71,7 +71,7 @@ func (slowDrv) Ports(ctx context.Context) ([]device.Port, error) {
 	return nil, ctx.Err()
 }
 
-// A poll cut off because the poller stops (a restart, an update) is not kept: no snapshot, no "Partly answering" event.
+// A poll cut off because the poller stops (a restart, an update) is not kept: no snapshot, no "Degraded" state.
 // One cut off by its own time limit is kept, and says the limit ran out.
 func TestStoppedPollIsNotKept(t *testing.T) {
 	clk := &clock{t: time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)}

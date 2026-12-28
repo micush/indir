@@ -23,16 +23,16 @@ func Changes(old, nu *Snapshot) []Event {
 	}
 	if old == nil {
 		if nu.Status == "bad" {
-			ev("device", "", "", "bad", "bad", "Not answering: "+nu.Detail)
+			ev("device", "", "", "bad", "bad", "Down: "+nu.Detail)
 		}
 		return out
 	}
 	// the device as a whole
 	if old.Status != nu.Status && (old.Status == "bad" || nu.Status == "bad") {
 		if nu.Status == "bad" {
-			ev("device", "", old.Status, nu.Status, "bad", "Not answering: "+nu.Detail)
+			ev("device", "", old.Status, nu.Status, "bad", "Down: "+nu.Detail)
 		} else {
-			ev("device", "", old.Status, nu.Status, "ok", "Answering again")
+			ev("device", "", old.Status, nu.Status, "ok", "Up again")
 		}
 	}
 	if nu.Status == "bad" {

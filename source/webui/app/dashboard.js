@@ -27,7 +27,7 @@ VIEWS.dashboard = (() => {
   const uid = (p) => "dash-" + p + "-" + (++gid);
   const reduced = () => window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const STATE = {   // the order the device map uses: problems first
-    bad: ["Not answering", "bad"], orphan: ["No poller", "bad"], warn: ["Partly answering", "warn"], none: ["Not polled yet", "idle"], ok: ["Answering", "ok"], off: ["Paused", "paused"] };
+    bad: ["Down", "bad"], orphan: ["No poller", "bad"], warn: ["Degraded", "warn"], none: ["Not polled yet", "idle"], ok: ["Up", "ok"], off: ["Disabled", "paused"] };
   const ORDER = ["bad", "orphan", "warn", "none", "ok", "off"];
   const PALETTE = ["t1", "t3", "t2", "t7", "t4", "t5", "t6", "t8"];
   const short = (v) => (v >= 1e9 ? (v / 1e9).toFixed(1) + "G" : v >= 1e6 ? (v / 1e6).toFixed(1) + "M" : v >= 1e3 ? (v / 1e3).toFixed(1) + "k" : String(Math.round(v)));
@@ -74,8 +74,8 @@ VIEWS.dashboard = (() => {
       sv("text", { x: 100, y: 104, class: "ring-pct" }, d.total ? pct + "%" : "–"),
       sv("text", { x: 100, y: 130, class: "ring-cap" }, "HEALTH"));
     const need = why.lowering, notAll = (d.states.bad || 0) + (d.states.orphan || 0) + (d.states.warn || 0);
-    const head = !d.total ? "No devices yet" : need ? need + " of " + d.total + " need attention" : openA.length ? openA.length + (openA.length === 1 ? " alert needs" : " alerts need") + " attention" : "All " + d.total + " devices answering";
-    const sub = !d.total ? "Right-click a gateway on Topology ▸ Add ▸ Device." : (notAll || !openA.length ? "" : "All " + d.total + " devices answering · ") + "Polled every " + d.poll_s + " s across the cluster · updated " + hhmm(d.at);
+    const head = !d.total ? "No devices yet" : need ? need + " of " + d.total + " need attention" : openA.length ? openA.length + (openA.length === 1 ? " alert needs" : " alerts need") + " attention" : "All " + d.total + " devices up";
+    const sub = !d.total ? "Right-click a gateway on Topology ▸ Add ▸ Device." : (notAll || !openA.length ? "" : "All " + d.total + " devices up · ") + "Polled every " + d.poll_s + " s across the cluster · updated " + hhmm(d.at);
     // the whole card opens Devices ▸ All devices (with no devices yet, its button opens Topology instead)
     const c = card("dash-hero span-4", null, null, h("div", { class: "dash-hero-in" }, h("div", { class: "dash-glow st-" + cls }), svg,
       h("div", { class: "dash-hero-text" }, h("div", { class: "dash-hero-h" }, head), NMS.healthWhy(why.parts, (q) => VIEWS.devices.all(q)), h("div", { class: "dash-hero-s" }, sub),

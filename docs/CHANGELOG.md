@@ -1,5 +1,30 @@
 # Changelog
 
+## [v431] - 2026-12-27 — A header for the kind of an event
+
+### Fixed
+- The column of the pills in the Events table (Monitor ▸ Events, and a device's Events tab) had no header. It is **Kind**, as in the CSV file, and the table can be sorted by it.
+
+### Verified
+- `gofmt`, `go vet`, `go test ./...`, builds for linux/amd64, arm64, arm, 386 and riscv64, ESLint.
+
+### Not verified
+- In a browser.
+
+## [v430] - 2026-12-27 — Up and Down
+
+### Changed
+- The status of a device is **Up** (was Answering), **Degraded** (Partly), **Down** (Not answering), **No poller**, **Not polled yet** or **Disabled** (Off, or Paused on the Dashboard): in the
+  table, the cards, the tiles, the Dashboard, the Topology and the CSV file.
+- A device that is up and has an open alert says **Alert**, in amber. It said Answering, in the same words as a healthy one.
+- **No poller** is red in the table too.
+- The events say *Down: …* and *Up again*, and the alerts *Device down* and *Device degraded*, in mail and webhooks as well. Events recorded before keep their words.
+- The Devices filter takes `is:up`, `is:degraded` and `is:disabled`; `is:answering` and `is:partly` still work.
+- The API and the MCP tools give the same values as before (`ok`, `warn`, `bad`, `none`, `off`, `orphan`).
+
+### Verified
+- `gofmt`, `go vet`, `go test ./...`, builds for linux/amd64, arm64, arm, 386 and riscv64, ESLint, and the Devices page in a browser with a running daemon and made-up devices.
+
 ## [v429] - 2026-12-27 — The controls of Events and Device logs in their tables' bars
 
 ### Changed

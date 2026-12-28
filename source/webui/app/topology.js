@@ -111,7 +111,7 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
   const devByName = (n) => ((cv.cfg.settings && cv.cfg.settings.devices) || []).find((d) => d.name === n) || null;
   const nmsRow = (n) => (cv.nms || []).find((r) => r.name === n) || null;
   const nodeName = (id) => (cv.nmsNodes && cv.nmsNodes[id]) || id || "";
-  const DEV_WORD = { ok: "answering", warn: "answering, some reads failed", bad: "not answering", none: "not polled yet", off: "paused (no node polls it)", orphan: "no node of its site answers" };
+  const DEV_WORD = { ok: "up", warn: "degraded", bad: "down", none: "not polled yet", off: "disabled (paused: no node polls it)", orphan: "no poller (no node of its site answers)" };
   const DEV_CLASS = { ok: "ok", warn: "warn", bad: "bad", none: "idle", off: "paused", orphan: "bad" };
   const devState = (d) => { if (d.disabled) return "off"; const r = nmsRow(d.name); if (!r || !r.poller) return r && !r.pending ? "orphan" : "none"; return (r.snap && r.snap.status) || "none"; };
   // The open alerts of each device, from every node (a device alert's subject starts with the device's name).  A square keeps
