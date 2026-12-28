@@ -83,7 +83,7 @@ const IFAUTO = (() => {
       const prev = !!v.preview, part = v.preview || v.last || v.report, r = part && (part.report || part);   // DNS: a part has the nodes beside the report
       const rows = (r && r.rows) || [];
       card.hidden = !rows.length;
-      if (!rows.length) return (r && r.error) || "Nothing to show.";
+      if (!rows.length) return (r && r.error) || "Up to date";
       clear(bar).append(h("h2", r.more ? { title: r.more.toLocaleString() + " more are not listed" } : {}, tc(prev ? "Preview" : "Last run")), h("span", { class: "grow" }));
       clear(table);
       const pg = DATAVIEW.pager(() => paint(), 25, kept[spec.key]);

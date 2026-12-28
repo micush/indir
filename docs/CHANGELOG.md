@@ -1,5 +1,16 @@
 # Changelog
 
+## [v439] - 2026-12-27 — Up to date
+
+### Changed
+- Configure ▸ Devices ▸ DNS and ▸ Descriptions: a preview or a run with nothing to list says **Up to date**. It said *Nothing to show*.
+
+### Verified
+- `gofmt`, `go vet`, `go test ./...`, builds for linux/amd64, arm64, arm, 386 and riscv64, ESLint.
+
+### Not verified
+- In a browser.
+
 ## [v438] - 2026-12-27 — Operate ▸ Speed Test
 
 ### Added
