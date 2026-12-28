@@ -26,6 +26,7 @@ type mcpListener struct {
 // mcpListeners keeps one listener per gateway address.
 type McpListeners struct {
 	w      *web.WebServer
+	speed  *web.SpeedTest // /speedtest
 	mu     sync.Mutex
 	port   int
 	ls     map[netip.Addr]*mcpListener
@@ -35,7 +36,7 @@ type McpListeners struct {
 
 // newMCPListeners makes the MCP endpoint of a web server: /mcp on its own addresses, and listeners on the gateways' addresses.
 func NewMCPListeners(w *web.WebServer) *McpListeners {
-	m := &McpListeners{w: w, ls: map[netip.Addr]*mcpListener{}, failed: map[netip.Addr]string{}}
+	m := &McpListeners{w: w, speed: web.NewSpeedTest(w), ls: map[netip.Addr]*mcpListener{}, failed: map[netip.Addr]string{}}
 	w.SetMCP(m.handleMCP)
 	return m
 }
@@ -78,7 +79,7 @@ func (m *McpListeners) closeAllLocked() {
 	}
 }
 
-// handler serves a gateway address: /mcp always, and the GUI too unless web.gateway_gui is false, so the console is at
+// handler serves a gateway address: /mcp always, /speedtest when it is switched on, and the GUI too unless web.gateway_gui is false, so the console is at
 // https://VIP/ (and the anycast addresses) on whichever node answers them; the sign-in holds on every node.
 func (m *McpListeners) GatewayHandler() http.Handler { return m.handler() }
 
@@ -87,6 +88,10 @@ func (m *McpListeners) handler() http.Handler {
 	mux.HandleFunc("/mcp", m.handleMCP)
 	gui := m.w.Handler()
 	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if web.IsSpeedTest(r.URL.Path) {
+			m.speed.ServeHTTP(rw, r)
+			return
+		}
 		if r.URL.Path != "/mcp" {
 			if p := m.w.Policy.Load(); p != nil && p.GatewayGUIOn() {
 				gui.ServeHTTP(rw, r)
@@ -190,6 +195,13 @@ func (m *McpListeners) listen(a netip.Addr) (*mcpListener, error) {
 			GetCertificate: m.w.Certs.GetCertificate,
 			MinVersion:     tls.VersionTLS12,
 			NextProtos:     []string{"h2", "http/1.1"},
+			// over HTTP/2 a browser puts all the connections of a speed test into one
+			GetConfigForClient: func(ch *tls.ClientHelloInfo) (*tls.Config, error) {
+				if !m.speed.Allowed(ch.Conn.RemoteAddr().String()) {
+					return nil, nil
+				}
+				return &tls.Config{GetCertificate: m.w.Certs.GetCertificate, MinVersion: tls.VersionTLS12, NextProtos: []string{"http/1.1"}}, nil
+			},
 		},
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,

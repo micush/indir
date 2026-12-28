@@ -349,6 +349,21 @@ const INDIR_HELP = {
       ["cli", "indir --dnsreg\nindir --dnsreg-key ddns-key:c2VjcmV0c2VjcmV0 --dnsreg-enable\nindir --dnsreg-domain lab.example.com --dnsreg-server 10.0.0.2 --dnsreg-skip 'docker*,veth*'\nindir --dnsreg-interval 600 --dnsreg-ttl 300\nindir --dnsreg-now\nindir --dnsreg-remove\nindir --dnsreg-disable | --dnsreg-enable"],
     ],
   },
+  config_speedtest: {
+    title: "Configure: Settings ▸ Speed Test",
+    body: [
+      "The **Speed Test** tab of **Configure ▸ Settings** switches on a page that measures the network between a browser and the node that answers a gateway's address: ping, jitter, download and upload. It is OpenSpeedTest, at `https://VIP/speedtest` and at each anycast address, on the MCP port (443 by default). Nobody signs in to use it. Off, the page does not exist.",
+      "**Every change saves and applies as soon as you leave the field or tick the box.** There is no Save button.",
+      ["h", "What you can do here"],
+      ["ul", ["Switch the page on or off for the whole cluster.", "Say which addresses may use it.", "Set how long a test takes, with how many connections, and how many run at once.", "Open the page: the links under the settings, one for each gateway's address."]],
+      ["h", "Fields"],
+      "Every setting here is **Shared**: it is the same on every node.",
+      ["fields", [["Serve the speed test at /speedtest", "Off by default. The other settings stay when it is off."], ["Test time", "Seconds for the download, and again for the upload. 12 to 60; 12 unless changed."], ["Connections", "How many connections a test uses side by side, 1 to 6; 6 unless changed. With 1 the result is what a single file copy gets."], ["Tests at once", "How many clients one node serves at a time, 1 to 50; 2 unless changed. Two tests share the line, so each shows less than there is. A client over the number waits, and its test starts by itself when a place is free. Clients behind one address (NAT) count as one."], ["Allowed sources", "Addresses, networks or host names, one a row. Empty: everybody who reaches the address. Anybody else is answered as if the page did not exist."]]],
+      ["h", "Good to know"],
+      ["ul", ["It measures the way to the node that answers, with its encryption: a fast line can be limited by the processor of the node or of the client. With an anycast address that is the nearest node.", "A test takes as much of the line as it can get, in both directions, and work on the node: run it when that is all right.", "The address of the page can start and choose a test: `/speedtest/?run` starts at once, `/speedtest/?test=download` (or `upload`, `ping`) does that part only.", "Each start is a line in the log with the client's address. Results are not kept, and nothing is sent to another site.", "While it is on, browsers that may use it speak HTTP/1.1 to the gateways' addresses, not HTTP/2, which would put all the connections of a test into one."]],
+      ["cli", "\"speedtest\": {\"enabled\": true, \"allow\": [\"10.0.0.0/8\"], \"max_tests\": 2, \"seconds\": 12, \"connections\": 6}   (under settings)"],
+    ],
+  },
   config_general: {
     title: "Configure: Settings ▸ General",
     body: [

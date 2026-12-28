@@ -1,0 +1,9 @@
+SpeedTest by OpenSpeedTest(TM) 2.5.4, https://github.com/openspeedtest/Speed-Test
+commit f4263546f50694a154fdd27a03000390949068df, MIT License (LICENSE).
+
+Served at /speedtest by internal/web/speedtest.go.  Changed from the original:
+- index.html: no inline script; the drawing (app.svg) is part of the page; the settings come from config.js, which the daemon writes.
+- app.js: no link or request leaves for another site (results, FAQ, the hosted versions' servers); a test waits while the server is
+  busy (503); any other error of a ping counts as a lost one; the address shown is the one the daemon saw.
+- app.css: the fonts of the system, no font files.  theme.js replaces darkmode.js.
+- downloading and upload are answered by the daemon: the 30 MB of random data is not a file.

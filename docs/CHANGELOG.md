@@ -1,5 +1,21 @@
 # Changelog
 
+## [v434] - 2026-12-27 — Speed test
+
+### Added
+- A speed test at `/speedtest` on the gateways' addresses (VIPs and anycast), without a login: ping, jitter, download and upload between a browser and the node that answers.
+  It is OpenSpeedTest 2.5.4 (MIT License), in `source/webui/speedtest`; its README lists what was changed. No link or request of it goes to another site.
+- **Configure ▸ Settings ▸ Speed Test** (`settings.speedtest`, shared by the cluster): on or off (off by default), test time, connections, tests at once, allowed sources.
+  Off, or for a source not on the list, the address answers 404. A client over the number of tests waits for its turn.
+- While it is on, the gateways' addresses speak HTTP/1.1, not HTTP/2, to the sources that may use it: over HTTP/2 all the connections of a test are one.
+
+### Verified
+- `gofmt`, `go vet`, `go test -race ./...`, builds for linux/amd64, arm64, arm, 386 and riscv64, ESLint. In Chrome against a running daemon with a gateway: over a link shaped to
+  200 Mb/s it says 198.6 down and 199.3 up; unshaped about 5 Gb/s down and 4.5 up, with no change of the gateway's state; a second client waits and then starts.
+
+### Not verified
+- An anycast address, IPv6, other browsers, a gateway with several nodes under load.
+
 ## [v433] - 2026-12-27 — The order of the device cards
 
 ### Changed

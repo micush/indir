@@ -189,6 +189,7 @@ func cloneSettings(d Settings) Settings {
 	d.Alerts = d.Alerts.clone()
 	d.Backup = d.Backup.Clone()
 	d.IfDNS, d.IfDesc = d.IfDNS.Clone(), d.IfDesc.Clone()
+	d.SpeedTest = d.SpeedTest.clone()
 	d.MCPKeys = append([]MCPKey(nil), d.MCPKeys...)
 	if len(d.MCPKeys) == 0 {
 		d.MCPKeys = nil

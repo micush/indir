@@ -980,7 +980,7 @@ function stepHelp(d, jump = true) {
 function helpTopicKey() {
   const k = (() => {
     switch (state.tab) {
-    case "cfg_general": return state.settingsTab === "cluster" ? "config_cluster" : state.settingsTab === "upgrades" ? "config_upgrades" : state.settingsTab === "dns" ? "config_dns" : state.settingsTab === "general" ? "config_general" : "config_logs";
+    case "cfg_general": return state.settingsTab === "cluster" ? "config_cluster" : state.settingsTab === "upgrades" ? "config_upgrades" : state.settingsTab === "dns" ? "config_dns" : state.settingsTab === "general" ? "config_general" : state.settingsTab === "speedtest" ? "config_speedtest" : "config_logs";
     case "cfg_groups": return "config_groups";
     case "cfg_devices": return state.devTab === 5 ? "config_ifdesc" : state.devTab === 4 ? "config_ifdns" : state.devTab === 3 ? "config_tags" : state.devTab === 2 ? "config_checks" : state.devTab === 1 ? "config_logins" : "config_devices";
     case "cfg_web": return "config_web";

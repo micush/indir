@@ -503,6 +503,8 @@ type Settings struct {
 	// IfDNS keeps the addresses of the devices' interfaces in DNS, and IfDesc writes their descriptions (ifauto.go).
 	IfDNS  *IfDNSConfig  `json:"interface_dns,omitempty"`
 	IfDesc *IfDescConfig `json:"interface_descriptions,omitempty"`
+	// SpeedTest is the speed test at /speedtest on the gateways' addresses (speedtest.go).
+	SpeedTest *SpeedTestConfig `json:"speedtest,omitempty"`
 	// DeviceCheckSec and DeviceFactsMin are how often the devices are checked while nobody is looking at them (device.Monitor):
 	// a reach check every DeviceCheckSec seconds (30 to 3600; 0 is the default, 180) and the facts every DeviceFactsMin minutes (5 to
 	// 1440; 0 is the default, 360).  DeviceLiveCheckSec and DeviceLiveFactsMin are the same while someone is looking: 10 to 600
@@ -849,6 +851,9 @@ func (dc *DaemonConfig) Validate() error {
 			return err
 		}
 		dc.Settings.MetricsACL = acl
+		if err := dc.Settings.SpeedTest.validate(); err != nil {
+			return err
+		}
 		if dc.Settings.MCPACL, err = NormMCPACL(dc.Settings.MCPACL); err != nil {
 			return err
 		}

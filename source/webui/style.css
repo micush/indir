@@ -1383,6 +1383,7 @@ table.sorting thead th[aria-sort="ascending"], table.sorting thead th[aria-sort=
 .evbar .rangepick { margin-left: .5rem; }
 .card > header.evbar input.nmslogfilter { min-width: 12rem; }
 .evcount { margin-left: .5rem; }
+.speedlink { margin-right: 1.5rem; }
 .nmslogfilter { flex: 1; width: auto; min-width: 8rem; max-width: 46rem; margin: 0 1rem; }
 
 /* the pieces other pages take from the Dashboard (app/kit.js) */

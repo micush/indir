@@ -39,6 +39,7 @@ func TestHelpCoversEveryField(t *testing.T) {
 		{"MCP_FIELDS", "config_mcp"},
 		{"LLDP_FIELDS", "config_general"},
 		{"TOPO_FIELDS", "config_general"},
+		{"SPEED_FIELDS", "config_speedtest"},
 		{"DEVICE_FIELDS", "config_devices"},
 		{"DEVCRED_FIELDS", "config_logins"},
 		{"DEVCHECK_FIELDS", "config_checks"},

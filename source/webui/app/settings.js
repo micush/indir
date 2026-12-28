@@ -134,6 +134,14 @@ const PROM_FIELDS = [
 const TOPO_FIELDS = [
   { shared: true, k: "topology_squares_above", l: "Small square limit", unit: "devices", t: "int", min: 1, max: 5000, def: 36, hint: "Above this many, devices become dots." },
 ];
+// Configure ▸ Settings ▸ Speed Test (settings.speedtest, core/speedtest.go)
+const SPEED_FIELDS = [
+  { shared: true, k: "enabled", l: "Serve the speed test at /speedtest", t: "bool" },
+  { shared: true, k: "seconds", unit: "s", l: "Test time", t: "int", min: 12, max: 60, def: 12, hint: "For each direction." },
+  { shared: true, k: "connections", l: "Connections", t: "int", min: 1, max: 6, def: 6, hint: "Side by side, in one test." },
+  { shared: true, k: "max_tests", l: "Tests at once", t: "int", min: 1, max: 50, def: 2, hint: "On one node." },
+  { shared: true, k: "allow", l: "Allowed sources", t: "rows", rows: "speedacl", wide: true },
+];
 const LLDP_FIELDS = [
   { shared: true, k: "lldp", l: "Run LLDP on every node", t: "bool" },
 ];
@@ -201,7 +209,7 @@ const LOG_FIELDS = [{ k: "log_level", l: "Log level", t: "select", options: ["de
 // not complete (outlined and not saved), empty: text for no rows}.
 const rowClips = {};
 // the short lists (a handful of rows) have no filter box and no paging; the long ones (clients, domains, users) do
-const SMALL_TABLES = new Set(["ldapservers", "neighbors", "morevip4", "morevip6", "community", "snmpacl", "metricsacl", "mcpacl", "backuptags"]);
+const SMALL_TABLES = new Set(["ldapservers", "neighbors", "morevip4", "morevip6", "community", "snmpacl", "metricsacl", "mcpacl", "speedacl", "backuptags"]);
 
 // A field of a table whose text does not fit its box shows the whole text as a tooltip.  It is checked when the pointer arrives, the box gets
 // the focus or its text changes, so a box that is wide enough has none.  A secret is never put in a tooltip.
@@ -559,6 +567,7 @@ const ROW_TABLES = {
   snmpacl: oneCol("snmpacl", "Address or network", "10.1.0.0/24, 192.0.2.5, 2001:db8::/32", "Nobody may ask."),
   backuptags: oneCol("backuptags", "Tag", "backup, nightly", "Devices tagged backup."),
   metricsacl: oneCol("metricsacl", "Address or network", "10.1.0.0/24, 192.0.2.5, 2001:db8::/32", "Nobody may read /metrics."),
+  speedacl: oneCol("speedacl", "Address or network", "10.1.0.0/24, 192.0.2.5, 2001:db8::/32", "Everybody."),
   // MCP access: "10.1.0.0/24" (read-only), "10.1.1.50 rw", "10.1.0.0/24 strict" (an address or network, ro or rw, a privacy level)
   mcpacl: {
     key: "mcpacl", wide: true, empty: "No sources allowed without a key.",
@@ -1569,6 +1578,25 @@ const makeConfigView = (only) => {
     const lldp = fieldset(LLDP_FIELDS, { lldp: !!set.lldp });
     const topo = fieldset(TOPO_FIELDS, { topology_squares_above: set.topology_squares_above });
     const topoShared = () => { const n = topo.get().topology_squares_above; return n > 0 && n !== 36 ? { topology_squares_above: n } : {}; };
+    const speed = fieldset(SPEED_FIELDS, set.speedtest || {});
+    const speedShared = () => {
+      const v = speed.get(), o = {};
+      if (v.enabled) o.enabled = true;
+      if ((v.allow || []).length) o.allow = v.allow;
+      for (const [k, d] of [["seconds", 12], ["connections", 6], ["max_tests", 2]]) if (v[k] > 0 && v[k] !== d) o[k] = v[k];   // the defaults are not written
+      return Object.keys(o).length ? { speedtest: o } : {};
+    };
+    // where it is: a link for each gateway, by its names or its addresses
+    const speedLinks = h("p", { class: "f" });
+    const speedPaint = () => {
+      const port = set.mcp_port && set.mcp_port !== 443 ? ":" + set.mcp_port : "", bare = (a) => String(a || "").split("/")[0], at = [];
+      if (speed.get().enabled) for (const g of cfg.groups || []) {
+        for (const a of [g.fqdn || bare(g.vip4) || bare(g.vip6), g.anycast_fqdn || bare((g.extra_vips || [])[0])]) if (a) at.push("https://" + (a.includes(":") ? "[" + a + "]" : a) + port + "/speedtest");
+      }
+      clear(speedLinks).append(...[...new Set(at)].map((u) => h("a", { href: u, target: "_blank", rel: "noopener", class: "speedlink" }, u)));
+    };
+    speed.el.addEventListener("change", speedPaint);
+    speedPaint();
     const priv = privacyForm(set.privacy);
     const privShared = () => { const p = priv.get(); return p ? { privacy: p } : {}; };
     const lldpShared = () => ({ lldp: lldp.get().lldp });
@@ -1630,7 +1658,7 @@ const makeConfigView = (only) => {
       ...logs.get(),
       // keep what this form has no fields for (pauses, removed nodes, the order of the nodes, anycast addresses)
       groups: groups.map((g) => ({ ...(g.orig.paused ? { paused: true } : {}), ...(g.orig.paused_all ? { paused_all: true } : {}), ...(g.orig.excluded_nodes ? { excluded_nodes: g.orig.excluded_nodes } : {}), ...(g.orig.node_order ? { node_order: g.orig.node_order } : {}), ...(g.orig.paused_vips ? { paused_vips: g.orig.paused_vips } : {}), ...(g.orig.paused_vips_here ? { paused_vips_here: g.orig.paused_vips_here } : {}), ...(g.orig.extra_vips ? { extra_vips: g.orig.extra_vips } : {}), ...gwDevices(g.orig, devs.devices || []), ...g.fs.get() })),
-      settings: { ...(set.schedule ? { schedule: set.schedule } : {}), ...devs, ...devcreds.get(), ...devcheckShared(), ...ifdns.get(), ...ifdesc.get(), ...snmpShared(), ...lldpShared(), ...topoShared(), ...(set.map_hidden ? { map_hidden: set.map_hidden } : {}), ...privShared(), ...alertsShared(), ...billingShared(), ...backupShared() },
+      settings: { ...(set.schedule ? { schedule: set.schedule } : {}), ...devs, ...devcreds.get(), ...devcheckShared(), ...ifdns.get(), ...ifdesc.get(), ...snmpShared(), ...lldpShared(), ...topoShared(), ...speedShared(), ...(set.map_hidden ? { map_hidden: set.map_hidden } : {}), ...privShared(), ...alertsShared(), ...billingShared(), ...backupShared() },
       // the certificate is managed under Web GUI; keep any file paths already in the config
       web: { cert_file: cfg.web.cert_file || "", key_file: cfg.web.key_file || "", ...web.get(), ...sso.get(), ...ldap.get() },
       cluster: cluster.get(),
@@ -1798,6 +1826,7 @@ const makeConfigView = (only) => {
           h("p", { class: "hint" }, "This node puts its own addresses into DNS: its first address of each family as its host name, every interface as host-interface, and a PTR record for each address. The names given to the gateways are registered too: a gateway's VIP FQDN holds its shared addresses and its Anycast FQDN its anycast addresses, each address with a PTR record back to its name (set them under Topology ▸ Edit gateway); the shared addresses are never registered under this node's own name. Register now and Remove records use the saved settings. Turning this off leaves the records where they are; Remove records takes them out (turn this off first, or the next check puts them back). The setting is not copied to the other nodes.")))],
         ["upgrades", "Upgrades", updatesCard() || section("Upgrades", h("p", { class: "hint" }, "The upgrade settings cannot be read right now."))],
         ["cluster", "Cluster", section("Cluster", cluster.el)],
+        ["speedtest", "Speed Test", section("Speed test", speed.el, speedLinks)],
       ];
       const panes = TABS.map(([, , el]) => h("div", { role: "tabpanel" }, el));
       const buttons = TABS.map(([, name], i) => h("button", { type: "button", role: "tab", class: "dtab", onclick: () => show(i) }, name));
