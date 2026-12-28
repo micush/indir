@@ -1,5 +1,16 @@
 # Changelog
 
+## [v440] - 2026-12-28 — Cut letters on the speed test page
+
+### Fixed
+- Speed test: with a system font wider than Roboto the last letter of DOWNLOAD and UPLOAD was cut off, and a long result would have been. No text on the page is cut at the edge of its box now.
+
+### Verified
+- `gofmt`, `go vet`, `go test ./...`, builds for linux/amd64, arm64, arm, 386 and riscv64, ESLint, and the page in Chrome with two other fonts and results of five digits.
+
+### Not verified
+- Firefox. The results on a narrow screen.
+
 ## [v439] - 2026-12-27 — Up to date
 
 ### Changed

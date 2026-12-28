@@ -317,3 +317,7 @@ color: #14b0fe;
     display: none;
   }
 }
+/* the font is the system's, and may be wider than the one the boxes were drawn for: the text is not cut at their edges */
+#oDoMeter, #downloadRc1, #uploadRc2, #pingRc3, #jitterRc3, #downResultC1, #upResultC2, #pingResultC3, #jitterResultC3, #jitterMob, #playButton {
+  overflow: visible;
+}
