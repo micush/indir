@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"crypto/rand"
+	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
@@ -157,7 +158,8 @@ func (s *SpeedTest) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		http.Error(rw, "method not allowed", http.StatusMethodNotAllowed)
 	case name == "config.js":
 		h.Set("Content-Type", "text/javascript; charset=utf-8")
-		fmt.Fprintf(rw, speedConfigJS, cfg.Seconds, cfg.Seconds, cfg.Connections, cfg.Connections)
+		host, _ := json.Marshal(core.SelfHost())
+		fmt.Fprintf(rw, speedConfigJS, cfg.Seconds, cfg.Seconds, cfg.Connections, cfg.Connections, host)
 	default:
 		if name == "" {
 			name = "index.html"
@@ -181,4 +183,5 @@ var pingSamples = 10, jitterFinalSample = 0.5, setPingSamples = false, pingTimeO
 var ulDataSize = 30, ulDelay = 300, dlDelay = 300, upAdjust = 1.04, dlAdjust = 1.04, enableClean = true;
 var dlDuration = %d, ulDuration = %d, dlThreads = %d, ulThreads = %d, setHTTPReq = false;
 var stressTest = false, selectTest = true, selectServer = false, enableRun = true;
+var serverName = %s;
 `

@@ -1,5 +1,13 @@
 # Changelog
 
+## [v437] - 2026-12-27 — The node's name on the speed test page
+
+### Added
+- The speed test page says the host name of the node that answers, centred under the logo, as large as the *Mbps* labels.
+
+### Verified
+- `gofmt`, `go vet`, `go test ./...`, builds for linux/amd64, arm64, arm, 386 and riscv64, ESLint, and the page in Chrome, wide and narrow, light and dark, with a running daemon.
+
 ## [v436] - 2026-12-27 — Speed test without the options icon
 
 ### Removed

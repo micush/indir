@@ -117,6 +117,12 @@ color: #14b0fe;
   font-weight: 500;
   text-anchor: middle;
 }
+.serverName {
+  font-size: 12px;
+  fill: #75757a;
+  font-family: Roboto, system-ui, sans-serif;
+  text-anchor: middle;
+}
 .rtextmbms {
   font-size: 12px;
   fill: #5f5f5f;

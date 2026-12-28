@@ -70,7 +70,7 @@ func TestSpeedTestOnGatewayAddress(t *testing.T) {
 			t.Errorf("%s: %d", f, r.StatusCode)
 		}
 	}
-	if _, b := do(me, "GET", "/speedtest/config.js", nil); !bytes.Contains(b, []byte("dlDuration = 12, ulDuration = 12, dlThreads = 6")) || bytes.Contains(b, []byte(me)) {
+	if _, b := do(me, "GET", "/speedtest/config.js", nil); !bytes.Contains(b, []byte("dlDuration = 12, ulDuration = 12, dlThreads = 6")) || bytes.Contains(b, []byte(me)) || !bytes.Contains(b, []byte(`var serverName = "`+core.SelfHost()+`";`)) {
 		t.Errorf("config.js: %s", b)
 	}
 	for _, p := range []string{"/speedtest/../../VERSION", "/speedtest/%2e%2e/index.html", "/speedtest/README", "/speedtestx", "/speedtest/x/y"} {

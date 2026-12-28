@@ -7,6 +7,9 @@ body {
 .oDoLive-Status {
   fill: aliceblue;
 }
+.serverName {
+  fill: #a5a5aa;
+}
 .rtextnum {
   fill: #ffffff;
 }

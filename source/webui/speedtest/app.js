@@ -10,6 +10,8 @@
     test waits while the server is busy.
 */ 
 window.onload = function() {
+  // the node that answers, under the logo
+  document.getElementById("serverDesk").textContent = document.getElementById("serverMob").textContent = serverName;
   OpenSpeedTest.Start();
 };
 (function(OpenSpeedTest) {
