@@ -228,7 +228,7 @@ const INDIR_HELP = {
       "What the LogDirector clusters of the inventory received from every device (syslog), in one place: the messages per minute, hour or day by severity, the busiest programs, and the newest messages, each with the device it came from. A message names its device when its sender is a device of the inventory (by address, or by the host name in the message); otherwise the host name or address is shown.",
       "A device's own Logs tab shows the same for that one device. The filter takes the words LogDirector takes: words with and, or and not, plus host=sw*, program=sshd and severity=err (that severity or worse). Enter applies it. A wide range shows only the newest 200 messages: narrow it with a severity or words.",
       ["h", "What you can do here"],
-      ["ul", ["Pick a range at the top; **Refresh** asks again.", "Type words, host=, program= or severity= in the Messages bar and press Enter.", "Download the messages as a CSV file."]],
+      ["ul", ["Pick a range in the Messages bar.", "Type words, host=, program= or severity= beside it and press Enter; Enter also asks again for the newest messages.", "Download the messages as a CSV file."]],
       ["cli", "GET /api/nms/logs?range=1h&severity=err\nGET /api/nms/logs?range=1d&q=link+down&host=sw*"],
     ],
   },

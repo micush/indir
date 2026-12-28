@@ -1,5 +1,15 @@
 # Changelog
 
+## [v429] - 2026-12-27 — The controls of Events and Device logs in their tables' bars
+
+### Changed
+- Monitor ▸ Events: the time range, the filter, the choice of events and *Local time* are in the bar of the Events table, as the filter of Device logs is, and no longer two rows above the tiles.
+- Monitor ▸ Device logs: the time range is in the bar of the Messages, before the filter. The bar is there while LogDirector is asked and when it has nothing. *Refresh* is gone; Enter in the
+  filter asks again.
+
+### Verified
+- `gofmt`, `go vet`, `go test ./...`, builds for linux/amd64, arm64, arm, 386 and riscv64, ESLint, and both pages in a browser with a running daemon and made-up events and messages.
+
 ## [v428] - 2026-12-27 — Reverse zones that were not found
 
 ### Fixed

@@ -1280,6 +1280,7 @@ VIEWS.devices = (() => {
     return qIn;
   }
   // past: the stretch shown when it is an earlier one: with nothing in it, the chart is drawn empty, so that it can be dragged on
+  // box: what goes in the bar of the Messages, where every device's logs are shown (Monitor ▸ Device logs)
   function logPart(p, box, past) {
     const d = p.data || {}, out = [];
     const st = d.stats || {}, pts = closedPts(st.series || []), charts = [];
@@ -1316,7 +1317,7 @@ VIEWS.devices = (() => {
       () => [["Time (UTC)", "Device", "Severity", "Facility", "Host", "Program", "Sender", "Message"], ...msgs.map((m) => [m.time || new Date(m.t).toISOString(), m.device || "", m.severity, m.facility || "", m.host || "", m.program || "", m.source || "", m.message || ""])], [], "tight nmslogs");
     // the filter sits in the Messages bar, between its title and the download, as in LogDirector
     const bar = msgCard.querySelector("header.bar");
-    if (bar) bar.insertBefore(box || logFilterBox(), bar.querySelector(".grow"));
+    if (bar) { bar.classList.add("evbar"); for (const el of box || [logFilterBox()]) bar.insertBefore(el, bar.querySelector(".grow")); }
     out.push(msgCard);
     const sd = d.senders || [], asked = d.searched || [];
     if (!box) out.push(h("p", { class: "hint" }, "Sent from " + sd.map((x) => x.addr + (x.host ? " (" + x.host + ")" : "")).join(", ") + (sd.length > asked.length ? "; the " + asked.length + " busiest are searched" : "") + "."));
@@ -2202,24 +2203,34 @@ VIEWS.devices = (() => {
 // What the polls found changing, on every device: interfaces up and down, neighbors that came or went, power supplies and fans,
 // probes that failed, parts swapped, devices that stopped answering.
 VIEWS.events = (() => {
-  let bad, body, filterEl, lastAt = 0, seq = 0, busy = 0, evs = [];
+  let bad, body, tiles, count, rows, lastAt = 0, seq = 0, busy = 0, evs = [], vis = [];
   const kept = { range: "1d", q: "", sev: "" };
   function render() {
     const flt = parseFilter(kept.q);
-    const vis = evs.filter((e) => (!kept.sev || (kept.sev === "problems" ? e.severity === "bad" || e.severity === "warn" : true)) && (flt.empty || flt.match((w) => hasWord([e.device, e.kind, e.text, e.nodeName].join(" ").toLowerCase(), w))));
+    vis = evs.filter((e) => (!kept.sev || (kept.sev === "problems" ? e.severity === "bad" || e.severity === "warn" : true)) && (flt.empty || flt.match((w) => hasWord([e.device, e.kind, e.text, e.nodeName].join(" ").toLowerCase(), w))));
     // the top: how many, how many of them problems and warnings, on how many devices, each with its events over the range
     const span = NMS.rangeSpan(kept.range), SECS = span.to - span.from, NB = 24, now = span.to;
     const per = (f) => { const a = new Array(NB).fill(0); for (const e of vis) if (f(e)) a[Math.max(0, Math.min(NB - 1, Math.floor(((e.t - (now - SECS)) / SECS) * NB)))]++; return a; };
     const nBad = vis.filter((e) => e.severity === "bad").length, nWarn = vis.filter((e) => e.severity === "warn").length;
     const byDev = {}; for (const e of vis) byDev[e.device] = (byDev[e.device] || 0) + 1;
     const busiest = Object.entries(byDev).sort((a, b) => b[1] - a[1])[0];
-    clear(body).append(KIT.tiles([
+    clear(tiles).append(KIT.tiles([
       { tone: "t1", icon: "list", label: "Events", value: vis.length.toLocaleString(), sub: "in this range", extra: KIT.spark(per(() => true), "t1") },
       { tone: nBad ? "bad" : "ok", icon: nBad ? "bad" : "ok", label: "Problems", value: nBad.toLocaleString(), sub: nBad ? "things that went wrong" : "none", extra: KIT.spark(per((e) => e.severity === "bad"), "bad") },
       { tone: nWarn ? "warn" : "ok", icon: nWarn ? "warn" : "ok", label: "Warnings", value: nWarn.toLocaleString(), sub: nWarn ? "worth a look" : "none", extra: KIT.spark(per((e) => e.severity === "warn"), "warn") },
-      { tone: "t7", icon: "dev", label: "Devices", value: Object.keys(byDev).length, sub: busiest ? "most: " + busiest[0] + " (" + busiest[1] + ")" : "none changed" }]), h("div", { class: "card" }, h("header", { class: "bar" }, h("h2", {}, tc("Events")), h("span", { class: "grow" }), h("span", { class: "muted" }, vis.length + (vis.length === evs.length ? "" : " of " + evs.length)),
-      csvButton("Events", () => [["When (UTC)", "Device", "Kind", "Severity", "What", "From", "To", "Polling Node"], ...vis.map((e) => [csvIso(e.t), e.device, e.kind, e.severity, e.text, e.from || "", e.to || "", e.nodeName || e.node || ""])])),
-    h("div", { class: "body flush" }, NMS.eventsTable(vis, true, (d) => VIEWS.devices.open(d)))));
+      { tone: "t7", icon: "dev", label: "Devices", value: Object.keys(byDev).length, sub: busiest ? "most: " + busiest[0] + " (" + busiest[1] + ")" : "none changed" }]));
+    count.textContent = vis.length + (vis.length === evs.length ? "" : " of " + evs.length);
+    clear(rows).append(NMS.eventsTable(vis, true, (d) => VIEWS.devices.open(d)));
+  }
+  // the range, the filter and the other choices sit in the bar of the table, as the filter of Device logs does; the bar stays when the
+  // rows are drawn again, so typing goes on
+  function frame() {
+    const filterEl = h("input", { type: "text", class: "policy-filter nmslogfilter", placeholder: "Filter events", "aria-label": "Filter events", autocomplete: "off", spellcheck: "false", value: kept.q, oninput: () => { kept.q = filterEl.value; render(); } });
+    tiles = h("div", {}); count = h("span", { class: "muted evcount" }); rows = h("div", { class: "body flush" }, h("div", { class: "empty" }, "Loading…"));
+    const sev = h("select", { "aria-label": "Which events", onchange: (e) => { kept.sev = e.target.value; render(); } }, h("option", { value: "" }, "All events"), h("option", { value: "problems" }, "Problems only"));
+    sev.value = kept.sev;
+    return h("div", {}, tiles, h("div", { class: "card" }, h("header", { class: "bar evbar" }, h("h2", {}, tc("Events")), NMS.rangeBar(kept.range, (x) => { kept.range = x; load(); }), filterEl, h("span", { class: "grow" }), sev, NMS.localBox(render), count,
+      csvButton("Events", () => [["When (UTC)", "Device", "Kind", "Severity", "What", "From", "To", "Polling Node"], ...vis.map((e) => [csvIso(e.t), e.device, e.kind, e.severity, e.text, e.from || "", e.to || "", e.nodeName || e.node || ""])])), rows));
   }
   async function load() {
     busy++;
@@ -2236,11 +2247,8 @@ VIEWS.events = (() => {
   }
   return {
     mount(main) {
-      bad = h("div", { "aria-live": "polite" }); body = h("div", {});
-      filterEl = h("input", { type: "text", class: "policy-filter", placeholder: "Filter events", "aria-label": "Filter events", autocomplete: "off", spellcheck: "false", value: kept.q, oninput: () => { kept.q = filterEl.value; render(); } });
-      const sev = h("select", { "aria-label": "Which events", onchange: (e) => { kept.sev = e.target.value; render(); } }, h("option", { value: "" }, "All events"), h("option", { value: "problems" }, "Problems only"));
-      sev.value = kept.sev;
-      main.append(bad, h("div", { class: "toolbar qbar" }, NMS.rangeBar(kept.range, (r) => { kept.range = r; load(); }), h("span", { class: "grow" }), sev, NMS.localBox(render), filterEl), body);
+      bad = h("div", { "aria-live": "polite" }); body = frame();
+      main.append(bad, body);
       load();
     },
     async poll() { if (!busy && Date.now() - lastAt >= 15000) await load(); },
@@ -2383,12 +2391,12 @@ VIEWS.subnets = (() => {
 // What the LogDirector clusters of the inventory received from every device: the counts over the range and the newest messages,
 // each naming its device where the sender is one.  The same filter words as a device's Logs tab.
 VIEWS.logs = (() => {
-  let bad, body, box, bar, seq = 0;
+  let bad, body, bar, seq = 0;
   const kept = { range: "1h", q: "" };
   async function load(soft) {   // soft: what is there stays until the answer is
     const my = ++seq;
     const lf = VIEWS.devices.logFilterParts(kept.q);
-    if (soft !== true) clear(body).append(h("div", { class: "empty" }, "Asking LogDirector…"));
+    if (soft !== true) clear(body).append(bare("Asking LogDirector…"));
     try {
       const qs = NMS.rangeQuery(kept.range) + (lf.q ? "&q=" + encodeURIComponent(lf.q) : "") + (lf.severity ? "&severity=" + encodeURIComponent(lf.severity) : "") +
         (lf.host ? "&host=" + encodeURIComponent(lf.host) : "") + (lf.program ? "&program=" + encodeURIComponent(lf.program) : "");
@@ -2396,15 +2404,17 @@ VIEWS.logs = (() => {
       if (my !== seq) return;
       clear(bad);
       const out = [];
-      if (r.none) out.push(h("div", { class: "card" }, h("div", { class: "body" }, h("div", { class: "empty" }, r.none))));
+      if (r.none) out.push(bare(r.none));
       for (const p of r.parts || []) {
         if (p.error) toLog(p.error, !!p.data);
-        if (p.data) out.push(...VIEWS.devices.logPart(p, filterBox(), NMS.customRange(kept.range)));
+        if (p.data) out.push(...VIEWS.devices.logPart(p, out.length ? [filterBox()] : [bar, filterBox()], NMS.customRange(kept.range)));
       }
-      if (!out.some((x) => x.classList && x.classList.contains("hostcharts")) && kept.q) out.unshift(h("div", { class: "toolbar nmslogbar" }, filterBox()));   // nothing matched: the filter must still be changeable
+      if (!out.length) out.push(bare("LogDirector did not answer."));
       clear(body).append(...out);
-    } catch (e) { if (my === seq) { clear(body); fail(bad)(e); } }
+    } catch (e) { if (my === seq) { clear(body).append(bare("Nothing to show.")); fail(bad)(e); } }
   }
+  // the bar of the Messages without any: the range and the filter can be changed whatever the answer was
+  const bare = (text) => h("div", { class: "card" }, h("header", { class: "bar evbar" }, h("h2", {}, tc("Messages")), bar, filterBox(), h("span", { class: "grow" })), h("div", { class: "body" }, h("div", { class: "empty" }, text)));
   const filterBox = () => {
     const qIn = h("input", { type: "text", class: "policy-filter nmslogfilter", placeholder: "failed password and not root   host=sw* program=sshd severity=err", "aria-label": "Filter messages", value: kept.q,
       spellcheck: "false", autocomplete: "off", onkeydown: (e) => { if (e.key === "Enter") { kept.q = qIn.value.trim(); load(); } } });
@@ -2417,7 +2427,7 @@ VIEWS.logs = (() => {
       // how long a LogDirector keeps its messages is not known here: past them the chart is empty
       chartPan(body, { span: () => NMS.rangeSpan(kept.range), first: () => 0, show: (secs) => bar.showRange(secs ? NMS.moveRange(kept.range, secs) : kept.range),
         go: (secs) => { kept.range = NMS.moveRange(kept.range, secs); bar.showRange(kept.range); load(true); } });
-      main.append(bad, h("div", { class: "toolbar qbar" }, bar, h("span", { class: "grow" }), h("button", { type: "button", class: "btn", onclick: load }, "Refresh")), body);
+      main.append(bad, body);
       load();
     },
     async poll() {},
