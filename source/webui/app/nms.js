@@ -377,10 +377,9 @@ VIEWS.devices = (() => {
     function fill() {
       const flt = parseFilter(kept.q), vis = flt.empty ? rows : rows.filter((r) => flt.match((w) => has(r, w)));
       for (const t of tiles.children) t.classList.remove("on");
-      const order = ["bad", "orphan", "warn", "none", "ok", "off"];
       const nal = (r) => (alerting[r.name] || []).length;
       const byAlert = (a, b) => (nal(b) > 0) - (nal(a) > 0);   // the devices with an alert come first
-      const sortedAll = kept.view === "cards" ? [...vis].sort((a, b) => byAlert(a, b) || order.indexOf(NMS.statusOf(a)) - order.indexOf(NMS.statusOf(b)) || a.name.localeCompare(b.name, undefined, { numeric: true })) : [...vis].sort(byAlert);
+      const sortedAll = [...vis].sort((a, b) => byAlert(a, b) || a.name.localeCompare(b.name, undefined, { numeric: true }));   // cards and table alike
       const nPages = Math.max(1, Math.ceil(sortedAll.length / kept.psize));
       kept.page = Math.min(Math.max(kept.page || 0, 0), nPages - 1);
       const sorted = sortedAll.slice(kept.page * kept.psize, (kept.page + 1) * kept.psize);

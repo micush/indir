@@ -1,5 +1,21 @@
 # Changelog
 
+## [v433] - 2026-12-27 — The order of the device cards
+
+### Changed
+- Devices, Cards: the same order as the table, the devices with an open alert first, then the others, each by name. They were ordered by status before the name.
+
+### Verified
+- `gofmt`, `go vet`, `go test ./...`, builds for linux/amd64, arm64, arm, 386 and riscv64, ESLint, and the cards in a browser with a running daemon and made-up devices.
+
+## [v432] - 2026-12-27 — The order of the device table
+
+### Changed
+- Devices, Table: the devices with an open alert come first, then the others, each by name (sw2 before sw10), over all pages. They were in the order of the inventory. The cards are as they were.
+
+### Verified
+- `gofmt`, `go vet`, `go test ./...`, builds for linux/amd64, arm64, arm, 386 and riscv64, ESLint, and the table in a browser with a running daemon and made-up devices.
+
 ## [v431] - 2026-12-27 — A header for the kind of an event
 
 ### Fixed
