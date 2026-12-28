@@ -1589,14 +1589,7 @@ const makeConfigView = (only) => {
     // where it is: a link for each gateway, by its names or its addresses
     const speedLinks = h("p", { class: "f" });
     const speedPaint = () => {
-      const port = set.mcp_port && set.mcp_port !== 443 ? ":" + set.mcp_port : "", bare = (a) => String(a || "").split("/")[0], at = [];
-      if (speed.get().enabled) for (const g of cfg.groups || []) {
-        if (g.paused_all) continue;
-        // the anycast name is in DNS, and answers, only while the gateway has an anycast address that is not paused
-        const any = (g.extra_vips || []).filter((x) => !(g.paused_vips || []).includes(x));
-        for (const a of [g.fqdn || bare(g.vip4) || bare(g.vip6), any.length ? g.anycast_fqdn || bare(any[0]) : ""]) if (a) at.push("https://" + (a.includes(":") ? "[" + a + "]" : a) + port + "/speedtest");
-      }
-      clear(speedLinks).append(...[...new Set(at)].map((u) => h("a", { href: u, target: "_blank", rel: "noopener", class: "speedlink" }, u)));
+      clear(speedLinks).append(...(speed.get().enabled ? speedTestAt({ groups: cfg.groups, settings: set }) : []).map((x) => h("a", { href: x.url, target: "_blank", rel: "noopener", class: "speedlink" }, x.url)));
     };
     speed.el.addEventListener("change", speedPaint);
     speedPaint();

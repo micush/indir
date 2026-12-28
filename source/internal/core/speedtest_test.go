@@ -17,7 +17,7 @@ func TestSpeedTestSettings(t *testing.T) {
 	}
 	s.Dc.Settings.SpeedTest = &SpeedTestConfig{Enabled: true}
 	c, ok := s.SpeedTest(a)
-	if !ok || c.MaxTests != 2 || c.Seconds != 12 || c.Connections != 6 {
+	if !s.SpeedTestOn() || !ok || c.MaxTests != 2 || c.Seconds != 12 || c.Connections != 6 {
 		t.Fatalf("%v %+v", ok, c)
 	}
 	s.Dc.Settings.SpeedTest = &SpeedTestConfig{Enabled: true, Allow: []string{"10.1.0.0/16"}}

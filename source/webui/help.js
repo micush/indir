@@ -355,7 +355,7 @@ const INDIR_HELP = {
       "The **Speed Test** tab of **Configure ▸ Settings** switches on a page that measures the network between a browser and the node that answers a gateway's address: ping, jitter, download and upload. It is OpenSpeedTest, at `https://VIP/speedtest` and at each anycast address, on the MCP port (443 by default). Nobody signs in to use it. Off, the page does not exist.",
       "**Every change saves and applies as soon as you leave the field or tick the box.** There is no Save button.",
       ["h", "What you can do here"],
-      ["ul", ["Switch the page on or off for the whole cluster.", "Say which addresses may use it.", "Set how long a test takes, with how many connections, and how many run at once.", "Open the page: the links under the settings, one for each gateway's address."]],
+      ["ul", ["Switch the page on or off for the whole cluster.", "Say which addresses may use it.", "Set how long a test takes, with how many connections, and how many run at once.", "Open the page: the links under the settings, one for each gateway's address. They are also under **Operate ▸ Speed Test**, which is in the menu while the page is on."]],
       ["h", "Fields"],
       "Every setting here is **Shared**: it is the same on every node.",
       ["fields", [["Serve the speed test at /speedtest", "Off by default. The other settings stay when it is off."], ["Test time", "Seconds for the download, and again for the upload. 12 to 60; 12 unless changed."], ["Connections", "How many connections a test uses side by side, 1 to 6; 6 unless changed. With 1 the result is what a single file copy gets."], ["Tests at once", "How many clients one node serves at a time, 1 to 50; 2 unless changed. Two tests share the line, so each shows less than there is. A client over the number waits, and its test starts by itself when a place is free. Clients behind one address (NAT) count as one."], ["Allowed sources", "Addresses, networks or host names, one a row. Empty: everybody who reaches the address. Anybody else is answered as if the page did not exist."]]],
@@ -864,6 +864,16 @@ const INDIR_HELP = {
       ["h", "Good to know"],
       ["ul", ["An interface cannot be switched while OSPF itself is disabled.", "It is per node, like the rest of the OSPF settings. To switch another node, pick it in the **Node** menu at the top right.", "An address leaves this node only when **neither** BGP nor OSPF can carry it."]],
       ["cli", "indir --ospf-disable   (--ospf-enable puts it back)\nindir --ospf-interface-disable eth0   (--ospf-interface-enable puts it back)"],
+    ],
+  },
+  speedtest: {
+    title: "Operate: Speed Test",
+    body: [
+      "The speed test of each gateway: a page that measures ping, jitter, download and upload between your browser and the node that answers the gateway's address. This entry is in the menu while the speed test is on (**Configure ▸ Settings ▸ Speed Test**).",
+      ["h", "What you can do here"],
+      ["ul", ["Click an address: the speed test opens in a new browser tab. Press **Start** there.", "Pick the gateway of the site you want to measure the way to. **VIP** is the shared address of a gateway, **Anycast** the one that leads to the nearest site.", "Copy the address to anybody who may use it: there is no sign-in."]],
+      ["h", "Good to know"],
+      ["ul", ["The page names the node that answers, under the logo.", "Who may use it, how long a test takes and how many run at once are set under **Configure ▸ Settings ▸ Speed Test**."]],
     ],
   },
   scheduler: {

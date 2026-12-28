@@ -579,7 +579,7 @@ const DASH = "Dashboard";   // its own entry above Topology: no list under it
 const DEVS = "Devices";     // Monitor ▸ Devices, on its own under the Dashboard (v33): no list under it either
 const NAV_GROUPS = [
   ["Configure", [["cfg_general", "Settings"], ["cfg_groups", "Gateways"], ["cfg_mcp", "MCP"], ["cfg_privacy", "Privacy"], ["cfg_devices", "Devices"], ["cfg_web", "Web GUI"], ["cfg_monitoring", "Monitoring"], ["cfg_alerts", "Alerts"], ["cfg_billing", "Billing"], ["cfg_backup", "Backup"], ["anycast", "Anycast"], ["users", "Users"]]],
-  ["Operate", [["node", "Node"], ["cluster", "Cluster"], ["anycastop", "Anycast"], ["scheduler", "Scheduler"], ["history", "History"], ["updates", "Upgrade"]]],
+  ["Operate", [["node", "Node"], ["cluster", "Cluster"], ["anycastop", "Anycast"], ["scheduler", "Scheduler"], ["speedtest", "Speed Test"], ["history", "History"], ["updates", "Upgrade"]]],
   ["Monitor", [["events", "Events"], ["logs", "Device logs"], ["mcpusage", "MCP"], ["host", "Node"], ["gateways", "Gateways"], ["nodes", "Cluster"], ["anycaststatus", "Anycast"], ["subnets", "Subnets"], ["alerts", "Alerts"], ["billing", "Billing"], ["capture", "Capture"], ["log", "Log"]]],
 ];
 const TABS = [["dashboard", DASH], ["devices", DEVS], ["topology", TOPO]].concat(NAV_GROUPS.flatMap(([, items]) => items));
@@ -591,6 +591,8 @@ async function refreshTopoNav() {
   try {
     // always the node you signed in to, and the gateway's state for the cluster as a whole (from its nodes), so the dot does not change with the Node menu
     const r = await api("GET", "/api/canvas?own=1", undefined, true);
+    const sp = root.querySelector('.nav-item[data-tab="speedtest"]');
+    if (sp) sp.classList.toggle("hidden", !r.speedtest);   // in the menu while it is on
     state.topo.list = (r.data || []).map((g) => ({ id: g.group_id, label: g.name || bareIP(g.vip4) || bareIP(g.vip6) || "gateway " + g.group_id,
       status: g.cluster_status || g.status, title: "Group " + g.group_id + (g.name ? " · " + (bareIP(g.vip4) || bareIP(g.vip6)) : "") + " — " + (g.cluster_status ? g.cluster_detail : g.detail) }));
   } catch (_) { return; }
@@ -787,7 +789,7 @@ function showShell() {
         if (name === DASH) selectTab("dashboard"); else if (name === DEVS) VIEWS.devices.all(); /* always the list of all devices, not the device last opened */ else if (name === TOPO) selectTab("topology"); else openNavGroup(name); } },
       h("span", { class: "nav-chevron" }), name),
     h("div", { class: "nav-items hidden" },
-      items.map(([id, label]) => h("button", { type: "button", class: "nav-item", "data-tab": id, onclick: () => selectTab(id) }, label)))));
+      items.map(([id, label]) => h("button", { type: "button", class: "nav-item" + (id === "speedtest" ? " hidden" : ""), "data-tab": id, onclick: () => selectTab(id) }, label)))));
   const nav = h("nav", { class: "side", "aria-label": "Sections" },
     h("div", { class: "mark" }, h("div", { class: "brand" }, "InsightDirector"),
       h("div", { class: "muted small" }, "v" + s.version + (s.hostname && s.hostname.toLowerCase() !== "indir" ? " · " + s.hostname : ""))),

@@ -54,6 +54,13 @@ var speedNets struct {
 	nets []netip.Prefix
 }
 
+// SpeedTestOn says whether the speed test is switched on.
+func (s *Supervisor) SpeedTestOn() bool {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	return s.Dc != nil && s.Dc.Settings.SpeedTest != nil && s.Dc.Settings.SpeedTest.Enabled
+}
+
 // SpeedTest returns the settings of the speed test with the defaults filled in, and whether this address may use it.
 func (s *Supervisor) SpeedTest(from netip.Addr) (SpeedTestConfig, bool) {
 	s.Mu.Lock()

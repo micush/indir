@@ -1,5 +1,14 @@
 # Changelog
 
+## [v438] - 2026-12-27 — Operate ▸ Speed Test
+
+### Added
+- **Operate ▸ Speed Test**, in the menu while the speed test is on: the gateways with a link to the test on each one's address and anycast address. It comes and goes a few seconds after the
+  switch under Configure ▸ Settings ▸ Speed Test is changed, in every open console. A read-only account has it too.
+
+### Verified
+- `gofmt`, `go vet`, `go test ./...`, builds for linux/amd64, arm64, arm, 386 and riscv64, ESLint, and the menu and the page in Chrome with a running daemon.
+
 ## [v437] - 2026-12-27 — The node's name on the speed test page
 
 ### Added

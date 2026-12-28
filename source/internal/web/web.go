@@ -457,7 +457,7 @@ func (w *WebServer) Handler() http.Handler {
 			core.Warnf("web: /api/canvas took %s for %q (this node %s, the nodes that serve its gateways %s, their callers %s)", total.Round(100*time.Millisecond), s.User,
 				tLocal.Round(100*time.Millisecond), tVia.Round(100*time.Millisecond), tPeers.Round(100*time.Millisecond))
 		}
-		core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": groups, "dnsdir": core.DnsdirInfo()})
+		core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": groups, "dnsdir": core.DnsdirInfo(), "speedtest": w.Status.Sup().SpeedTestOn()})
 	}))
 	mux.HandleFunc("POST /api/assert-agc", w.authed(w.handleAssertAGC))
 	mux.HandleFunc("GET /api/config", w.authed(w.handleGetConfig))
