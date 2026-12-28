@@ -110,7 +110,7 @@ func TestDirectorReads(t *testing.T) {
 	ctx := context.Background()
 	drv := open(t, d, Credential{Token: "ROKEY"})
 	f, err := drv.Facts(ctx)
-	if err != nil || f.Hostname != "ns1" || f.Vendor != "AnyName" || f.OSVersion != "v635" || !strings.Contains(f.Model, "2 node") {
+	if err != nil || f.Hostname != "ns1" || f.Vendor != "DNSDirector" || f.OSVersion != "v635" || !strings.Contains(f.Model, "2 node") {
 		t.Fatalf("facts: %v %+v", err, f)
 	}
 	ifs, err := drv.Interfaces(ctx)
@@ -179,14 +179,14 @@ func TestDirectorNTPOnlyReads(t *testing.T) {
 	d, _ := dirStub(t, tools)
 	d.Platform = "ntpdir"
 	drv := open(t, d, Credential{Token: "ROKEY"})
-	if f, err := drv.Facts(context.Background()); err != nil || f.Vendor != "NTP Director" {
+	if f, err := drv.Facts(context.Background()); err != nil || f.Vendor != "NTPDirector" {
 		t.Fatalf("facts: %v %+v", err, f)
 	}
 	if out, err := drv.Show(context.Background(), "show time"); err != nil || !strings.Contains(out, "stratum") {
 		t.Fatalf("show time: %v %s", err, out)
 	}
 	if _, err := drv.Show(context.Background(), "show dns"); err == nil {
-		t.Error("an NTP director answered show dns")
+		t.Error("an NTPDirector answered show dns")
 	}
 }
 

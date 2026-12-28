@@ -14,8 +14,8 @@ import (
 
 // The sibling products, reached through their own MCP endpoint (POST /mcp on the GUI port, JSON answers):
 //
-//	dnsdir   AnyName DNS Director: DNS proxy gateways served by a cluster of nodes (GUI and MCP port 53853)
-//	ntpdir   NTP Director: the same for NTP (port 12380)
+//	dnsdir   DNSDirector: DNS proxy gateways served by a cluster of nodes (GUI and MCP port 53853)
+//	ntpdir   NTPDirector: the same for NTP (port 12380)
 //	logdir   LogDirector: the syslog collector (logdir.go: read only, its own driver; port 443 of a gateway address)
 //	cfgdir   ConfigDirector: the configuration backups (cfgdir.go: reads versions and diffs; port 443 of a gateway address)
 //	filedir  FileDirector: the clustered file sync (filedir.go: reads its status and files, and with an rw key writes a file; port 443 of a gateway address)
@@ -62,7 +62,7 @@ func newDirector(d Device, c Credential, kind string) (Driver, error) {
 func (m *director) product() (vendor, model string) {
 	switch m.kind {
 	case "ntp":
-		return "NTP Director", "NTP gateway cluster"
+		return "NTPDirector", "NTP gateway cluster"
 	case "log":
 		return "LogDirector", "syslog collector"
 	case "flow":
@@ -72,7 +72,7 @@ func (m *director) product() (vendor, model string) {
 	case "cfg":
 		return "ConfigDirector", "configuration backup cluster"
 	}
-	return "AnyName", "DNS Director"
+	return "DNSDirector", "DNS gateway cluster"
 }
 
 // call runs one tool and returns what its text answer holds as JSON.  The director says isError with a text for a refusal.

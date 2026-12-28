@@ -1,5 +1,27 @@
 # Changelog
 
+## [v442] - 2026-12-28 — Product names, the short ones
+
+### Changed
+- The short names of DNSDirector, NTPDirector and NetworkDirector, and those written with a space, are gone too: every text says the one name. The facts of a device of the platform dnsdir say *DNSDirector*, *DNS gateway cluster*; of the platform ntpdir *NTPDirector*.
+
+### Added
+- The sign-in window shakes when the name or the password is wrong, but not where the system asks for less motion.
+
+### Verified
+- `gofmt`, `go vet`, `go test ./...`, builds for linux/amd64, arm64, arm, 386 and riscv64, `node --check`, and the sign-in page in Chrome.
+
+## [v441] - 2026-12-28 — Product names
+
+### Changed
+- The products are called **DNSDirector**, **NTPDirector** and **NetworkDirector** everywhere, not by their longer names, older entries here included.
+
+### Removed
+- The line *Sign in with your system account* on the sign-in page.
+
+### Verified
+- `gofmt`, `go vet`, `go test ./...`, builds for linux/amd64, arm64, arm, 386 and riscv64, `node --check`, and the sign-in page in Chrome.
+
 ## [v440] - 2026-12-28 — Cut letters on the speed test page
 
 ### Fixed
@@ -5096,10 +5118,10 @@ Not verified: the full go test run on this change; the chart in a browser with y
 - gofmt, `go vet ./...`, `go test -race ./...` and `node --check` on every script.
 - A fresh node with an empty configuration listened on 11161 (GUI) and 11162 (cluster), and `--canvas-add gateway --vip 127.0.0.60/8` made gateway 161.
 
-## [v4] - 2026-11-30 — The leftover Network Director driver removed
+## [v4] - 2026-11-30 — The leftover NetworkDirector driver removed
 
 ### Removed
-- The device platform `indir` (called `nmsdir` up to v2): netdir's driver for another MCP Network Director (port 22161), and of no use here. With it went `device/downstream.go` (reaching the devices of such a director through it) and its tests. The DNS, NTP, log, flow and file director drivers are unchanged.
+- The device platform `indir` (called `nmsdir` up to v2): netdir's driver for another NetworkDirector (port 22161), and of no use here. With it went `device/downstream.go` (reaching the devices of such a director through it) and its tests. The DNS, NTP, log, flow and file director drivers are unchanged.
 - A configuration with a device on that platform is refused (no driver for the platform): remove the device first.
 
 ### Verified

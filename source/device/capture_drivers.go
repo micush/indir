@@ -25,7 +25,7 @@ func cleanupCtx() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), 15*time.Second)
 }
 
-// ---- DNS Director and NTP Director ----
+// ---- DNSDirector and NTPDirector ----
 
 func (m *director) Capture(ctx context.Context, r CaptureReq) (CaptureResult, error) {
 	var res CaptureResult
