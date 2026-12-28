@@ -1,5 +1,14 @@
 # Changelog
 
+## [v435] - 2026-12-27 — Speed test links
+
+### Fixed
+- Configure ▸ Settings ▸ Speed Test: a link to a gateway's **Anycast FQDN** was shown although the gateway has no anycast address, or only paused ones: the name is not in DNS then. It is shown
+  only with an anycast address that is in use, and a gateway paused on all nodes has no links.
+
+### Verified
+- `gofmt`, `go vet`, `go test ./...`, builds for linux/amd64, arm64, arm, 386 and riscv64, ESLint, and the choice of the links with made-up gateways.
+
 ## [v434] - 2026-12-27 — Speed test
 
 ### Added

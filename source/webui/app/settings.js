@@ -1591,7 +1591,10 @@ const makeConfigView = (only) => {
     const speedPaint = () => {
       const port = set.mcp_port && set.mcp_port !== 443 ? ":" + set.mcp_port : "", bare = (a) => String(a || "").split("/")[0], at = [];
       if (speed.get().enabled) for (const g of cfg.groups || []) {
-        for (const a of [g.fqdn || bare(g.vip4) || bare(g.vip6), g.anycast_fqdn || bare((g.extra_vips || [])[0])]) if (a) at.push("https://" + (a.includes(":") ? "[" + a + "]" : a) + port + "/speedtest");
+        if (g.paused_all) continue;
+        // the anycast name is in DNS, and answers, only while the gateway has an anycast address that is not paused
+        const any = (g.extra_vips || []).filter((x) => !(g.paused_vips || []).includes(x));
+        for (const a of [g.fqdn || bare(g.vip4) || bare(g.vip6), any.length ? g.anycast_fqdn || bare(any[0]) : ""]) if (a) at.push("https://" + (a.includes(":") ? "[" + a + "]" : a) + port + "/speedtest");
       }
       clear(speedLinks).append(...[...new Set(at)].map((u) => h("a", { href: u, target: "_blank", rel: "noopener", class: "speedlink" }, u)));
     };
