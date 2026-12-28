@@ -469,6 +469,68 @@ func (s *Service) ifDNSSync(ctx context.Context) {
 	}
 }
 
+// ifDNSAsked says what kind of run it is, for the log.
+func ifDNSAsked(p ifDNSPlan) string {
+	t := ""
+	switch {
+	case p.Dry:
+		t = ", preview, nothing is changed"
+	case p.Remove:
+		t = ", removal"
+	}
+	if p.Who != "" {
+		t += " (asked by " + p.Who + ")"
+	}
+	return t
+}
+
+// logIfDNS puts what this node's part came to in its log: the page shows the names alone.
+func (s *Service) logIfDNS(p ifDNSPlan, cfg *core.IfDNSConfig, rep *core.IfDNSReport, trouble []core.IfDNSTrouble) {
+	const what = "nms: interfaces in DNS"
+	n := rep.Counts
+	line := core.Infof
+	if rep.Error != "" || n[core.IfDNSFailed] > 0 {
+		line = core.Warnf
+	}
+	to := [3]string{"added", "changed", "removed"}
+	if p.Dry {
+		to = [3]string{"to add", "to change", "to remove"}
+	}
+	line("%s%s: %d names of this node (of %d nodes): %d %s, %d %s, %d %s, %d right, %d not ours, %d without a reverse zone, %d failed", what, ifDNSAsked(p), rep.Names, len(p.Nodes),
+		n[core.IfDNSAdded], to[0], n[core.IfDNSChanged], to[1], n[core.IfDNSRemoved], to[2], n[core.IfDNSOK], n[core.IfDNSConflict], n[core.IfDNSNoZone], n[core.IfDNSFailed])
+	if rep.Error != "" {
+		core.Warnf("%s: %s", what, rep.Error)
+	}
+	if rep.More > 0 {
+		core.Infof("%s: %d names are not listed on the page", what, rep.More)
+	}
+	for _, z := range rep.Zones {
+		switch {
+		case z.Error != "":
+			core.Warnf("%s: %s: %s", what, z.Domain, z.Error)
+		case z.Signed:
+			core.Infof("%s: %s: zone %s on %s, signed", what, z.Domain, z.Zone, z.Server)
+		default:
+			core.Infof("%s: %s: zone %s on %s, not signed", what, z.Domain, z.Zone, z.Server)
+		}
+	}
+	others := ""
+	if len(p.Nodes) > 1 {
+		others = "; the other nodes do those names if they can"
+	}
+	for _, x := range p.Nodes {
+		if x.Node == s.selfNode() && len(x.Cant) > 0 {
+			core.Infof("%s: this node is refused, or does not reach the server, for %s%s", what, strings.Join(x.Cant, ", "), others)
+		}
+	}
+	for _, t := range trouble {
+		core.Warnf("%s: %s%s", what, t, others)
+	}
+	if !p.Dry && cfg.Enabled {
+		core.Infof("%s: next run about %s", what, time.UnixMilli(p.Run).Add(time.Duration(cfg.Every())*time.Minute).Format("15:04:05"))
+	}
+}
+
 func (s *Service) runIfDNS(ctx context.Context, p ifDNSPlan) {
 	cfg, _ := s.ifAutoConfig()
 	if cfg == nil {
@@ -482,13 +544,13 @@ func (s *Service) runIfDNS(ctx context.Context, p ifDNSPlan) {
 		s.ifa.mu.Lock()
 		defer s.ifa.mu.Unlock()
 		d := &ifDNSRunDone{Plan: p, Node: self, Report: &core.IfDNSReport{Zones: []core.IfDNSZone{}, Counts: map[string]int{}, Rows: []core.IfDNSRow{}}}
+		core.Warnf("nms: interfaces in DNS%s: this node reaches none of the DNS servers; the other nodes do all the names", ifDNSAsked(p))
 		if p.Dry {
 			s.ifa.dnsView = d
 			return
 		}
 		s.ifa.dns.Last, s.ifa.dnsView = d, nil
 		s.ifAutoSaveLocked(true)
-		core.Warnf("nms: interfaces in DNS: this node reaches none of the DNS servers; the other nodes do all the names")
 		return
 	}
 	s.ifa.mu.Lock()
@@ -511,6 +573,7 @@ func (s *Service) runIfDNS(ctx context.Context, p ifDNSPlan) {
 			rep.Rows[i].Node = self
 		}
 	}
+	s.logIfDNS(p, cfg, &rep, res.Trouble)
 	done := &ifDNSRunDone{Plan: p, Node: self, Report: &rep, Trouble: res.Trouble}
 	s.ifa.mu.Lock()
 	if p.Dry {
@@ -540,28 +603,6 @@ func (s *Service) runIfDNS(ctx context.Context, p ifDNSPlan) {
 		n := min(len(l), ifDNSBatch)
 		s.fan(ctx, queryMsg{Op: "ifdnsadd", Auto: &ifAutoMsg{Names: l[:n]}}, ifAutoAsk)
 		l = l[n:]
-	}
-	by := ""
-	if p.Who != "" {
-		by = " (asked by " + p.Who + ")"
-	}
-	n := rep.Counts
-	line := core.Debugf
-	switch {
-	case rep.Error != "" || n[core.IfDNSFailed] > 0:
-		line = core.Warnf
-	case n[core.IfDNSAdded]+n[core.IfDNSChanged]+n[core.IfDNSRemoved] > 0:
-		line = core.Infof
-	}
-	line("nms: interfaces in DNS%s: %d names of this node (of %d nodes): %d added, %d changed, %d removed, %d right, %d not ours, %d failed %s", by, rep.Names, len(p.Nodes),
-		n[core.IfDNSAdded], n[core.IfDNSChanged], n[core.IfDNSRemoved], n[core.IfDNSOK], n[core.IfDNSConflict], n[core.IfDNSFailed], rep.Error)
-	for _, x := range p.Nodes {
-		if x.Node == self && len(x.Cant) > 0 {
-			core.Infof("nms: interfaces in DNS: this node is refused, or does not reach the server, for %s; the other nodes do those names", strings.Join(x.Cant, ", "))
-		}
-	}
-	for _, t := range res.Trouble {
-		core.Warnf("nms: interfaces in DNS: %s; the other nodes are to do those names", t)
 	}
 	if repeat {
 		s.repeatIfDNS(p)

@@ -1096,21 +1096,30 @@ type dnsZone struct {
 // findZone finds the zone that holds name and its primary server: the SOA record asked from the resolvers, or from the
 // configured server.
 func (r *dnsReg) findZone(cfg *DNSRegConfig, name string) (dnsZone, error) {
-	type srv struct{ host, port string }
-	var asked []srv
+	var asked []dnsSrv
 	fixed := false
 	if s := strings.TrimSpace(cfg.Server); s != "" {
 		h, p, err := net.SplitHostPort(s)
 		if err != nil {
 			h, p = strings.Trim(s, "[]"), r.port
 		}
-		asked, fixed = []srv{{h, p}}, true
+		asked, fixed = []dnsSrv{{h, p}}, true
 	} else {
 		ns, _ := r.resolvConf()
 		for _, n := range ns {
-			asked = append(asked, srv{n, r.port})
+			asked = append(asked, dnsSrv{n, r.port})
 		}
 	}
+	return r.zoneFrom(asked, fixed, name)
+}
+
+type dnsSrv struct{ host, port string }
+
+// errNoSOA is an answer without the SOA record that says which zone a name is in.
+var errNoSOA = errors.New("without an SOA record")
+
+// zoneFrom asks the servers in turn for the zone of a name.  fixed: updates go to the server that was asked, not to the primary.
+func (r *dnsReg) zoneFrom(asked []dnsSrv, fixed bool, name string) (dnsZone, error) {
 	var lastErr error
 	for _, ns := range asked {
 		rep, err := dnsAsk(ns.host, ns.port, name, dnsTypeSOA)
@@ -1127,7 +1136,7 @@ func (r *dnsReg) findZone(cfg *DNSRegConfig, name string) (dnsZone, error) {
 			}
 		}
 		if soa == nil {
-			lastErr = fmt.Errorf("%s has no SOA record", name)
+			lastErr = fmt.Errorf("%s answered %s for %s, %w", ns.host, dnsRcodeNames[rep.Rcode], name, errNoSOA)
 			continue
 		}
 		m := strings.ToLower(soa.Data)

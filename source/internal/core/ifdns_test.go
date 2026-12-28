@@ -309,3 +309,39 @@ func TestIfDNSOthersZone(t *testing.T) { // the reverse zone of a public address
 		t.Fatalf("%+v", rep)
 	}
 }
+
+func TestIfDNSFindsTheReverseZone(t *testing.T) { // fdf5:168:0:5::30 in a zone for all of fdf5::/16
+	cfg := &IfDNSConfig{Domains: []IfDNSDomain{{Domain: "net.example"}}}
+	devs := []IfDNSDev{{Name: "h1", Host: "h1", Known: true, Ifs: []IfDNSIf{{"eth0", []string{"fdf5:168:0:5::30/64"}}}}}
+	const ptr = "0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.5.0.0.0.0.0.0.0.8.6.1.0.5.f.d.f.ip6.arpa"
+	check := func(f *fakeDNS, r *dnsReg) {
+		t.Helper()
+		rep, _ := ifDNSRun(r, cfg, devs, nil, false, false)
+		if got := f.get(ptr, dnsTypePTR); rep.Counts[IfDNSAdded] != 2 || len(got) != 1 {
+			t.Fatalf("%v %+v", got, rep)
+		}
+	}
+	set := func(f *fakeDNS, rev string, bare bool) {
+		f.mu.Lock()
+		f.rev, f.bare = rev, bare
+		f.mu.Unlock()
+	}
+	f := newFakeDNS(t, "net.example", nil)
+	set(f, "5.f.d.f.ip6.arpa", true) // names in it are answered without an SOA record: the zone is found by going up
+	check(f, testRegistrar(t, f, nil))
+
+	// the resolver knows nothing of the zone, the primary of the domain has it
+	main := newFakeDNSAt(t, "127.0.0.2", "0", "net.example", nil)
+	set(main, "5.f.d.f.ip6.arpa", false)
+	res := newFakeDNSAt(t, "127.0.0.1", main.port, "net.example", nil)
+	res.set("ns.net.example", dnsTypeA, "127.0.0.2")
+	check(main, testRegistrar(t, res, nil))
+
+	// nobody has it
+	set(main, "", false)
+	main.set(ptr, dnsTypePTR)
+	rep, _ := ifDNSRun(testRegistrar(t, res, nil), cfg, devs, nil, false, false)
+	if rep.Counts[IfDNSNoZone] != 1 || rep.Counts[IfDNSFailed] != 0 {
+		t.Fatalf("%+v", rep)
+	}
+}

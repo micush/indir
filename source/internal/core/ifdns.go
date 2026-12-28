@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"fmt"
 	"net/netip"
 	"slices"
@@ -294,10 +295,6 @@ func (s *rrset) at() string {
 
 func (s *ifDNSZones) find(set *rrset) *ifZone {
 	at := set.at()
-	ask := at
-	if set.typ == dnsTypePTR {
-		ask = set.name
-	}
 	s.mu.Lock()
 	z := s.z[at]
 	if z == nil {
@@ -306,7 +303,12 @@ func (s *ifDNSZones) find(set *rrset) *ifZone {
 	}
 	s.mu.Unlock()
 	z.once.Do(func() {
-		if z.z, z.err = s.r.findZone(&DNSRegConfig{}, ask); z.err != nil {
+		if set.typ == dnsTypePTR {
+			z.z, z.err = s.findReverse(at)
+		} else {
+			z.z, z.err = s.r.findZone(&DNSRegConfig{}, at)
+		}
+		if z.err != nil {
 			z.none = true
 			return
 		}
@@ -314,9 +316,6 @@ func (s *ifDNSZones) find(set *rrset) *ifZone {
 		switch {
 		case set.typ != dnsTypePTR && (zone != at && !strings.HasSuffix(at, "."+zone) || !strings.Contains(zone, ".") && zone != at):
 			z.err = fmt.Errorf("no zone holds %s (the SOA found is that of %q)", at, zone)
-			return
-		case strings.Contains(strings.ToLower(z.z.Host), "iana.org") || strings.HasPrefix(z.z.Host, "192.175.48."): // the sink for private reverse zones nobody serves
-			z.err, z.none = fmt.Errorf("no server of this network has the reverse zone %s", at), true
 			return
 		}
 		if set.typ == dnsTypePTR && s.others(set.name, zone, z.z.Host) {
@@ -330,6 +329,56 @@ func (s *ifDNSZones) find(set *rrset) *ifZone {
 		z.key, z.err = s.keyFor(zone, dom)
 	})
 	return z
+}
+
+// findReverse finds the reverse zone that holds a /24 or /64.  The resolver is asked first; one that answers for the private ranges itself
+// (as unbound, dnsmasq and systemd-resolved do), or leaves the SOA record out, does not know a zone of this network, so the zones above
+// are tried, and then the primary servers of the domains.
+func (s *ifDNSZones) findReverse(at string) (dnsZone, error) {
+	good := func(z dnsZone, err error) error {
+		zone, host := strings.ToLower(z.Zone), strings.ToLower(z.Host)
+		switch {
+		case err != nil:
+			return err
+		case zone != at && !strings.HasSuffix(at, "."+zone):
+			return fmt.Errorf("the SOA record found for %s is that of %s", at, zone)
+		case strings.Contains(host, "iana.org") || strings.HasPrefix(host, "192.175.48.") || host == "localhost" || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".invalid"): // an answer that stands for "nobody has it"
+			return fmt.Errorf("no server of this network has the reverse zone %s", at)
+		}
+		return nil
+	}
+	z, err := s.r.findZone(&DNSRegConfig{}, at)
+	first := good(z, err)
+	if first == nil {
+		return z, nil
+	}
+	if errors.Is(first, errNoSOA) {
+		for n := strings.Split(at, ".")[1:]; len(n) > 2; n = n[1:] {
+			z, err := s.r.findZone(&DNSRegConfig{}, strings.Join(n, "."))
+			if err = good(z, err); err == nil {
+				return z, nil
+			}
+			if !errors.Is(err, errNoSOA) {
+				break
+			}
+		}
+	}
+	asked := map[string]bool{}
+	for d := range s.keys {
+		if isReverseZone(d) {
+			continue
+		}
+		h := s.find(&rrset{name: d, domain: d, typ: dnsTypeA}).z
+		if h.Host == "" || asked[h.Host] {
+			continue
+		}
+		asked[h.Host] = true
+		z, err := s.r.zoneFrom([]dnsSrv{{h.Host, h.Port}}, false, at)
+		if good(z, err) == nil {
+			return z, nil
+		}
+	}
+	return dnsZone{}, first
 }
 
 // ptrAddr is the address a reverse name stands for.

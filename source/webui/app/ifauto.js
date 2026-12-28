@@ -51,13 +51,12 @@ const IFAUTO = (() => {
   const TONE = { failed: "bad", "not ours": "warn", removed: "warn", changed: "ok", added: "ok", set: "ok", ok: "" };
   const kept = { dns: {}, desc: {} };
 
-  // the card under the settings.  spec: {url, title, cols, row(x) -> cells, csv(x) -> cells, words(view, report) -> what is said above the table, buttons: [[label, action, sure]]}
+  // the card under the settings.  spec: {url, title, cols, row(x) -> cells, csv(x) -> cells, buttons: [[label, action, sure]]}
   function results(spec) {
     const msg = h("span", { class: "hint", role: "status" });
-    const say = h("div", { class: "hint nomargin" });
     const bar = h("header", { class: "bar" });
     const table = h("div", {});
-    const card = h("div", { class: "card" }, bar, h("div", { class: "body" }, say), table);
+    const card = h("div", { class: "card", hidden: true }, bar, table);   // only the rows: what a run came to in numbers is in the log of each node
     let timer = null, waiting = false;
     const buttons = spec.buttons.map(([label, action, sure]) => {
       const b = h("button", { type: "button", class: "btn" }, label);
@@ -82,11 +81,11 @@ const IFAUTO = (() => {
     const cell = (c) => { const td = h("td", {}, c || h("span", { class: "muted" }, "–")); if (c) tipWhenCut(td, () => c); return td; };
     function draw(v, nodes) {
       const prev = !!v.preview, part = v.preview || v.last || v.report, r = part && (part.report || part);   // DNS: a part has the nodes beside the report
-      clear(bar).append(h("h2", {}, tc(prev ? "Preview" : "Last run")), h("span", { class: "grow" }));
-      clear(table);
-      clear(say).append(...spec.words(v, r, prev, (id) => nodes[id] || id).flatMap((x) => (x ? [h("div", {}, x)] : [])));
       const rows = (r && r.rows) || [];
-      if (!rows.length) return;
+      card.hidden = !rows.length;
+      if (!rows.length) return (r && r.error) || "Nothing to show.";
+      clear(bar).append(h("h2", r.more ? { title: r.more.toLocaleString() + " more are not listed" } : {}, tc(prev ? "Preview" : "Last run")), h("span", { class: "grow" }));
+      clear(table);
       const pg = DATAVIEW.pager(() => paint(), 25, kept[spec.key]);
       const trs = rows.map((x) => {
         const cells = spec.row(x), res = spec.result(x, prev);
@@ -100,16 +99,16 @@ const IFAUTO = (() => {
       const cols = spec.cols.concat("Result");
       bar.append(pg.el, csvButton(spec.title, () => [cols.concat("Detail"), ...rows.map((x) => spec.row(x).concat(spec.result(x, prev), x.error || ""))]));
       table.append(h("div", { class: "body flush" }, h("div", { class: "scroll" }, h("table", { class: "ifauto " + spec.key }, h("thead", {}, h("tr", {}, cols.map((c) => h("th", {}, c)))), tbody))));
-      if (r.more) say.append(h("div", {}, r.more.toLocaleString() + " more are not listed."));
+      return "";
     }
     async function load() {
       clearTimeout(timer);
       try {
         const a = await api("GET", spec.url), v = a.data;
-        draw(v, a.nodes || {});
+        const none = draw(v, a.nodes || {});
         buttons.forEach((x) => { x.disabled = !!v.running; });
         if (v.running) msg.textContent = "Working…";
-        else if (waiting || msg.textContent === "Working…") { msg.textContent = ""; waiting = false; }
+        else if (waiting || msg.textContent === "Working…") { msg.textContent = waiting ? none : ""; waiting = false; }   // no rows: said once, to the one who asked
         if (v.running) timer = setTimeout(() => { if (card.isConnected) load(); }, 2000);
       } catch (e) {
         if (e.message === "unauthenticated") throw e;
@@ -121,9 +120,6 @@ const IFAUTO = (() => {
     return { card, bar: h("div", { class: "toolbar nomargin" }, buttons, msg) };
   }
 
-  const count = (r, words) => words.filter(([k]) => r.counts[k]).map(([k, w]) => r.counts[k].toLocaleString() + " " + w).join(" · ");
-  const nextWord = (v) => (v.enabled ? (v.next * 1000 <= Date.now() + 60000 ? "Next: within a few minutes." : "Next: " + dateTime(v.next * 1000) + ".") : "Off: nothing is changed on its own.");
-
   function dns(conf) {
     conf = conf || {};
     const fs = fieldset(IFDNS_FIELDS, { ...conf, ptr: !conf.no_ptr });
@@ -131,18 +127,6 @@ const IFAUTO = (() => {
       key: "dns", url: "/api/nms/ifdns", title: "Interfaces in DNS", cols: ["Name", "Type", "Value", "Was", "Device"],
       row: (x) => [x.name, x.type, x.value || "", x.was || "", x.device || ""],
       result: (x, prev) => (prev ? { added: "to add", changed: "to change", removed: "to remove" }[x.result] || x.result : x.result),
-      words: (v, r, prev, node) => {
-        if (!r) return ["Nothing registered yet.", nextWord(v)];
-        const part = prev ? v.preview : v.last, nodes = (part.nodes || []).slice().sort((a, b) => node(a.node).localeCompare(node(b.node)));
-        const w = prev ? [["added", "to add"], ["changed", "to change"], ["removed", "to remove"], ["ok", "right"], ["not ours", "not ours"], ["no zone", "without a reverse zone"], ["failed", "failed"]]
-          : [["added", "added"], ["changed", "changed"], ["removed", "removed"], ["ok", "right"], ["not ours", "not ours"], ["no zone", "without a reverse zone"], ["failed", "failed"]];
-        const share = (n) => node(n.node) + (n.state === "done" ? " " + n.names.toLocaleString() : n.state === "working" ? " (working)" : " (did not answer)");
-        return [
-          (prev ? "Preview of " + dateTime(part.at * 1000) + ", nothing was changed: " : (part.action === "remove" ? "Removal of " : "") + dateTime(part.at * 1000) + ": ") + (r.error || count(r, w) || "no interface with an address"),
-          ...(r.zones || []).map((z) => z.domain + ": " + (z.error || "zone " + z.zone + " on " + z.server + (z.signed ? ", signed" : ", not signed"))),
-          nodes.length > 1 ? "Names by node: " + nodes.map(share).join(" · ") : "",
-          nextWord(v)];
-      },
       buttons: [["Preview", "preview"], ["Register now", "run"], ["Remove records", "remove", "Remove every record indir registered for the interfaces?\n\nWhile this is switched on they are registered again at the next run."]],
     });
     const get = () => {
@@ -166,14 +150,6 @@ const IFAUTO = (() => {
       key: "desc", url: "/api/nms/ifdesc", title: "Interface descriptions", cols: ["Device", "Interface", "Description", "Was", "From"],
       row: (x) => [x.device, x.port, x.text || "", x.was || "", FROM[x.from] || x.from || ""],
       result: (x, prev) => x.result === "several" ? "several neighbors" : (prev ? { set: "to write", removed: "to remove" }[x.result] || x.result : x.result === "set" ? "written" : x.result),
-      words: (v, r, prev) => {
-        if (!r) return ["No description written yet.", nextWord(v)];
-        return [
-          (prev ? "Preview of " + dateTime(r.at * 1000) + ", nothing was changed: " : dateTime(r.at * 1000) + ": ") + r.devices.toLocaleString() + (r.devices === 1 ? " device" : " devices")
-            + (r.devices ? " · " + (count(r, [["set", prev ? "to write" : "written"], ["removed", prev ? "to remove" : "removed"], ["ok", "right"], ["kept", "written by hand, left alone"], ["several", "with several neighbors"], ["nothing", "offline or nothing known to be connected"], ["failed", "failed"]]) || "no interfaces") : ""),
-          ...(r.skipped || []).slice(0, 10).map((x) => "Passed over: " + x), (r.skipped || []).length > 10 ? "and " + (r.skipped.length - 10) + " more passed over" : "",
-          ...(v.node_errors || []).map((x) => "Node " + x.node + " did not answer: " + x.error), nextWord(v)];
-      },
       buttons: [["Preview", "preview"], ["Update now", "run"]],
     });
     const get = () => {

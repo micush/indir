@@ -470,6 +470,33 @@ func (s *Service) lastUpOf(dev string, now int64) func(string, int64) int64 {
 	}
 }
 
+// logIfDesc puts what this node's part came to in its log: the page shows the interfaces alone.
+func logIfDesc(rep *IfDescReport, cfg *core.IfDescConfig, dry bool, who string) {
+	const what = "nms: interface descriptions"
+	n, kind, set, removed := rep.Counts, "", "written", "removed"
+	if dry {
+		kind, set, removed = ", preview, nothing is changed", "to write", "to remove"
+	}
+	if who != "" {
+		kind += " (asked by " + who + ")"
+	}
+	line := core.Infof
+	if n["failed"] > 0 {
+		line = core.Warnf
+	}
+	line("%s%s: %d devices of this node: %d %s, %d %s, %d right, %d written by hand and left alone, %d with several neighbors, %d offline or nothing known to be connected, %d failed", what, kind,
+		rep.Devices, n["set"], set, n["removed"], removed, n["ok"], n["kept"], n["several"], n["nothing"], n["failed"])
+	if rep.More > 0 {
+		core.Infof("%s: %d interfaces are not listed on the page", what, rep.More)
+	}
+	for _, x := range rep.Skipped {
+		core.Infof("%s: passed over: %s", what, x)
+	}
+	if !dry && cfg.Enabled {
+		core.Infof("%s: next run about %s", what, time.Unix(rep.At, 0).Add(time.Duration(cfg.Every())*time.Minute).Format("15:04:05"))
+	}
+}
+
 func (s *Service) runIfDesc(ctx context.Context, dry bool, who string) {
 	_, cfg := s.ifAutoConfig()
 	if cfg == nil {
@@ -569,6 +596,7 @@ func (s *Service) runIfDesc(ctx context.Context, dry bool, who string) {
 	if dry {
 		s.ifa.descView = rep
 		s.ifa.mu.Unlock()
+		logIfDesc(rep, cfg, dry, who)
 		return
 	}
 	s.ifa.desc.At, s.ifa.desc.Report, s.ifa.descView = now, rep, nil
@@ -588,9 +616,7 @@ func (s *Service) runIfDesc(ctx context.Context, dry bool, who string) {
 	}
 	s.ifAutoSaveLocked(false)
 	s.ifa.mu.Unlock()
-	if n := rep.Counts; n["set"]+n["removed"]+n["failed"] > 0 {
-		core.Infof("nms: interface descriptions: %d written, %d removed, %d failed on %d devices", n["set"], n["removed"], n["failed"], rep.Devices)
-	}
+	logIfDesc(rep, cfg, dry, who)
 	for len(mems) > 0 && ctx.Err() == nil { // to the other nodes, some at a time
 		n := min(len(mems), 50)
 		s.fan(ctx, queryMsg{Op: "ifdesckeep", Auto: &ifAutoMsg{Desc: mems[:n]}}, ifAutoAsk)

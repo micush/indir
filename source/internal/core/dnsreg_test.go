@@ -25,6 +25,7 @@ type fakeDNS struct {
 	recs    map[string][]string // "name/type" -> values (lowercase)
 	zone    string
 	rev     string   // a second zone it serves, if any
+	bare    bool     // only the apex of rev says it has an SOA record
 	key     *tsigKey // nil: updates need no signature
 	updates int
 	port    string
@@ -34,14 +35,19 @@ type fakeDNS struct {
 
 func newFakeDNS(t *testing.T, zone string, key *tsigKey) *fakeDNS {
 	t.Helper()
+	return newFakeDNSAt(t, "127.0.0.1", "0", zone, key)
+}
+
+func newFakeDNSAt(t *testing.T, host, port, zone string, key *tsigKey) *fakeDNS {
+	t.Helper()
 	f := &fakeDNS{recs: map[string][]string{}, zone: zone, key: key}
 	var err error
 	for i := 0; i < 20; i++ {
-		if f.tcp, err = net.Listen("tcp", "127.0.0.1:0"); err != nil {
+		if f.tcp, err = net.Listen("tcp", host+":"+port); err != nil {
 			t.Fatal(err)
 		}
 		_, p, _ := net.SplitHostPort(f.tcp.Addr().String())
-		if f.udp, err = net.ListenPacket("udp", "127.0.0.1:"+p); err == nil {
+		if f.udp, err = net.ListenPacket("udp", host+":"+p); err == nil {
 			f.port = p
 			break
 		}
@@ -50,7 +56,7 @@ func newFakeDNS(t *testing.T, zone string, key *tsigKey) *fakeDNS {
 	if f.port == "" {
 		t.Fatal("no port for the fake DNS server")
 	}
-	f.set("ns."+zone, dnsTypeA, "127.0.0.1")
+	f.set("ns."+zone, dnsTypeA, host)
 	go func() {
 		for {
 			c, err := f.tcp.Accept()
@@ -150,7 +156,10 @@ func (f *fakeDNS) handle(msg []byte) []byte {
 	n := 0
 	switch qtype {
 	case dnsTypeSOA:
-		if f.rev != "" && strings.HasSuffix(name, "."+f.rev) {
+		if f.bare && f.rev != "" && strings.HasSuffix(name, "."+f.rev) {
+			break
+		}
+		if f.rev != "" && (name == f.rev || strings.HasSuffix(name, "."+f.rev)) {
 			m, _ := dnsWireName("ns." + f.zone)
 			an, n = fakeRR(f.rev, dnsTypeSOA, append(append(append([]byte{}, m...), m...), make([]byte, 20)...)), 1
 		} else if name == f.zone || strings.HasSuffix(name, "."+f.zone) { // a name below the apex: the SOA still names the zone

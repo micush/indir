@@ -1,5 +1,28 @@
 # Changelog
 
+## [v428] - 2026-12-27 — Reverse zones that were not found
+
+### Fixed
+- Configure ▸ Devices ▸ DNS: PTR records were left out as **no zone** although the reverse zone is there, seen with an IPv6 zone for a /16 (`5.f.d.f.ip6.arpa`). The zone was looked
+  up by the name of a single address, and an answer without an SOA record ended the search. It is looked up by the /24 or /64 now, as the node's own registration does; then the
+  zones above it are tried, then the primary servers of the domains. An answer from a resolver that speaks for the private ranges itself (SOA `localhost`) is not taken for a zone.
+- The reason beside **no zone** says which server was asked and what it answered.
+
+### Verified
+- `gofmt`, `go vet`, `go test -race ./...`, `CGO_ENABLED=0` vet; builds for linux/amd64, arm64, arm, 386 and riscv64. The search in unit tests with DNS servers of their own.
+
+### Not verified
+- Technitium DNS Server, where this was seen.
+
+## [v427] - 2026-12-27 — The summaries of the DNS and Descriptions runs are in the log
+
+### Changed
+- Configure ▸ Devices ▸ DNS and ▸ Descriptions: the text above the table (numbers, zones, nodes, devices passed over, next run) is gone. Each node writes its part to its
+  own log after every run and every preview, also when nothing changed. The table of the last run or the preview stays, and is not there while it has no rows.
+
+### Verified
+- `gofmt`, `go vet`, `go test -race ./...`, `CGO_ENABLED=0` vet; builds for linux/amd64, arm64, arm, 386 and riscv64; `node --check`, ESLint `no-undef`. Both pages in Chromium.
+
 ## [v426] - 2026-12-27 — No updates to the DNS servers of others
 
 ### Changed
