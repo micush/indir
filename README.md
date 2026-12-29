@@ -8,8 +8,96 @@ The screenshots below come from a test install with made-up hosts on `example.ne
 
 ![Dashboard](snaps/dashboard.png)
 
+## Features
+
+### Monitoring
+
+- **Many platforms, one view**: any vendor over SNMP v2c or v3, and the devices' own APIs for Cisco IOS-XE, NX-OS, ACI and Meraki, Arista EOS, ArubaOS-CX, Juniper Junos, Fortinet FortiOS and FortiAP, Palo Alto PAN-OS, F5 BIG-IP, Infoblox NIOS and Technitium DNS. See [What you can monitor](#what-you-can-monitor).
+- **Servers and virtual machines**: Linux over SSH, Windows over SSH or WinRM, Proxmox VE, Proxmox Backup Server and Datacenter Manager, VMware vCenter and XCP-ng.
+- **Simple checks**: ping, DNS, HTTP(S) with the certificate's expiry, and TCP ports, each with its charts.
+- **Interfaces**: traffic, use, errors and discards, addresses, and the light, temperature, voltage and bias current of transceivers that report them.
+- **Health**: CPU, memory, storage, uptime, temperatures, fans, power supplies and UPS batteries.
+- **Routing**: BGP, OSPF, OSPFv3 and BFD sessions, and the routing table.
+- **Layer 2**: MAC addresses with their manufacturer, ARP and IPv6 neighbors, VLANs, LLDP and CDP neighbors.
+- **Wireless**: access points, radios and clients of FortiGate and Meraki.
+- **SLA probes** the routers already run: round trip, jitter, loss and MOS.
+- **Services** of Linux and Windows servers, with an alert when one stops. See [Watching services](#watching-services).
+- **Inventory** with serial numbers, and the virtual machines, containers, access points and backups a platform manages. Right-click many of them to make them devices of their own.
+- **Import** of devices from Observium, IP Fabric, Centreon, Unimus, Device42, Panorama, Aruba Fabric Composer, vCenter and Proxmox.
+
+### Seeing what goes on
+
+- **Dashboard** of the whole cluster: health, open alerts, throughput, busiest interfaces, CPU and memory, events and a device map. See [A look around the console](#a-look-around-the-console).
+- **Topology**: gateways with their nodes and devices, and Layer 2 and Layer 3 maps drawn from what the polls find, with the traffic on the Layer 2 links and an export to draw.io.
+- **Search** over everything the cluster knows: addresses, names, routes, neighbors, serial numbers, events, notes and settings.
+- **Charts** you drag back through time, up to 400 days of history. See [How polling works](#how-polling-works).
+- **Events**: what changed on every device, from a flapping link to a swapped part.
+- **Subnets**: every subnet in use and the devices in it.
+- **Flows, logs and configurations** of a device on its own page, from FlowDirector, LogDirector and ConfigDirector, and **Monitor ▸ Device logs** for all devices together.
+- **Billing** by 95th percentile or data moved, for listed or tagged interfaces. See [Billing](#billing).
+- **Notes and tags** on devices, and tags on interfaces.
+- **Speed test** in the browser on the shared addresses, without a login. Off until switched on.
+
+### Changing devices
+
+Only from a read-write account, on the platforms that support it, and recorded as an event with your name.
+
+- **Interfaces**: description, shutdown, VLAN of an access port, clear counters.
+- **BGP neighbors**: shut down and bring back.
+- **Reboot** a device, and start a configuration backup in ConfigDirector.
+- **Interface names in DNS**: a name and a PTR record for every interface address, shared out among the nodes. See [The interfaces of the devices](#the-interfaces-of-the-devices).
+- **Interface descriptions** written from LLDP, CDP or DNS. A description somebody typed is never replaced.
+
+### Alerts
+
+- **Rules** for devices, interfaces, transceivers, sensors, routing and BFD sessions, SLA probes, services, ports, Meraki devices, certificates, backups and the nodes themselves, each with its own severity, threshold and delays.
+- **Email and any number of webhooks**, each webhook with the severities it takes.
+- **Acknowledge and silence**, and repeats while nobody has.
+
+### Polling as a cluster
+
+- **Sites**: devices are polled by the nodes of their own gateway, which share them out by how long each takes.
+- **Automatic handover**: when a node goes away, the others poll its devices.
+- **Copies**: a second node keeps the history of every device, so the loss of a node loses no charts.
+
+### High availability
+
+- **One shared address** (IPv4, IPv6 or both) served by every node, so the console and the assistants keep the same address when a node fails or restarts. See [How it works](#how-it-works).
+- **Load spread over the nodes**, with virtual MAC addresses or the nodes' own. Nodes find each other by multicast or a unicast list.
+- **Anycast addresses** announced over BGP (with BFD) or OSPF, and withdrawn by a node that cannot answer. See [Anycast addresses, BGP and OSPF](#anycast-addresses-bgp-and-ospf).
+- **Pause a node** for maintenance; the others take over first.
+
+### Running the cluster
+
+- **Managed from any node**: shared settings and certificates are copied to all of them. See [Clustering](#clustering).
+- **Automatic failover** of the primary role with three or more members.
+- **Updates one node at a time**, uploaded or fetched from GitHub. The first node has to run well before the rest follow, and a failed update is rolled back.
+- **Configuration history**: every change is saved, and can be compared, restored and downloaded.
+- **Scheduler** for backups, pauses, restarts, updates and commands of your own.
+- **Backups of the nodes** over SFTP, to your servers or to each other.
+- **DNS registration** of the nodes and gateways by signed dynamic updates. See [DNS registration](#dns-registration).
+
+### Managing it
+
+- **Web GUI** on every node and on the shared addresses, where one sign-in holds on all nodes, in light, dark or automatic colours, with help for every page and field.
+- **Command line** for the same jobs.
+- **Sign-in** with system accounts, LDAP or Active Directory, Google, Microsoft or any OpenID Connect provider, with read-only accounts and a lockout after failed attempts.
+- **Certificates**: install your own, create a request, or start with the self-signed one.
+- **Node charts, packet capture and log**: on one node or the whole cluster. Captures open in Wireshark.
+- **Network tools** in the right-click menus: ping, traceroute, lookup, scan and whois.
+- **Monitoring by others**: Prometheus metrics, SNMP, syslog forwarding and LLDP.
+- **Troubleshooting bundle** in one download.
+
+### AI assistants (MCP)
+
+- **Ask about** devices, alerts, events, history, flows, logs, configurations and bills over [MCP](https://modelcontextprotocol.io), and with read-write access add, change, move and remove devices. See [MCP tools](#mcp-tools).
+- **Access by address or key**, with an expiry date if you like.
+- **Privacy levels** hide addresses, AS numbers, serial numbers and words of your own from an assistant. See [Privacy levels](#privacy-levels).
+- **Usage**: who asked what, how often and how much. See [MCP usage](#mcp-usage).
+
 ## Contents
 
+- [Features](#features)
 - [What you can monitor](#what-you-can-monitor)
 - [A look around the console](#a-look-around-the-console)
 - [How polling works](#how-polling-works)
