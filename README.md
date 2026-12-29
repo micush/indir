@@ -8,6 +8,27 @@ The screenshots below come from a test install with made-up hosts on `example.ne
 
 ![Dashboard](snaps/dashboard.png)
 
+## Contents
+
+- [Features](#features)
+- [What you can monitor](#what-you-can-monitor)
+- [A look around the console](#a-look-around-the-console)
+- [How polling works](#how-polling-works)
+- [How it works](#how-it-works)
+- [Install, upgrade, uninstall](#install-upgrade-uninstall)
+- [Connecting an assistant](#connecting-an-assistant)
+- [MCP tools](#mcp-tools)
+- [Security](#security)
+- [MCP usage](#mcp-usage)
+- [Privacy levels](#privacy-levels)
+- [Clustering](#clustering)
+- [Anycast addresses, BGP and OSPF](#anycast-addresses-bgp-and-ospf)
+- [Neighbor discovery (LLDP)](#neighbor-discovery-lldp)
+- [DNS registration](#dns-registration)
+- [Configuration file](#configuration-file)
+- [Build from source](#build-from-source)
+- [License](#license)
+
 ## Features
 
 ### Monitoring
@@ -94,27 +115,6 @@ Only from a read-write account, on the platforms that support it, and recorded a
 - **Access by address or key**, with an expiry date if you like.
 - **Privacy levels** hide addresses, AS numbers, serial numbers and words of your own from an assistant. See [Privacy levels](#privacy-levels).
 - **Usage**: who asked what, how often and how much. See [MCP usage](#mcp-usage).
-
-## Contents
-
-- [Features](#features)
-- [What you can monitor](#what-you-can-monitor)
-- [A look around the console](#a-look-around-the-console)
-- [How polling works](#how-polling-works)
-- [How it works](#how-it-works)
-- [Install, upgrade, uninstall](#install-upgrade-uninstall)
-- [Connecting an assistant](#connecting-an-assistant)
-- [MCP tools](#mcp-tools)
-- [Security](#security)
-- [MCP usage](#mcp-usage)
-- [Privacy levels](#privacy-levels)
-- [Clustering](#clustering)
-- [Anycast addresses, BGP and OSPF](#anycast-addresses-bgp-and-ospf)
-- [Neighbor discovery (LLDP)](#neighbor-discovery-lldp)
-- [DNS registration](#dns-registration)
-- [Configuration file](#configuration-file)
-- [Build from source](#build-from-source)
-- [License](#license)
 
 ## What you can monitor
 
