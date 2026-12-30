@@ -50,6 +50,7 @@ The screenshots below come from a test install with made-up hosts on `example.ne
 
 - **Dashboard** of the whole cluster: health, open alerts, throughput, busiest interfaces, CPU and memory, events and a device map. See [A look around the console](#a-look-around-the-console).
 - **Topology**: gateways with their nodes and devices, and Layer 2 and Layer 3 maps drawn from what the polls find, with the traffic on the Layer 2 links and an export to draw.io.
+- **Map**: the gateways on a map of the world, with the number of devices in alert at each and the links between them. See [The map](#the-map).
 - **Search** over everything the cluster knows: addresses, names, routes, neighbors, serial numbers, events, notes and settings.
 - **Charts** you drag back through time, up to 400 days of history. See [How polling works](#how-polling-works).
 - **Events**: what changed on every device, from a flapping link to a swapped part.
@@ -158,6 +159,14 @@ A **device page** has a tab for what it can report: Interfaces, Health (CPU, mem
 A **speed test** can be switched on under **Configure ▸ Settings ▸ Speed Test**: then `https://VIP/speedtest` (and each anycast address) measures the way from a browser to the node that answers, without a login. It is [OpenSpeedTest](https://github.com/openspeedtest/Speed-Test), MIT License.
 
 **Monitor ▸ Alerts** lists the alerts of the whole cluster, no matter which node raised them, and **Monitor ▸ Events** is the log of everything the polls noticed changing. Both show times in your browser's time zone, or in UTC if you untick *Local time*.
+
+### The map
+
+**Topology ▸ Map** shows every gateway at its place in the world. The number in a marker is how many of its devices have an open alert: green with a check mark is none, purple is some that are all still up, red means one is down. Lines join gateways whose devices have a routing session or an LLDP or CDP link with each other, and turn dashed red when it is down. Click a marker for the devices in alert; gateways close together are one marker until you zoom in.
+
+To place a gateway, right-click its circle ▸ **Edit** and type its **Address**. The latitude and longitude are filled in from the town; you can also type them yourself. In the configuration they are `address`, `latitude` and `longitude` of a gateway, shared by the cluster.
+
+Nothing is fetched from the internet and no address is sent anywhere: the outlines ([Natural Earth](https://www.naturalearthdata.com) and the US Census Bureau, public domain) and the list of about 129,000 towns ([GeoNames](https://www.geonames.org), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) are part of the program. The list knows the town, not the street.
 
 ## How polling works
 

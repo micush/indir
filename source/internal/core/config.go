@@ -125,6 +125,12 @@ type GroupConfig struct {
 	// never used them stays readable by older versions.
 	FQDN        string `json:"fqdn,omitempty"`
 	AnycastFQDN string `json:"anycast_fqdn,omitempty"`
+	// Latitude and Longitude (degrees, north and east positive) put the gateway on Topology ▸ Map: both or neither.  Shared.  Pointers,
+	// because 0 is a place.  They change nothing about how the gateway runs.
+	Latitude  *float64 `json:"latitude,omitempty"`
+	Longitude *float64 `json:"longitude,omitempty"`
+	// Address is the postal address of the place, or as much of it as somebody typed; the coordinates come from its town (places.go).  Shared.
+	Address string `json:"address,omitempty"`
 	// Devices are the managed devices this gateway is for, by name (settings.devices): the nodes of the gateway poll them between
 	// them (poller.go).  A device may be on several gateways; then the nodes of all of them share it.  Shared across the cluster.
 	Devices []string `json:"devices,omitempty"`
@@ -334,6 +340,18 @@ func (g *GroupConfig) Validate() error {
 		if n.v != "" && (strings.Contains(n.v, ":") || strings.Contains(n.v, "/") || !validHostname(n.v)) {
 			return fmt.Errorf("%s: %s %q is not a host name (give the name alone, e.g. files.example.com)", pre, n.k, n.v)
 		}
+	}
+	if len(g.Address) > 300 || strings.ContainsFunc(g.Address, unicode.IsControl) {
+		return fmt.Errorf("%s: the address is one line of at most 300 characters", pre)
+	}
+	if (g.Latitude == nil) != (g.Longitude == nil) {
+		return fmt.Errorf("%s: give both the latitude and the longitude, or neither", pre)
+	}
+	if g.Latitude != nil && !(*g.Latitude >= -90 && *g.Latitude <= 90) {
+		return fmt.Errorf("%s: latitude %v must be between -90 and 90 (north is positive)", pre, *g.Latitude)
+	}
+	if g.Longitude != nil && !(*g.Longitude >= -180 && *g.Longitude <= 180) {
+		return fmt.Errorf("%s: longitude %v must be between -180 and 180 (east is positive)", pre, *g.Longitude)
 	}
 	if g.VIP4 == "" && g.VIP6 == "" {
 		return fmt.Errorf("%s: at least one of vip4 or vip6 must be set", pre)

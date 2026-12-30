@@ -584,8 +584,9 @@ const NAV_GROUPS = [
   ["Operate", [["node", "Node"], ["cluster", "Cluster"], ["anycastop", "Anycast"], ["scheduler", "Scheduler"], ["speedtest", "Speed Test"], ["history", "History"], ["updates", "Upgrade"]]],
   ["Monitor", [["events", "Events"], ["logs", "Device logs"], ["mcpusage", "MCP"], ["host", "Node"], ["gateways", "Gateways"], ["nodes", "Cluster"], ["anycaststatus", "Anycast"], ["subnets", "Subnets"], ["alerts", "Alerts"], ["billing", "Billing"], ["capture", "Capture"], ["log", "Log"]]],
 ];
-const TABS = [["dashboard", DASH], ["devices", DEVS], ["topology", TOPO]].concat(NAV_GROUPS.flatMap(([, items]) => items));
-const groupOf = (id) => (id === "dashboard" ? DASH : id === "devices" ? DEVS : id === "topology" ? TOPO : (NAV_GROUPS.find(([, items]) => items.some(([i]) => i === id)) || [null])[0]);
+const TABS = [["dashboard", DASH], ["devices", DEVS], ["topology", TOPO], ["map", "Map"]].concat(NAV_GROUPS.flatMap(([, items]) => items));
+const groupOf = (id) => (id === "dashboard" ? DASH : id === "devices" ? DEVS : id === "topology" || id === "map" ? TOPO : (NAV_GROUPS.find(([, items]) => items.some(([i]) => i === id)) || [null])[0]);
+const onDrawing = () => state.tab === "topology" || state.tab === "map";   // the search box filters what is drawn there
 const bareIP = (a) => (a || "").split("/")[0];
 
 // The gateways listed under Topology: bare address, a status dot, nothing else.
@@ -711,6 +712,7 @@ async function gatewayDevices() {
     try {
       const gs = ((await api("GET", "/api/config", undefined, true)).config || {}).groups || [];
       gatewayDevices.map = Object.fromEntries(gs.map((g) => [g.group_id, g.devices || []]));
+      gatewayDevices.geo = Object.fromEntries(gs.map((g) => [g.group_id, { label: g.name || bareIP(g.vip4) || bareIP(g.vip6) || "gateway " + g.group_id, lat: g.latitude, lon: g.longitude, address: g.address }]));   // for the map
       gatewayDevices.at = Date.now();
     } catch (_) { /* the last lists stay */ }
   }
@@ -744,7 +746,8 @@ function renderTopoNav() {
   const box = root.querySelector('.nav-group[data-group="' + TOPO + '"] .nav-items');
   if (!box) return;
   const here = state.tab === "topology";
-  clear(box).append(...state.topo.list.map((g) => h("button", { type: "button", class: "nav-item", title: g.title, "data-gw": g.id,
+  clear(box).append(h("button", { type: "button", class: "nav-item", "aria-current": state.tab === "map" ? "page" : null, onclick: () => selectTab("map") }, "Map"),
+    ...state.topo.list.map((g) => h("button", { type: "button", class: "nav-item", title: g.title, "data-gw": g.id,
       "aria-current": here && g.id === state.topo.gid ? "page" : null,
       onclick: () => { state.topo.gid = g.id; selectTab("topology"); },
       oncontextmenu: rowMenu([["Rename", () => { state.topo.gid = g.id; state.topo.action = "rename"; selectTab("topology"); }],
@@ -1081,10 +1084,10 @@ function renderTopbar() {
   if (gs && gs.parentNode !== bar) bar.prepend(gs);
   const rows = [];
   const gin = gs && gs.querySelector("input");
-  if (gin) gin.placeholder = state.tab === "topology" ? "Filter devices" : "Search";
-  if (state.tab === "topology") {   // on the map the one search box also filters the devices drawn (search.js sends what is typed to state.topoFilter)
+  if (gin) gin.placeholder = onDrawing() ? "Filter devices" : "Search";
+  if (onDrawing()) {   // on the drawings the one search box also filters the devices drawn (search.js sends what is typed to state.topoFilter)
     if (gin && gin !== document.activeElement && gin.value !== (state.topoFilter || "")) gin.value = state.topoFilter || "";
-    setTimeout(() => focusTopoFilter(state.topo.gid), 0);   // once for each gateway: later redraws of the bar never take the focus from what is being typed
+    if (state.tab === "topology") setTimeout(() => focusTopoFilter(state.topo.gid), 0);   // once for each gateway: later redraws of the bar never take the focus from what is being typed
   } else state.topoFocusGid = null;
   if (state.nodes.length >= 2) {
     const sel = h("select", { id: "node-pick", "aria-label": "Node to configure and monitor", onchange: (e) => setTarget(e.target.value || null) });

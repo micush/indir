@@ -134,8 +134,9 @@ func (s *Service) mapHere() []MapData {
 	return out
 }
 
-// Map asks every node and draws one layer (2 or 3) of one gateway.
-func (s *Service) Map(ctx context.Context, gateway, layer int) MapReply {
+// mapInput asks every node for what the drawings are made of: the inventory with its gateways, the newest of each device, what is
+// left off by a tag or by hand, and the nodes that did not answer.
+func (s *Service) mapInput(ctx context.Context) ([]MapDevice, map[string]MapData, map[string]bool, []NodeError) {
 	devs, _, groups := s.inventory()
 	var list []MapDevice
 	for _, d := range devs {
@@ -184,6 +185,12 @@ func (s *Service) Map(ctx context.Context, gateway, layer int) MapReply {
 	for _, id := range s.mapHidden() {
 		hidden[id] = true
 	}
+	return list, best, hidden, errs
+}
+
+// Map asks every node and draws one layer (2 or 3) of one gateway.
+func (s *Service) Map(ctx context.Context, gateway, layer int) MapReply {
+	list, best, hidden, errs := s.mapInput(ctx)
 	rep := untagged(BuildMap(list, best, gateway, layer), hidden)
 	rep.At, rep.Errors = s.now().Unix(), errs
 	return rep
@@ -616,7 +623,13 @@ type mapBuild struct {
 	nodes   map[string]*MapNode
 }
 
+// anyGateway in place of a gateway's number draws the devices of all of them.
+const anyGateway = -1
+
 func (b *mapBuild) inGateway(name string) bool {
+	if b.gateway == anyGateway {
+		return true
+	}
 	for _, g := range b.info[name].Gateways {
 		if g == b.gateway {
 			return true

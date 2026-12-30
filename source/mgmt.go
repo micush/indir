@@ -199,10 +199,14 @@ func (m *Mgmt) PutConfigBase(dc *core.DaemonConfig, actor, note, base string) er
 	if base != "" && base != core.ConfigBase(cur) {
 		return core.ErrConfigChanged
 	}
+	core.PlaceGateways(cur, dc)
 	if err := checkVIPsNotNodes(cur, dc, m.cl); err != nil {
 		return err
 	}
 	if m.cl.Enabled() {
+		if err := gatewayPlacesNeedNewNodes(cur, dc, m.cl.View().Peers); err != nil {
+			return err
+		}
 		if err := gatewayNamesNeedNewNodes(cur, dc, m.cl.View().Peers); err != nil {
 			return err
 		}
@@ -678,6 +682,43 @@ func gatewayNamesNeedNewNodes(cur, dc *core.DaemonConfig, peers []core.PeerView)
 		if n, err := strconv.Atoi(strings.TrimPrefix(strings.TrimSpace(p.Version), "v")); err == nil && n < gatewayNamesFromVersion {
 			name := core.FirstNonEmpty(p.Hostname, p.Addr)
 			return fmt.Errorf("node %s runs version %d, which drops the VIP FQDN and Anycast FQDN when it shares the settings: update it to version %d or later (Operate ▸ Upgrade), then set the names", name, n, gatewayNamesFromVersion)
+		}
+	}
+	return nil
+}
+
+// gatewayPlacesFromVersion is the first version that keeps a gateway's latitude and longitude when it shares the settings.
+const gatewayPlacesFromVersion = 449
+
+// gatewayPlacesNeedNewNodes is gatewayNamesNeedNewNodes for the coordinates: an older node would drop them from every node.
+func gatewayPlacesNeedNewNodes(cur, dc *core.DaemonConfig, peers []core.PeerView) error {
+	place := func(g core.GroupConfig) string {
+		if g.Latitude == nil || g.Longitude == nil {
+			return g.Address
+		}
+		return fmt.Sprint(*g.Latitude, " ", *g.Longitude, " ", g.Address)
+	}
+	had := map[int]string{}
+	if cur != nil {
+		for _, g := range cur.Groups {
+			had[g.GroupID] = place(g)
+		}
+	}
+	changed := false
+	for _, g := range dc.Groups {
+		if p := place(g); p != "" && p != had[g.GroupID] {
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	for _, p := range peers {
+		if p.Self || p.Version == "" {
+			continue
+		}
+		if n, err := strconv.Atoi(strings.TrimPrefix(strings.TrimSpace(p.Version), "v")); err == nil && n < gatewayPlacesFromVersion {
+			return fmt.Errorf("node %s runs version %d, which drops the address and the coordinates of a gateway when it shares the settings: update it to version %d or later (Operate ▸ Upgrade), then set them", core.FirstNonEmpty(p.Hostname, p.Addr), n, gatewayPlacesFromVersion)
 		}
 	}
 	return nil

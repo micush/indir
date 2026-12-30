@@ -139,6 +139,30 @@ func (w *WebServer) handleNMSMap(rw http.ResponseWriter, r *http.Request, s *Ses
 	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": nms.Svc.Map(ctx, gateway, n)})
 }
 
+// GET /api/places?q=ADDRESS: the towns an address may be in, with their coordinates, from the program's own list (core/places.go).
+func (w *WebServer) handlePlaces(rw http.ResponseWriter, r *http.Request, s *Session) {
+	q := r.URL.Query().Get("q")
+	if len(q) > 300 {
+		core.JsonError(rw, http.StatusBadRequest, "q= is an address of at most 300 characters")
+		return
+	}
+	out := []map[string]any{}
+	for _, p := range core.FindPlaces(q, 5) {
+		out = append(out, map[string]any{"label": p.Label(), "latitude": p.Lat, "longitude": p.Lon})
+	}
+	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": out})
+}
+
+// GET /api/nms/sitemap: the lines between the gateways on Topology ▸ Map (nms/sitemap.go).
+func (w *WebServer) handleNMSSiteMap(rw http.ResponseWriter, r *http.Request, s *Session) {
+	if !w.nmsGate(rw) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": nms.Svc.SiteMap(ctx)})
+}
+
 // GET /api/nms/billing: every bill for a period, or one bill (bill=ID) with the chart of its five-minute slots.
 func (w *WebServer) handleNMSBilling(rw http.ResponseWriter, r *http.Request, s *Session) {
 	if !w.nmsGate(rw) {

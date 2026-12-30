@@ -83,7 +83,7 @@ func TestEveryPageHasHelp(t *testing.T) {
 	topics := helpTopics(t)
 	nav := regexp.MustCompile(`\["([a-z_]+)", "[A-Za-z ]+"\]`).FindAllStringSubmatch(
 		app[strings.Index(app, "const NAV_GROUPS"):strings.Index(app, "const TABS")], -1)
-	ids := []string{"dashboard", "devices", "topology"} // the Dashboard, Devices and Topology are menu entries of their own, above the groups
+	ids := []string{"dashboard", "devices", "topology", "map"} // the Dashboard, Devices and Topology are menu entries of their own, above the groups
 	for _, m := range nav {
 		ids = append(ids, m[1])
 	}

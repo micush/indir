@@ -357,7 +357,7 @@ VIEWS.devices = (() => {
     const tbody = h("tbody", {}), cards = h("div", { class: "devcards" });
     countEl = h("span", { class: "policy-count muted" }, "");
     const STATUS_WORDS = { ok: "up answering ok", warn: "degraded partly warn", bad: "down not answering bad", none: "not polled", orphan: "no poller", off: "disabled off" };
-    const hay = (r) => [r.snap && r.snap.peers_down ? "session down" : "", r.pin ? "pinned" : "", r.name, r.platform, platformName(r.platform), r.address, ...(r.tags || []), (STATUS_WORDS[NMS.statusOf(r)] || ""), NMS.deviceMarks(NMS.statusOf(r), alerting[r.name]), r.snap && r.snap.detail].filter(Boolean).join(" ").toLowerCase();
+    const hay = (r) => [r.snap && r.snap.peers_down ? "session down" : "", r.pin ? "pinned" : "", r.name, r.platform, platformName(r.platform), r.address, ...(r.gateways || []).map((g) => gwName(g)), ...(r.tags || []), (STATUS_WORDS[NMS.statusOf(r)] || ""), NMS.deviceMarks(NMS.statusOf(r), alerting[r.name]), r.snap && r.snap.detail].filter(Boolean).join(" ").toLowerCase();
     const bar = (label, v) => h("div", { class: "dc-bar" }, h("span", { class: "dc-bl" }, label),
       h("span", { class: "dc-track" }, (() => { const f = h("span", { class: "dc-fill " + (v == null || v < 0 ? "" : v >= 90 ? "g-bad" : v >= 75 ? "g-warn" : "g-ok") }); f.style.width = (v == null || v < 0 ? 0 : Math.min(100, Math.max(2, v))) + "%"; return f; })()),
       h("span", { class: "dc-bv" }, v == null || v < 0 ? "–" : NMS.pct(v)));

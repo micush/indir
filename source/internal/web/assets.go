@@ -30,7 +30,8 @@ const keepForGood = "private, max-age=31536000, immutable"
 // what the page's own links look like in index.html and in the scripts
 var (
 	assetLinkRE = regexp.MustCompile(`(src|href)="(/(?:app/[a-z_]+\.js|style\.css))"`)
-	helpMark    = []byte("@@HELP@@") // core.js: where the help is loaded from, the first time it is opened
+	helpMark    = []byte("@@HELP@@")  // core.js: where the help is loaded from, the first time it is opened
+	worldMark   = []byte("@@WORLD@@") // sitemap.js: likewise the outlines of the map
 	buildMark   = []byte("@@BUILD@@")
 )
 
@@ -49,6 +50,7 @@ var assets = sync.OnceValue(func() map[string]*asset {
 	out := map[string]*asset{}
 	read := func(name string) []byte { b, _ := fs.ReadFile(WebFS, "webui/"+name); return b }
 	out["/help.js"] = newAsset(js, read("help.js"))
+	out["/worldmap.js"] = newAsset(js, read("worldmap.js"))
 	out["/style.css"] = newAsset(css, read("style.css"))
 	es, _ := fs.ReadDir(WebFS, "webui/app")
 	for _, e := range es {
@@ -59,6 +61,7 @@ var assets = sync.OnceValue(func() map[string]*asset {
 		// (see checkBuild in app/core.js)
 		b := bytes.ReplaceAll(read("app/"+e.Name()), buildMark, []byte(core.Version()))
 		b = bytes.ReplaceAll(b, helpMark, []byte("/help.js?v="+out["/help.js"].ver))
+		b = bytes.ReplaceAll(b, worldMark, []byte("/worldmap.js?v="+out["/worldmap.js"].ver))
 		out["/app/"+e.Name()] = newAsset(js, b)
 	}
 	out["/"] = newAsset(html, assetLinkRE.ReplaceAllFunc(read("index.html"), func(m []byte) []byte {
@@ -72,7 +75,7 @@ var assets = sync.OnceValue(func() map[string]*asset {
 	return out
 })
 
-// serveAsset answers GET /, /app/{file}, /style.css and /help.js.
+// serveAsset answers GET /, /app/{file}, /style.css, /help.js and /worldmap.js.
 func serveAsset(rw http.ResponseWriter, r *http.Request) {
 	a := assets()[r.URL.Path]
 	if a == nil {

@@ -12,7 +12,7 @@ const GSearch = (() => {
     route: "Route", routing: "Routing", inventory: "Inventory", probe: "SLA probe", mac: "MAC address", arp: "ARP / neighbor", client: "Wireless client", accesspoint: "Access point", vlan: "VLAN", event: "Event", note: "Note", setting: "Setting" };
   const PAGE = { cfg_general: "Configure ▸ Settings", cfg_groups: "Configure ▸ Gateways", cfg_mcp: "Configure ▸ MCP", cfg_privacy: "Configure ▸ Privacy",
     cfg_devices: "Configure ▸ Devices", cfg_web: "Configure ▸ Web GUI", cfg_monitoring: "Configure ▸ Monitoring", cfg_alerts: "Configure ▸ Alerts", cfg_billing: "Configure ▸ Billing",
-    cfg_backup: "Configure ▸ Backup", anycast: "Configure ▸ Anycast", nodes: "Monitor ▸ Cluster", topology: "Topology" };
+    cfg_backup: "Configure ▸ Backup", anycast: "Configure ▸ Anycast", nodes: "Monitor ▸ Cluster", topology: "Topology", map: "Topology ▸ Map" };
   let root = null, input, list, seq = 0, timer = 0, hits = [], cur = -1, showAll = false, lastQ = "", info = "";
 
   function el() {
@@ -23,7 +23,7 @@ const GSearch = (() => {
     root = h("div", { class: "tbrow gsearch", id: "gsearch" }, input, list);
     input.addEventListener("input", () => {
       // on the map the box is only a filter of the devices drawn; everywhere else it searches
-      if (state.tab === "topology") { clearTimeout(timer); hits = []; info = ""; close(); state.topoFilter = input.value; if (state.onTopoFilter) state.onTopoFilter(); return; }
+      if (onDrawing()) { clearTimeout(timer); hits = []; info = ""; close(); state.topoFilter = input.value; if (state.onTopoFilter) state.onTopoFilter(); return; }
       clearTimeout(timer); timer = setTimeout(run, DEBOUNCE_MS);
     });
     input.addEventListener("focus", () => { if (hits.length || info) open(); });
@@ -90,7 +90,7 @@ const GSearch = (() => {
     const c = list.querySelector(".gs-item.cur");
     if (c) { c.scrollIntoView({ block: "nearest" }); input.setAttribute("aria-activedescendant", c.id); }
   }
-  function open() { if (!list || state.tab === "topology") return; list.hidden = false; input.setAttribute("aria-expanded", "true"); }
+  function open() { if (!list || onDrawing()) return; list.hidden = false; input.setAttribute("aria-expanded", "true"); }
   function close() { if (!list) return; list.hidden = true; input.setAttribute("aria-expanded", "false"); }
 
   function key(e) {
@@ -99,11 +99,11 @@ const GSearch = (() => {
     else if (e.key === "ArrowUp" && n) { e.preventDefault(); cur = (cur - 1 + n) % n; mark(); }
     else if (e.key === "Enter") {
       e.preventDefault(); clearTimeout(timer);
-      if (state.tab === "topology") return;   // a filter: nothing to open
+      if (onDrawing()) return;   // a filter: nothing to open
       if (input.value.trim() !== lastQ) { run(); return; }
       const shown = showAll ? hits : hits.slice(0, FIRST);
       if (shown[cur]) go(shown[cur]);
-    } else if (e.key === "Escape") { if (!list.hidden) close(); else { input.value = ""; lastQ = ""; hits = []; info = ""; if (state.tab === "topology") { state.topoFilter = ""; if (state.onTopoFilter) state.onTopoFilter(); } } }
+    } else if (e.key === "Escape") { if (!list.hidden) close(); else { input.value = ""; lastQ = ""; hits = []; info = ""; if (onDrawing()) { state.topoFilter = ""; if (state.onTopoFilter) state.onTopoFilter(); } } }
   }
 
   // go: the page the hit was found on, then the row or field it came from

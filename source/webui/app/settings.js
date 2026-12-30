@@ -9,6 +9,9 @@ const GROUP_FIELDS = [
   { k: "interface", l: "Interface", t: "text" },
   { shared: true, k: "fqdn", l: "VIP FQDN", t: "text", hint: "Optional, e.g. vip.example.com." },
   { shared: true, k: "anycast_fqdn", l: "Anycast FQDN", t: "text", hint: "Optional, e.g. any.example.com." },
+  { shared: true, k: "address", l: "Address", t: "text", hint: "Its town gives the coordinates." },
+  { shared: true, k: "latitude", l: "Latitude", t: "degrees", min: -90, max: 90, hint: "South is negative." },
+  { shared: true, k: "longitude", l: "Longitude", t: "degrees", min: -180, max: 180, hint: "West is negative." },
   { shared: true, k: "vip4", l: "IPv4 VIP/prefix", t: "text", hint: "e.g. 10.0.0.1/24 — empty to disable" },
   { shared: true, k: "vip6", l: "IPv6 VIP/prefix", t: "text", hint: "e.g. 2001:db8::1/64 — empty to disable" },
   { shared: true, k: "more_vip4", l: "More IPv4 addresses", t: "rows", rows: "morevip4", wide: true, hint: "Same subnet, one per row." },
@@ -899,6 +902,10 @@ function fieldset(specs, obj, asCards) {
       input = h("input", { type: "password", autocomplete: "new-password", spellcheck: "false" });
       input.value = v == null ? "" : v;
       get = () => input.value.trim();
+    } else if (f.t === "degrees") {   // empty is not set: 0 is a place
+      input = h("input", { type: "number", step: "any", min: f.min, max: f.max });
+      input.value = v == null ? "" : v;
+      get = () => (input.value === "" ? null : Number(input.value));
     } else if (f.t === "int" || f.t === "float") {
       input = h("input", { type: "number", step: f.t === "float" ? "any" : "1", min: f.min, max: f.max });
       input.value = v == null || v === "" || (v === 0 && f.def != null && (f.min > 0 || f.zeroDef)) ? (f.def == null ? "" : f.def) : v;   // empty or "the default" is shown as the default itself

@@ -1,5 +1,24 @@
 # Changelog
 
+## [v449] - 2026-12-30 — Topology: a map of the gateways
+
+### Added
+- **Topology ▸ Map**: every gateway on a map of the world, with the number of its devices in alert (green none, purple all still up, red one is down) and lines for the routing sessions and LLDP or CDP links between them. Point for details, click for the devices in alert, wheel and drag to look around; gateways close together are one marker. The outlines are part of the program.
+- A gateway has an **Address**, a **Latitude** and a **Longitude** (all optional, shared by the cluster; Edit gateway and Configure ▸ Gateways). The coordinates are filled in from the town of the address, looked up in a list the program carries (GeoNames, CC BY 4.0): no address leaves the network. Changing them does not restart the gateway.
+- API: `GET /api/nms/sitemap` (the lines) and `GET /api/places?q=` (the towns an address may be in).
+- The filter of the Devices page finds devices by the name of their gateway.
+
+### Changed
+- An address or coordinates can be saved once every node of the cluster runs this version: an older node would drop them.
+- The program is about 2 MB larger.
+
+### Verified
+- Tests: the lines (both ends of a session, one end gone, partly down, one address on several devices, hidden devices), the coordinates (limits, 0 is a place, shared with the cluster, older nodes), 21 postal addresses from 9 countries.
+- A running daemon with 8 gateways and devices that do not answer, in Chrome, dark and light: numbers, card, list, splitting, dragging, zoom, filter, and placing a gateway by its address.
+
+### Not verified
+- Lines from real routing sessions of devices (made up in the browser test, from fixtures in the tests), a cluster of several nodes, hundreds of devices, and Firefox.
+
 ## [v448] - 2026-12-29 — MCP: tshoot, what happened to a device
 
 ### Added

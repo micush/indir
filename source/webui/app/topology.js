@@ -1114,6 +1114,21 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
       return null;
     }, "Rename");
   }
+  // degrees typed by hand: null when empty, NaN when it is no place
+  const degrees = (s, most) => { const x = String(s || "").trim(); if (!x) return null; const n = /^[-+]?\d+([.,]\d+)?$/.test(x) ? Number(x.replace(",", ".")) : NaN; return Math.abs(n) <= most ? n : NaN; };
+  // the town of the address gives the coordinates; which town was taken is said under the field
+  async function findPlace(els, note) {
+    const q = els.place.value.trim();
+    note("place", "");
+    if (!q) return;
+    try {
+      const l = (await api("GET", "/api/places?q=" + encodeURIComponent(q.slice(0, 300)), undefined, true)).data || [];
+      if (els.place.value.trim() !== q) return;   // changed meanwhile
+      if (!l.length) { note("place", "No town found. Add the town and country."); return; }
+      els.lat.value = l[0].latitude; els.lon.value = l[0].longitude;
+      note("place", l[0].label);
+    } catch (e) { note("place", e.message); }
+  }
   function gatewayForm(g) {
     const base = g || groups()[0];
     form(g ? "Edit gateway" : "New gateway", [
@@ -1126,6 +1141,9 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
       { k: "more4", l: "More IPv4 addresses", v: g ? (g.more_vip4 || []).join(", ") : "", ph: "optional, same subnet: 10.0.0.2, 10.0.0.3" },
       { k: "more6", l: "More IPv6 addresses", v: g ? (g.more_vip6 || []).join(", ") : "", ph: "optional, same subnet: 2001:db8::2" },
       { k: "iface", l: "Listening interface", v: g ? g.interface : (base ? base.interface : "eth0") },
+      { k: "place", l: "Address", v: g ? g.address || "" : "", ph: "optional, street, town, country", hint: "For the map.", wide: true, on: findPlace },
+      { k: "lat", l: "Latitude", v: g && g.latitude != null ? String(g.latitude) : "", ph: "optional, 42.70", hint: "South is negative." },
+      { k: "lon", l: "Longitude", v: g && g.longitude != null ? String(g.longitude) : "", ph: "optional, 23.32", hint: "West is negative." },
     ], (v) => {
       if ((v.name || "").length > 40) return "The name can be at most 40 characters.";
       if ([v.fqdn, v.afqdn].some((n) => n && !/^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\.?$/.test(n.trim()))) return "A name is a host name alone, e.g. vip.example.com.";
@@ -1133,6 +1151,10 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
       if (v.vip4 && !/^\d+\.\d+\.\d+\.\d+\/\d+$/.test(v.vip4)) return "The IPv4 address needs a prefix length, e.g. 10.0.0.1/24.";
       if (v.vip6 && !(v.vip6.includes(":") && /^[0-9a-fA-F:.]+\/\d+$/.test(v.vip6))) return "The IPv6 address needs a prefix length, e.g. 2001:db8::1/64.";
       if (!v.iface) return "Choose the network interface the gateway runs on.";
+      const lat = degrees(v.lat, 90), lon = degrees(v.lon, 180);
+      if (Number.isNaN(lat)) return "The latitude is a number of degrees from -90 to 90, e.g. 42.70.";
+      if (Number.isNaN(lon)) return "The longitude is a number of degrees from -180 to 180, e.g. 23.32.";
+      if ((lat == null) !== (lon == null)) return "Give both the latitude and the longitude, or neither.";
       const more4 = (v.more4 || "").split(/[\s,;]+/).filter(Boolean), more6 = (v.more6 || "").split(/[\s,;]+/).filter(Boolean);
       if (more4.some((a) => !/^\d+\.\d+\.\d+\.\d+$/.test(a))) return "More IPv4 addresses are plain addresses without a prefix, e.g. 10.0.0.2, 10.0.0.3.";
       if (more6.some((a) => !a.includes(":") || !/^[0-9a-fA-F:.]+$/.test(a))) return "More IPv6 addresses are plain addresses without a prefix, e.g. 2001:db8::2.";
@@ -1146,6 +1168,8 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
         if (more4.length) g.more_vip4 = more4; else delete g.more_vip4;
         if (more6.length) g.more_vip6 = more6; else delete g.more_vip6;
         if (v.name.trim()) g.name = v.name.trim(); else delete g.name;
+        if (v.place.trim()) g.address = v.place.trim(); else delete g.address;
+        if (lat == null) { delete g.latitude; delete g.longitude; } else { g.latitude = lat; g.longitude = lon; }
         if ((v.fqdn || "").trim()) g.fqdn = v.fqdn.trim().toLowerCase(); else delete g.fqdn;
         if ((v.afqdn || "").trim()) g.anycast_fqdn = v.afqdn.trim().toLowerCase(); else delete g.anycast_fqdn;
         return null;
@@ -1153,7 +1177,7 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
       const id = Number(v.id);
       if (!(id >= 1 && id <= 255) || groups().some((x) => x.group_id === id)) return "Pick an unused group number between 1 and 255.";
       const gkey = [...crypto.getRandomValues(new Uint8Array(16))].map((x) => x.toString(16).padStart(2, "0")).join("");   // a new gateway starts with a random key, as the daemon's own add does
-      groups().push({ ...(v.name.trim() ? { name: v.name.trim() } : {}), ...((v.fqdn || "").trim() ? { fqdn: v.fqdn.trim().toLowerCase() } : {}), ...((v.afqdn || "").trim() ? { anycast_fqdn: v.afqdn.trim().toLowerCase() } : {}), group_id: id, interface: v.iface, vip4: v.vip4, vip6: v.vip6, ...(more4.length ? { more_vip4: more4 } : {}), ...(more6.length ? { more_vip6: more6 } : {}), real_macs: true, key: gkey });
+      groups().push({ ...(v.name.trim() ? { name: v.name.trim() } : {}), ...((v.fqdn || "").trim() ? { fqdn: v.fqdn.trim().toLowerCase() } : {}), ...((v.afqdn || "").trim() ? { anycast_fqdn: v.afqdn.trim().toLowerCase() } : {}), group_id: id, interface: v.iface, vip4: v.vip4, vip6: v.vip6, ...(more4.length ? { more_vip4: more4 } : {}), ...(more6.length ? { more_vip6: more6 } : {}), real_macs: true, key: gkey, ...(v.place.trim() ? { address: v.place.trim() } : {}), ...(lat == null ? {} : { latitude: lat, longitude: lon }) });
       setGid(id); cv.sel = { kind: "gw" };
       // the first gateway also gets the one MCP key (Configure ▸ MCP shows it)
       const st = (cv.cfg.settings = cv.cfg.settings || {});
@@ -1315,6 +1339,7 @@ const membersText = (ms) => "Serving nodes: " + (ms.length || "none yet");   // 
       load().then(() => {
         cv.loaded = true; refresh(); poll().catch(() => {});
         if (state.topo.action === "new") { state.topo.action = null; gatewayForm(null); }
+        else if (state.topo.action === "edit") { state.topo.action = null; const g = curGroup(); if (g) gatewayForm(g); }
         else if (state.topo.action === "rename") { state.topo.action = null; const g = curGroup(); if (g) renameGateway(g); }
         else if (state.topo.action === "delete") { state.topo.action = null; if (curGroup()) { cv.sel = { kind: "gw" }; delSel(); } }
       })

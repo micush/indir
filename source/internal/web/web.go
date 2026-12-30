@@ -391,6 +391,7 @@ func (w *WebServer) Handler() http.Handler {
 	mux.HandleFunc("GET /{$}", serveAsset)
 	mux.HandleFunc("GET /app/{file}", serveAsset)
 	mux.HandleFunc("GET /help.js", serveAsset)
+	mux.HandleFunc("GET /worldmap.js", serveAsset)
 	mux.HandleFunc("GET /metrics", w.HandleMetrics)
 	mux.HandleFunc("/mcp", w.serveMCP) // the address decides (settings.mcp_acl); on a gateway address the MCP listener serves it (mcplisten.go), here only on the node's own
 	mux.HandleFunc("GET /api/metrics/dashboard.json", w.authed(w.handleMetricsFile("grafana-dashboard.json", "application/json", "indir-grafana-dashboard.json")))
@@ -412,6 +413,8 @@ func (w *WebServer) Handler() http.Handler {
 	mux.HandleFunc("GET /api/nms/throughput", w.authed(w.handleNMSThroughput))
 	mux.HandleFunc("GET /api/nms/fleet", w.authed(w.handleNMSFleet))
 	mux.HandleFunc("GET /api/nms/map", w.authed(w.handleNMSMap))
+	mux.HandleFunc("GET /api/places", w.authed(w.handlePlaces))
+	mux.HandleFunc("GET /api/nms/sitemap", w.authed(w.handleNMSSiteMap))
 	mux.HandleFunc("GET /api/nms/inventory", w.authed(w.handleNMSInventory))
 	mux.HandleFunc("POST /api/nms/inventory", w.authed(w.handleNMSInventoryChange))
 	mux.HandleFunc("POST /api/nms/import", w.authed(w.handleNMSImport))
