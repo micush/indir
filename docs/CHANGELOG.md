@@ -1,5 +1,18 @@
 # Changelog
 
+## [v448] - 2026-12-29 — MCP: tshoot, what happened to a device
+
+### Added
+- MCP tool `tshoot` (read-only and read-write callers): give a device, or an alert, and get one timeline around that moment: events, alerts, log messages of warning or worse and those that say something was done, and configuration changes, of the device and of the devices connected to it (LLDP, CDP, routing sessions). With it: the device's state and notes, routing sessions down, the configuration changes line by line, traffic and health against the same time before, and the other devices with problems in the window. What could not be read is named under `missing`.
+- README ▸ Finding out what happened; help on Configure ▸ MCP.
+
+### Verified
+- Tests: the timeline and its order, repeated messages, the connected devices, configuration changes of a neighbor, an alert's device and time, wrong arguments, parts that do not answer, a timeline and a diff that are too long.
+- A running indir with a running LogDirector and ConfigDirector: a configuration change, 300 lines of noise, a session dropping and the device going down came back in one answer in under 0.1 s; a read-only strict key got no configurations and no addresses; public addresses and secrets are hidden as in nms_logs and nms_configs.
+
+### Not verified
+- With a running FlowDirector (its answers are made up in the tests), with LLDP neighbors of a real device, and on a cluster of several nodes and hundreds of devices.
+
 ## [v447] - 2026-12-29 — Contents first in the README
 
 ### Changed

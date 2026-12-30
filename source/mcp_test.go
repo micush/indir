@@ -170,7 +170,7 @@ func requireGateTools(t *testing.T, post func(string, ...string) (int, map[strin
 	t.Helper()
 	_, m := post(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, hdr...)
 	have := toolNames(t, m)
-	for _, want := range []string{"list_nodes", "get_topology", "get_host_stats", "nms_devices", "nms_device", "nms_history", "nms_events"} {
+	for _, want := range []string{"list_nodes", "get_topology", "get_host_stats", "nms_devices", "nms_device", "nms_history", "nms_events", "tshoot"} {
 		if !core.ContainsStr(have, want) {
 			t.Errorf("%s is not offered: %v", want, have)
 		}
@@ -184,7 +184,7 @@ func requireGateTools(t *testing.T, post func(string, ...string) (int, map[strin
 		}
 	}
 	for _, name := range have {
-		if strings.HasPrefix(name, "nms_") || name == "list_nodes" || name == "get_topology" || name == "get_host_stats" {
+		if strings.HasPrefix(name, "nms_") || name == "list_nodes" || name == "get_topology" || name == "get_host_stats" || name == "tshoot" {
 			continue
 		}
 		t.Errorf("unexpected tool %s", name)

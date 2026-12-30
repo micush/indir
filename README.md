@@ -111,6 +111,7 @@ Only from a read-write account, on the platforms that support it, and recorded a
 
 ### AI assistants (MCP)
 
+- **Ask what happened** to a device, and get one timeline of events, alerts, logs, configuration changes and traffic. See [Finding out what happened](#finding-out-what-happened).
 - **Ask about** devices, alerts, events, history, flows, logs, configurations and bills over [MCP](https://modelcontextprotocol.io), and with read-write access add, change, move and remove devices. See [MCP tools](#mcp-tools).
 - **Access by address or key**, with an expiry date if you like.
 - **Privacy levels** hide addresses, AS numbers, serial numbers and words of your own from an assistant. See [Privacy levels](#privacy-levels).
@@ -225,6 +226,7 @@ The endpoint speaks MCP over streamable HTTP with JSON answers (protocol version
 | Tool | What it does |
 |---|---|
 | `list_nodes`, `get_topology` | the cluster: the nodes (reachable, paused, primary, version, update state) and the gateways with their active node and anycast addresses |
+| `tshoot` | what happened to a device around a moment, in one answer: a timeline of events, alerts, log messages and configuration changes of the device and the devices connected to it, its state now, traffic and health against the time before, and which other devices had problems then. See [Finding out what happened](#finding-out-what-happened) |
 | `nms_devices` | the devices the cluster polls: status, poller and copy, last poll, CPU, memory, routing sessions up and down; filter by words or status |
 | `nms_device` | one device's last poll: facts, interfaces with their current rates, health, LLDP/CDP neighbors, BGP/OSPF/BFD sessions, SLA probes, inventory, routes |
 | `nms_history` | one device's interface, health, sensor or probe figures over a range (15m to 365d) |
@@ -235,6 +237,24 @@ The endpoint speaks MCP over streamable HTTP with JSON answers (protocol version
 | `get_host_stats` | the machine under every node, as Monitor ▸ Host shows it: CPU, cores, load, memory, swap, disk I/O, filesystems and interfaces now, and the average and peak of CPU and memory over a range (15m to 30d) |
 
 An MCP caller reads the polled devices, the state of the cluster and the nodes' host statistics; a caller with **rw** access (a single address, or a key with rw) can also add, change, move and remove devices. Each change is checked and saved like one made on Configure ▸ Devices, recorded in the configuration history under the caller's name and copied to every node, and each write tool takes `dry_run`. A device names a login made in the GUI: logins and their passwords cannot be read or set over MCP. There's no other tool for indir's own configuration, the GUI's API, alerts, the scheduler, updates, LLDP, the log, users, backups or cluster tokens. No tool takes a `node` either: the node that serves the endpoint answers (for `get_host_stats` it asks every other node for its own figures), and a `node` argument is refused. An administrator reads those things in the GUI or the CLI.
+
+### Finding out what happened
+
+`tshoot` answers "what happened to this device?" with one call, so the assistant doesn't have to ask ten questions and line up the times itself. It takes a `device`, or an `alert` from `nms_alerts`, whose device and time it then uses.
+
+| Argument | Meaning |
+|---|---|
+| `device` or `alert` | the device's name, or an alert's id |
+| `at` | the moment, in UTC (`2026-12-29 14:05`); now, or when the alert opened, unless given |
+| `before`, `after` | minutes to look at around it: 60 and 15 unless given, up to 1440 |
+| `max` | lines of the timeline, 200 unless given; the least severe go first |
+
+- **Logs** are the messages of warning or worse, and the milder ones that say something was done (a configuration, a restart, a link or a neighbor changing). A message that repeats is one line with a count.
+- **Configuration changes** are shown line by line. ConfigDirector sees a change at its next backup, so the answer says between which two times it was made. The connected devices' changes are shown too, for up to six of them.
+- **Connected devices** are the ones seen by LLDP or CDP, or that hold a routing session with the device.
+- **What couldn't be read is named** under `missing`: a node that didn't answer, no LogDirector in the inventory, or configurations, which a read-only caller doesn't get.
+
+It only reads, and it gives each caller what that caller may see. Logs, traffic and configurations need a LogDirector, a FlowDirector and a ConfigDirector in the inventory.
 
 ## Security
 
