@@ -2,15 +2,13 @@
 // InsightDirector web GUI: Topology ▸ Map.
 //
 // Every gateway that has coordinates (Edit gateway ▸ Latitude, Longitude) is a round marker on a map of the world.  Its number is how
-// many of its devices have an open alert; the lines are the links between the gateways (GET /api/nms/sitemap).  The outlines are a
-// file of indir's own (worldmap.js, loaded the first time): nothing is fetched from anywhere else.
+// many of its devices have an open alert.  The outlines are a file of indir's own (worldmap.js, loaded the first time): nothing is fetched from anywhere else.
 VIEWS.map = (() => {
   const SRC = "@@WORLD@@";
   const NS = "http://www.w3.org/2000/svg";
   const JOIN = 40;            // markers closer than this (pixels) are one
   const K_MAX = 8;            // pixels per unit of the outlines, zoomed in all the way
   const K_ALONE = 0.8;        // one gateway: its part of the world, not its street
-  const LINKS_EVERY = 30000;
   let loading = null;
   const loadWorld = () => (loading = loading || new Promise((done, failed) => {
     if (typeof WORLD_MAP !== "undefined") { done(); return; }
@@ -36,12 +34,11 @@ VIEWS.map = (() => {
   };
   const plural = (n, one) => n + " " + one + (n === 1 ? "" : "s");
   const ago = (t) => { const s = Math.max(0, Math.floor(Date.now() / 1000 - t)); return s < 90 ? "just now" : s < 5400 ? Math.round(s / 60) + " min" : s < 129600 ? Math.round(s / 3600) + " h" : Math.round(s / 86400) + " days"; };
-  const rate = (b) => { let i = 0; while (b >= 1000 && i < 4) { b /= 1000; i++; } return (b >= 100 || i === 0 ? Math.round(b) : b.toFixed(1)) + " " + ["b/s", "kb/s", "Mb/s", "Gb/s", "Tb/s"][i]; };
 
   let ui = null;                    // the page's elements, while it is shown
   let fitted = true;                // the window shows every gateway: it is kept so when the page changes size
   let view = null;                  // { x, y, k }: the middle of the window in units, pixels per unit; kept while the GUI is open
-  let sites = [], unplaced = [], links = [], linksAt = 0, linksErr = "", ready = false, picked = null, hover = null;
+  let sites = [], unplaced = [], ready = false, picked = null, hover = null;
 
   // ── what is where ──
   function gather(gws, rows, alerts) {
@@ -116,38 +113,15 @@ VIEWS.map = (() => {
   const splits = (list) => { let d = 0; for (const a of list) for (const b of list) d = Math.max(d, Math.hypot(a.x - b.x, a.y - b.y)); return d * K_MAX > JOIN * 1.2; };
 
   // ── drawing ──
-  const RANK = { ok: 0, warn: 1, bad: 2 };
-  function lines(ms) {
-    const of = new Map();
-    for (const m of ms) for (const p of m.list) of.set(p.id, m);
-    const by = new Map();
-    for (const l of links) {
-      const a = of.get(l.a), b = of.get(l.b);
-      if (!a || !b || a === b) continue;
-      const flip = a.key > b.key, key = flip ? b.key + "|" + a.key : a.key + "|" + b.key;
-      const e = by.get(key) || { key, a: flip ? b : a, b: flip ? a : b, states: [], parts: [] };
-      e.states.push(l.state); e.parts.push(l);
-      by.set(key, e);
-    }
-    return [...by.values()].map((e) => ({ ...e, state: e.states.every((s) => s === "bad") ? "bad" : e.states.some((s) => s !== "ok") ? "warn" : "ok" }))
-      .sort((x, y) => RANK[x.state] - RANK[y.state]);   // what is down is drawn over the others
-  }
-  function curve(a, b) {   // bent to the north, more the longer it is
-    const at = (t) => ({ x: (1 - t) * (1 - t) * a.x + 2 * t * (1 - t) * cx + t * t * b.x, y: (1 - t) * (1 - t) * a.y + 2 * t * (1 - t) * cy + t * t * b.y });
-    const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1, lift = Math.min(90, d * 0.16), sg = dx >= 0 ? 1 : -1;
-    const cx = (a.x + b.x) / 2 + sg * dy / d * lift, cy = (a.y + b.y) / 2 - sg * dx / d * lift;
-    return { d: `M${a.x.toFixed(1)} ${a.y.toFixed(1)}Q${cx.toFixed(1)} ${cy.toFixed(1)} ${b.x.toFixed(1)} ${b.y.toFixed(1)}`, dots: Array.from({ length: Math.min(400, Math.ceil(d / 12)) }, (_, i, n = Math.min(400, Math.ceil(d / 12))) => at((i + 0.5) / n)) };
-  }
-  // the name goes right of the marker, or left, below or above where that is free: of lines too, if it can be
-  function labels(ms, s, dots) {
+  // the name goes right of the marker, or left, below or above where that is free
+  function labels(ms, s) {
     const taken = ms.map((m) => ({ x0: m.x - m.r - 4, x1: m.x + m.r + 4, y0: m.y - m.r - 4, y1: m.y + m.r + 4 }));
     for (const m of ms) {
       const w = nameOf(m.list).length * 7.4 + 4, g = m.r + 9;
       const at = [{ x: m.x + g, y: m.y + 4.5, an: "start", x0: m.x + g }, { x: m.x - g, y: m.y + 4.5, an: "end", x0: m.x - g - w }, { x: m.x, y: m.y + m.r + 20, an: "middle", x0: m.x - w / 2 }, { x: m.x, y: m.y - m.r - 11, an: "middle", x0: m.x - w / 2 }];
       const box = (p) => ({ x0: p.x0, x1: p.x0 + w, y0: p.y - 13, y1: p.y + 5 });
       const free = (b) => b.x0 > 2 && b.x1 < s.w - 2 && b.y0 > 2 && b.y1 < s.h - 2 && !taken.some((t) => b.x0 < t.x1 && b.x1 > t.x0 && b.y0 < t.y1 && b.y1 > t.y0);
-      const clean = (b) => !dots.some((q) => q.x > b.x0 - 2 && q.x < b.x1 + 2 && q.y > b.y0 - 1 && q.y < b.y1 + 1);
-      m.lab = at.find((p) => free(box(p)) && clean(box(p))) || at.find((p) => free(box(p))) || at[0];
+      m.lab = at.find((p) => free(box(p))) || at[0];
       taken.push(box(m.lab));
     }
   }
@@ -158,15 +132,10 @@ VIEWS.map = (() => {
     ui.svg.setAttribute("viewBox", `0 0 ${s.w} ${s.h}`);
     ui.land.setAttribute("transform", `translate(${(s.w / 2 - view.x * view.k).toFixed(2)} ${(s.h / 2 - view.y * view.k).toFixed(2)}) scale(${view.k})`);
     ui.svg.classList.toggle("near", view.k > 0.3);   // the states' borders only when they can be told apart
-    const ms = markers(), ls = lines(ms).map((l) => ({ ...l, path: curve(l.a, l.b) }));
-    labels(ms, s, ls.flatMap((l) => l.path.dots));
+    const ms = markers();
+    labels(ms, s);
     const focus = document.activeElement && ui.over.contains(document.activeElement) ? document.activeElement.dataset.key : null;
     clear(ui.over).append(
-      ...ls.map((l) => {
-        const p = l.path, key = "l" + l.key;
-        return sv("g", { class: "sm-line st-" + l.state, onmouseenter: (e) => show(key, l, e), onmousemove: (e) => move(e), onmouseleave: () => hide(key) },
-          sv("path", { d: p.d, class: "hit" }), sv("path", { d: p.d, class: "ln" }));
-      }),
       ...ms.map((m) => {
         const key = "m" + m.key, name = nameOf(m.list);
         return sv("g", { class: "sm-mark st-" + m.tone + (picked === m.key ? " on" : "") + (m.list.length > 1 ? " many" : ""), "data-key": key, tabindex: "0", role: "button",
@@ -182,47 +151,26 @@ VIEWS.map = (() => {
       }));
     if (focus) { const el = [...ui.over.querySelectorAll("[data-key]")].find((x) => x.dataset.key === focus); if (el) el.focus({ preventScroll: true }); }
     if (hover) {   // the card follows what it is about: new figures, or gone
-      const t = ms.find((m) => "m" + m.key === hover.key) || ls.find((l) => "l" + l.key === hover.key);
+      const t = ms.find((m) => "m" + m.key === hover.key);
       if (t) fillCard(t); else hide(hover.key);
     }
-    const total = countOf([...sites, ...unplaced]);
-    ui.sum.textContent = !sites.length && !unplaced.length ? "" : total ? plural(total, "device") + " in alert" : "No device in alert";
-    ui.sum.className = "sm-sum" + (total ? " has" : "");
     ui.rest.classList.toggle("hidden", !unplaced.length);
     ui.rest.textContent = unplaced.length === 1 ? "1 gateway has no coordinates" : unplaced.length + " gateways have no coordinates";
     ui.none.classList.toggle("hidden", !!sites.length);
     ui.none.textContent = !parseFilter(state.topoFilter).empty ? "No device on the map matches the filter." : unplaced.length ? "No gateway has a place yet. Edit a gateway and give its address or its coordinates." : "No gateway yet.";
-    ui.err.textContent = linksErr; ui.err.classList.toggle("hidden", !linksErr);
     panel();
   }
 
   // ── the card at the pointer ──
   function fillCard(t) {
     clear(ui.card);
-    if (t.list) {
-      const devs = [...new Map(t.list.flatMap((p) => p.devs).map((d) => [d.name, d])).values()], bad = devs.filter((d) => d.alerts.length);
-      const down = bad.filter((d) => d.down).length;
-      ui.card.append(...[h("div", { class: "sm-ct" }, h("strong", {}, nameOf(t.list)), h("span", { class: "muted" }, plural(devs.length, "device"))),
-        t.list.length === 1 && t.list[0].address ? h("div", { class: "muted small" }, t.list[0].address) : null,
-        h("div", { class: "sm-pills" }, down ? h("span", { class: "pill bad" }, down + " down") : null, bad.length - down ? h("span", { class: "pill sm-al" }, (bad.length - down) + " alert") : null,
-          !bad.length ? h("span", { class: "pill ok" }, "none in alert") : null)].filter(Boolean));
-      const ids = new Set(t.list.map((p) => p.id)), rows = [];
-      for (const l of links) {
-        const here = ids.has(l.a), there = ids.has(l.b);
-        if (here === there) continue;
-        const o = [...sites, ...unplaced].find((p) => p.id === (here ? l.b : l.a));
-        if (!o) continue;
-        const b = (l.a_bps || 0) + (l.b_bps || 0), has = l.a_bps != null || l.b_bps != null;
-        rows.push([RANK[l.state], o.label, h("div", { class: "sm-to" }, h("span", { class: "muted" }, "To " + o.label), h("span", { class: "st-" + l.state }, (l.state === "ok" ? "up" : l.state === "bad" ? "down" : "partly down") + (has && l.state !== "bad" ? ", " + rate(b) : "")))]);
-      }
-      rows.sort((x, y) => y[0] - x[0] || x[1].localeCompare(y[1]));
-      ui.card.append(...rows.slice(0, 8).map((r) => r[2]), rows.length > 8 ? h("div", { class: "muted small" }, "and " + (rows.length - 8) + " more") : "",
-        h("div", { class: "sm-hint muted small" }, t.list.length > 1 && splits(t.list) ? "Click to zoom in" : "Click for the devices in alert"));
-      return;
-    }
-    const ab = t.parts.flatMap((l) => l.lines || []).sort((x, y) => /: up$/.test(x) - /: up$/.test(y)), more = t.parts.reduce((n, l) => n + (l.more || 0), 0) + Math.max(0, ab.length - 8);
-    ui.card.append(h("div", { class: "sm-ct" }, h("strong", {}, nameOf(t.a.list) + " – " + nameOf(t.b.list)), h("span", { class: "st-" + t.state }, t.state === "ok" ? "up" : t.state === "bad" ? "down" : "partly down")),
-      ...ab.slice(0, 8).map((x) => h("div", { class: "sm-part small" + (/: up$/.test(x) ? " muted" : " st-bad") }, x)), more ? h("div", { class: "muted small" }, "and " + more + " more") : "");
+    const devs = [...new Map(t.list.flatMap((p) => p.devs).map((d) => [d.name, d])).values()], bad = devs.filter((d) => d.alerts.length);
+    const down = bad.filter((d) => d.down).length;
+    ui.card.append(...[h("div", { class: "sm-ct" }, h("strong", {}, nameOf(t.list)), h("span", { class: "muted" }, plural(devs.length, "device"))),
+      t.list.length === 1 && t.list[0].address ? h("div", { class: "muted small" }, t.list[0].address) : null,
+      h("div", { class: "sm-pills" }, down ? h("span", { class: "pill bad" }, down + " down") : null, bad.length - down ? h("span", { class: "pill sm-al" }, (bad.length - down) + " alert") : null,
+        !bad.length ? h("span", { class: "pill ok" }, "none in alert") : null)].filter(Boolean));
+    ui.card.append(h("div", { class: "sm-hint muted small" }, t.list.length > 1 && splits(t.list) ? "Click to zoom in" : "Click for the devices in alert"));
   }
   function move(e) {
     if (!hover) return;
@@ -304,15 +252,6 @@ VIEWS.map = (() => {
   async function poll() {
     const mine = ui;
     if (!mine) return;
-    if (Date.now() - linksAt > LINKS_EVERY) {   // not waited for: every node is asked, and the markers can be drawn before
-      linksAt = Date.now();
-      api("GET", "/api/nms/sitemap", undefined, true).then((r) => {
-        const d = r.data || {}, n = (d.node_errors || []).length;
-        links = d.links || [];
-        linksErr = n ? plural(n, "node") + " did not answer: lines may be missing" : "";
-        if (ui && !ui.held) draw();
-      }).catch((e) => { if (e.message !== "unauthenticated") { linksErr = "The lines could not be read: " + e.message; if (ui && !ui.held) draw(); } });
-    }
     const [, devs, al] = await Promise.all([gatewayDevices(), devicesList().then((r) => (r.data || {}).devices || []), alertsAll().catch(() => alertsAll.last)]);
     if (ui !== mine) return;
     kept = { devs, alerts: (al && al.alerts) || [] };
@@ -331,12 +270,12 @@ VIEWS.map = (() => {
   return {
     async mount(main) {
       ready = false; hover = null; picked = null; panelSig = ""; kept = null;
-      gatewayDevices.at = 0; linksAt = 0;   // a place just saved is there at once
+      gatewayDevices.at = 0;   // a place just saved is there at once
       const u = {
         land: null, over: sv("g"), svg: null, drag: false, dragged: false,
         card: h("div", { class: "sm-card hidden", role: "tooltip" }), side: h("section", { class: "sm-side hidden", "aria-label": "Devices in alert" }),
-        sum: h("div", { class: "sm-sum" }), rest: h("button", { type: "button", class: "btn small sm-rest hidden", onclick: () => { picked = picked === "rest" ? null : "rest"; draw(); } }),
-        none: h("div", { class: "sm-none hidden" }), err: h("div", { class: "sm-err muted small hidden" }), wait: h("div", { class: "sm-none" }, "Loading the map…"),
+        rest: h("button", { type: "button", class: "btn small sm-rest hidden", onclick: () => { picked = picked === "rest" ? null : "rest"; draw(); } }),
+        none: h("div", { class: "sm-none hidden" }), wait: h("div", { class: "sm-none" }, "Loading the map…"),
       };
       u.wrap = h("div", { class: "sm-wrap", onpointerdown: (e) => { if (!e.target.closest("button")) drag(e); } });
       u.box = h("div", { class: "sm-box" }, u.wrap, u.side);
@@ -349,7 +288,7 @@ VIEWS.map = (() => {
       u.land = sv("g", { class: "sm-land" }, sv("path", { class: "land", d: WORLD_MAP.land }), sv("path", { class: "states", d: WORLD_MAP.states }), sv("path", { class: "borders", d: WORLD_MAP.borders }));
       u.svg = sv("svg", { role: "group", "aria-label": "Map of the gateways" }, u.land, u.over);
       u.wrap.prepend(u.svg);
-      u.wrap.append(h("div", { class: "sm-zoom" }, btn("+", "Zoom in", () => zoomBy(1.6)), btn("−", "Zoom out", () => zoomBy(1 / 1.6)), btn("Fit", "Show every gateway", () => { fitted = true; draw(); })), u.sum, u.rest, u.none, u.err, u.card);
+      u.wrap.append(h("div", { class: "sm-zoom" }, btn("+", "Zoom in", () => zoomBy(1.6)), btn("−", "Zoom out", () => zoomBy(1 / 1.6)), btn("Fit", "Show every gateway", () => { fitted = true; draw(); })), u.rest, u.none, u.card);
       u.wrap.addEventListener("wheel", (e) => { e.preventDefault(); const b = u.wrap.getBoundingClientRect(); zoomBy(Math.exp(-Math.max(-60, Math.min(60, e.deltaMode ? e.deltaY * 20 : e.deltaY)) * 0.005), e.clientX - b.left, e.clientY - b.top); }, { passive: false });
       ui = u;
       u.watch = new ResizeObserver(() => { if (ui === u) draw(); });

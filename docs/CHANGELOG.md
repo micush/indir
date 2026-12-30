@@ -1,5 +1,17 @@
 # Changelog
 
+## [v450] - 2026-12-30 — Topology: the map without lines and total
+
+### Removed
+- The lines between the gateways on **Topology ▸ Map**, their part of the marker's card, and `GET /api/nms/sitemap`. The nodes are no longer asked for them.
+- The total of devices in alert in the corner of the map.
+
+### Verified
+- A running daemon with gateways at several places, in Chrome: markers, card, list, no line and no request for lines, no script error.
+
+### Not verified
+- Firefox.
+
 ## [v449] - 2026-12-30 — Topology: a map of the gateways
 
 ### Added

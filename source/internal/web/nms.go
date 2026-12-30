@@ -153,16 +153,6 @@ func (w *WebServer) handlePlaces(rw http.ResponseWriter, r *http.Request, s *Ses
 	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": out})
 }
 
-// GET /api/nms/sitemap: the lines between the gateways on Topology ▸ Map (nms/sitemap.go).
-func (w *WebServer) handleNMSSiteMap(rw http.ResponseWriter, r *http.Request, s *Session) {
-	if !w.nmsGate(rw) {
-		return
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-	defer cancel()
-	core.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "data": nms.Svc.SiteMap(ctx)})
-}
-
 // GET /api/nms/billing: every bill for a period, or one bill (bill=ID) with the chart of its five-minute slots.
 func (w *WebServer) handleNMSBilling(rw http.ResponseWriter, r *http.Request, s *Session) {
 	if !w.nmsGate(rw) {

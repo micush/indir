@@ -50,7 +50,7 @@ The screenshots below come from a test install with made-up hosts on `example.ne
 
 - **Dashboard** of the whole cluster: health, open alerts, throughput, busiest interfaces, CPU and memory, events and a device map. See [A look around the console](#a-look-around-the-console).
 - **Topology**: gateways with their nodes and devices, and Layer 2 and Layer 3 maps drawn from what the polls find, with the traffic on the Layer 2 links and an export to draw.io.
-- **Map**: the gateways on a map of the world, with the number of devices in alert at each and the links between them. See [The map](#the-map).
+- **Map**: the gateways on a map of the world, with the number of devices in alert at each. See [The map](#the-map).
 - **Search** over everything the cluster knows: addresses, names, routes, neighbors, serial numbers, events, notes and settings.
 - **Charts** you drag back through time, up to 400 days of history. See [How polling works](#how-polling-works).
 - **Events**: what changed on every device, from a flapping link to a swapped part.
@@ -162,7 +162,7 @@ A **speed test** can be switched on under **Configure ▸ Settings ▸ Speed Tes
 
 ### The map
 
-**Topology ▸ Map** shows every gateway at its place in the world. The number in a marker is how many of its devices have an open alert: green with a check mark is none, purple is some that are all still up, red means one is down. Lines join gateways whose devices have a routing session or an LLDP or CDP link with each other, and turn dashed red when it is down. Click a marker for the devices in alert; gateways close together are one marker until you zoom in.
+**Topology ▸ Map** shows every gateway at its place in the world. The number in a marker is how many of its devices have an open alert: green with a check mark is none, purple is some that are all still up, red means one is down. Click a marker for the devices in alert; gateways close together are one marker until you zoom in.
 
 To place a gateway, right-click its circle ▸ **Edit** and type its **Address**. The latitude and longitude are filled in from the town; you can also type them yourself. In the configuration they are `address`, `latitude` and `longitude` of a gateway, shared by the cluster.
 
