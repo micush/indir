@@ -1,5 +1,13 @@
 # Changelog
 
+## [v451] - 2026-12-30 — v450 did not build over a v449 tree
+
+### Fixed
+- A v450 tree unpacked over a v449 one (a folder or a repository) kept v449's `internal/nms/sitemap.go` and failed to build with "s.mapInput undefined". The file is back, empty, so it replaces the old one.
+
+### Verified
+- Built and tested both from the archive alone and unpacked over v449 and v450.
+
 ## [v450] - 2026-12-30 — Topology: the map without lines and total
 
 ### Removed
