@@ -2164,7 +2164,7 @@ VIEWS.devices = (() => {
         if (my !== seq) return;
         if (al) {   // the open alerts of every node, by the device they are about (the subject starts with its name)
           alerting = {};
-          for (const a of al.alerts) if (!a.closed && !a.silenced_until) { const n = alertAbout(a); (alerting[n] = alerting[n] || []).push(a); }
+          for (const a of al.alerts) if (!a.closed && !a.silenced_until && wantsAttention(a)) { const n = alertAbout(a); (alerting[n] = alerting[n] || []).push(a); }
         }
         list = r.data; listAt = Date.now(); nodes = r.data.nodes || {}; pollS = r.data.poll_s || pollS;
         loadGws();

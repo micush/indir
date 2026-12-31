@@ -98,9 +98,9 @@ VIEWS.alerts = (() => {
       closedBox.addEventListener("change", () => { showClosed = closedBox.checked; last = ""; if (!showClosed) draw(v); alertsAll({ closed: showClosed }).then(draw, fail(status)); });
       const crit = open.filter((a) => a.severity === "critical" && !a.silenced_until && !a.acked).length;
       // the top: how it stands (the ring) and what is open, by kind, as tiles
-      const live = open.filter((x) => !x.silenced_until), need = live.filter((x) => !x.acked);
+      const live = open.filter((x) => !x.silenced_until), need = live.filter((x) => !x.acked && wantsAttention(x));
       const nCrit = need.filter((x) => x.severity === "critical").length, nWarn = need.filter((x) => x.severity === "warning").length;
-      const tone = nCrit ? "bad" : need.length ? "warn" : "ok";   // info alerts count too: not green while any needs attention
+      const tone = nCrit ? "bad" : nWarn ? "warn" : "ok";
       box.append(KIT.top(
         KIT.hero({ score: need.length ? need.length / open.length : 1, tone, text: String(need.length), cap: "need attention",
           head: need.length ? need.length + (need.length === 1 ? " alert needs" : " alerts need") + " attention" : "Nothing needs attention",

@@ -1,5 +1,19 @@
 # Changelog
 
+## [v454] - 2026-12-31 — Info alerts no longer need attention
+
+### Changed
+- An Info alert, such as "Device restarted", is a notice. It stays listed, under Info, but no longer counts as needing attention: not in the ring and count of Monitor ▸ Alerts, the Dashboard's health and device map, the Devices page's health, statuses and alert counts, or the red triangle in the sidebar. Topology and the Map already left info alerts out. A device's own Alerts tab still lists them.
+- This replaces v453's amber ring for info alerts.
+
+### Verified
+- `gofmt`, `go vet`, `go test -race -count=1 ./...`, `node --check`, and builds for linux amd64, arm64, arm, 386 and riscv64. `internal/web` failed once because the scratch daemon had left the `indir-ro` group on the test machine; it passed with the group removed.
+- Chromium, light and dark, with sample alerts: with info only the ring is green, "Nothing needs attention" and no red triangle; with a critical and a warning added the ring is red and counts 2.
+- The PAM sign-in check was run for v453; no sign-in code changed.
+
+### Not verified
+- The Devices page and the Dashboard's health with a real polled device that has only an info alert.
+
 ## [v453] - 2026-12-31 — Alerts ring no longer green with alerts waiting
 
 ### Fixed

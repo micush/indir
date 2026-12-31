@@ -57,7 +57,7 @@ VIEWS.dashboard = (() => {
 
   // ── the health ring ──
   function healthRing(d, alerts) {
-    const openA = (alerts || []).filter((a) => !a.closed);
+    const openA = (alerts || []).filter((a) => !a.closed && wantsAttention(a));
     const byDev = {};
     openA.filter((a) => !a.silenced_until).forEach((a) => { const n = alertAbout(a); (byDev[n] = byDev[n] || []).push(a); });
     const why = NMS.health(d.devices || [], byDev), score = why.score;
@@ -130,7 +130,7 @@ VIEWS.dashboard = (() => {
         : tile("c-t1", ICON.flow, "Throughput now", countUp(d.in_bps + d.out_bps, (v) => NMS.bits(v)), "↓ " + NMS.bits(d.in_bps) + "  ↑ " + NMS.bits(d.out_bps), null),
       tile(d.peers_down ? "c-bad" : "c-t7", ICON.route, "Routing sessions", h("span", {}, countUp(d.peers_up), h("small", {}, " up")), d.peers_down ? d.peers_down + " down" : d.peers_up ? "none down" : "no BGP, OSPF or BFD seen", null),
       tile(d.probes_bad ? "c-warn" : "c-t3", ICON.probe, "SLA probes", countUp(d.probes), d.probes ? (d.probes_bad ? d.probes_bad + " failing" : "all passing") + (d.rtt_avg != null ? " · " + d.rtt_avg.toFixed(1) + " ms avg" : "") : "none on the devices", null),
-      tile(crit ? "c-bad" : open ? "c-warn" : "c-ok", ICON.bell, "Open alerts", countUp(open), crit ? crit + " critical" : !open ? "all quiet" : openList.every((a) => a.severity === "info") ? "info only" : "none critical", null, () => selectTab("alerts")));
+      tile(crit ? "c-bad" : openList.some(wantsAttention) ? "c-warn" : "c-ok", ICON.bell, "Open alerts", countUp(open), crit ? crit + " critical" : !open ? "all quiet" : openList.every((a) => a.severity === "info") ? "info only" : "none critical", null, () => selectTab("alerts")));
   }
 
   // ── throughput: in above the line, out below it, the cluster's total over six hours ──
@@ -242,7 +242,7 @@ VIEWS.dashboard = (() => {
 
   // ── every device as a tile: its state, its CPU as a bar, a pulse on the ones that are down ──
   function heatGrid(d, alerts) {
-    const alerting = new Set((alerts || []).filter((a) => !a.closed && !a.silenced_until).map(alertAbout));   // devices with an open alert
+    const alerting = new Set((alerts || []).filter((a) => !a.closed && !a.silenced_until && wantsAttention(a)).map(alertAbout));   // devices with an open alert, info aside
     const rank = (x) => ORDER.indexOf(x.state === "ok" && alerting.has(x.name) ? "warn" : x.state);
     const all = [...d.devices].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, undefined, { numeric: true }));
     const picked = mapPick(), mine = picked ? all.filter((x) => picked.includes(x.name)) : [];

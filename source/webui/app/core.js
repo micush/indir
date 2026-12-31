@@ -603,8 +603,10 @@ async function refreshTopoNav() {
   if (!state.topo.list.some((g) => g.id === state.topo.gid)) state.topo.gid = state.topo.list.length ? state.topo.list[0].id : null;
   renderTopoNav();
 }
+// An info alert is a notice (a device restarted): it is listed, and counts nowhere as needing attention.
+const wantsAttention = (a) => a.severity !== "info";
 // A red warning triangle on Monitor ▸ Alerts (and on the Monitor heading, which may be folded) while the node picked in the top bar has an alert
-// that is open, not acknowledged and not silenced.
+// that is open, not acknowledged and not silenced, info aside.
 const alertMark = () => {
   const m = h("span", { class: "alert-mark", role: "img", title: "There is an alert that needs attention", "aria-label": "alert" });
   m.innerHTML = '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M8 1.4 15 14H1z" fill="#fff" stroke="#d32f2f" stroke-width="1.6" stroke-linejoin="round"/><path d="M8 5.9v3.9M8 11.3v1" stroke="#d32f2f" stroke-width="1.7" stroke-linecap="round"/></svg>';
@@ -722,7 +724,7 @@ async function refreshAlertMark() {
   let on = false, gws = new Set();
   try {
     const v = await alertsAll();
-    const open = (v.alerts || []).filter((a) => !a.closed && !a.acked && !a.silenced_until);
+    const open = (v.alerts || []).filter((a) => !a.closed && !a.acked && !a.silenced_until && wantsAttention(a));
     on = open.length > 0;
     // a device alert (its subject starts with the device's name) marks every gateway that lists the device
     const devs = new Set(open.filter((a) => a.rule.startsWith("device_")).map((a) => a.subject.split(" ")[0]));
