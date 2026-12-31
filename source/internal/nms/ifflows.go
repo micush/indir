@@ -273,7 +273,7 @@ func exporterFlows(ctx context.Context, rd device.CollectorReader, d device.Devi
 func asList(v any) []any { l, _ := v.([]any); return l }
 
 // portIfIndex is the ifIndex a device gives for a port: the SNMP drivers' if_index, or the ifindex of an AOS-CX interface's status or
-// configuration (ifindex), or a FortiGate interface's snmp-index.  "" when it gave none.
+// configuration (ifindex), a FortiGate interface's snmp-index, or an IOS-XE interface's if-index.  "" when it gave none.
 //
 // The whole snapshot of a device is asked of every node to find them, so all its ports' are kept for ifIndexLife (a device may number
 // them anew when it restarts).  A device with none to give, or not polled yet, is asked again after ifIndexNone.
@@ -316,7 +316,7 @@ func ifIndexOf(props map[string]any) string {
 		}
 	}
 	for _, m := range maps {
-		for _, k := range []string{"if_index", "ifindex", "ifIndex", "snmp-index", "snmp_index"} {
+		for _, k := range []string{"if_index", "ifindex", "ifIndex", "snmp-index", "snmp_index", "if-index"} {
 			if v, ok := m[k]; ok && v != nil {
 				if f, ok := v.(float64); ok && f > 0 {
 					return fmt.Sprint(int64(f))

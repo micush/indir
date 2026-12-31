@@ -1,5 +1,17 @@
 # Changelog
 
+## [v452] - 2026-12-31 — No Flows chart for the interfaces of an IOS-XE switch
+
+### Fixed
+- The ifIndex of a Cisco IOS-XE interface, which RESTCONF calls `if-index`, was not read. The interface was then looked for by the name the switch gives it in its flow records, so without `option interface-table` on the flow exporter it had no Flows chart.
+
+### Verified
+- A test case for `if-index`; `gofmt`, `go vet`, `go test -race ./...`, the same without cgo, builds for linux/amd64, arm64, arm, 386 and riscv64.
+- On a Catalyst 9300L (17.18.4), RESTCONF's `if-index` of a port is the ifIndex its NetFlow records give it.
+
+### Not verified
+- v452 running against that switch and FlowDirector.
+
 ## [v451] - 2026-12-30 — v450 did not build over a v449 tree
 
 ### Fixed

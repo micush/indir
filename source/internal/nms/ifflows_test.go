@@ -169,6 +169,7 @@ func TestPortIfIndexFromFortiGateAndAOSCX(t *testing.T) {
 		{map[string]any{"status": map[string]any{"ifindex": float64(5)}}, "5"},
 		{map[string]any{"if_index": "7"}, "7"},
 		{map[string]any{"snmp-index": float64(0)}, ""},
+		{map[string]any{"if-index": float64(20), "name": "GigabitEthernet1/0/12"}, "20"},
 	} {
 		if got := ifIndexOf(c.props); got != c.want {
 			t.Errorf("%v: %q, want %q", c.props, got, c.want)
