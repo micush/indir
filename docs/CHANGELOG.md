@@ -1,5 +1,20 @@
 # Changelog
 
+## [v453] - 2026-12-31 — Alerts ring no longer green with alerts waiting
+
+### Fixed
+- Monitor ▸ Alerts drew its ring green when every alert needing attention was at Info severity, such as "Device restarted". It is now amber, and red when one is critical.
+- Info alerts were labelled "warning" on each device's row, with an amber dot, while the Warnings count stayed 0. They are now labelled and coloured as info, with their own "Info" filter. "Warning" lists only warnings.
+- The Dashboard's Open alerts tile said "warnings only" when the alerts were all info.
+
+### Verified
+- `gofmt`, `go vet`, `go test -race -count=1 ./...`, `node --check`, and builds for linux amd64, arm64, arm, 386 and riscv64.
+- Real PAM sign-in: a group member got in; a wrong password, a user outside the group and root were refused.
+- Chromium, light and dark, against a running daemon with sample alerts: the ring is amber for info only, red with a critical one, green with none.
+
+### Not verified
+- On a cluster with real device alerts.
+
 ## [v452] - 2026-12-31 — No Flows chart for the interfaces of an IOS-XE switch
 
 ### Fixed

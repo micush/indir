@@ -130,7 +130,7 @@ VIEWS.dashboard = (() => {
         : tile("c-t1", ICON.flow, "Throughput now", countUp(d.in_bps + d.out_bps, (v) => NMS.bits(v)), "↓ " + NMS.bits(d.in_bps) + "  ↑ " + NMS.bits(d.out_bps), null),
       tile(d.peers_down ? "c-bad" : "c-t7", ICON.route, "Routing sessions", h("span", {}, countUp(d.peers_up), h("small", {}, " up")), d.peers_down ? d.peers_down + " down" : d.peers_up ? "none down" : "no BGP, OSPF or BFD seen", null),
       tile(d.probes_bad ? "c-warn" : "c-t3", ICON.probe, "SLA probes", countUp(d.probes), d.probes ? (d.probes_bad ? d.probes_bad + " failing" : "all passing") + (d.rtt_avg != null ? " · " + d.rtt_avg.toFixed(1) + " ms avg" : "") : "none on the devices", null),
-      tile(crit ? "c-bad" : open ? "c-warn" : "c-ok", ICON.bell, "Open alerts", countUp(open), crit ? crit + " critical" : open ? "warnings only" : "all quiet", null, () => selectTab("alerts")));
+      tile(crit ? "c-bad" : open ? "c-warn" : "c-ok", ICON.bell, "Open alerts", countUp(open), crit ? crit + " critical" : !open ? "all quiet" : openList.every((a) => a.severity === "info") ? "info only" : "none critical", null, () => selectTab("alerts")));
   }
 
   // ── throughput: in above the line, out below it, the cluster's total over six hours ──

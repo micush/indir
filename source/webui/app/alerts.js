@@ -33,7 +33,7 @@ VIEWS.alerts = (() => {
     for (const a of v.alerts) alertOf[a.id] = a;
     const real = box; box = h("div", {});
     try {
-      const list = v.alerts.filter((a) => (showClosed || !a.closed) && (flt === "all" || (flt === "silenced" ? a.silenced_until : flt === "critical" ? a.severity === "critical" : a.severity === "warning")));
+      const list = v.alerts.filter((a) => (showClosed || !a.closed) && (flt === "all" || (flt === "silenced" ? a.silenced_until : a.severity === flt)));
       const open = v.alerts.filter((a) => !a.closed);
       const text = (a) => "[" + a.severity + "] " + a.title + (a.subject ? " (" + a.subject + ")" : "") + ": " + a.message;
       const menu = (a) => {
@@ -60,7 +60,7 @@ VIEWS.alerts = (() => {
         return out;
       };
       // one line per alert: a dot for the severity, the title, what is wrong (without the device name, which the group shows), how long
-      const dot = (a) => h("span", { class: "adot " + (a.closed ? "ok" : a.severity === "critical" ? "bad" : "warn") });
+      const dot = (a) => h("span", { class: "adot " + (a.closed ? "ok" : SEV[a.severity] || "warn") });
       const flag = (a) => a.closed ? "closed" : a.silenced_until ? "silenced until " + at(a.silenced_until) : a.acked ? "acknowledged" + (a.acked_by ? " by " + a.acked_by : "") : a.recovering ? "recovering" : "";
       const detail = (a, dev) => (a.message || "").replace(new RegExp("^" + dev.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ":\\s*"), "");
       const sub = (a, dev) => h("div", { class: "asub" + (a.closed ? " paused" : ""), tabindex: "0", oncontextmenu: menu(a),
@@ -83,12 +83,12 @@ VIEWS.alerts = (() => {
       const grp = (dev) => {
         // within a device: open before closed, critical first, by alert, and then by what it is about with numbers as numbers (1/2 before 1/10)
         const order = { critical: 0, warning: 1 }, num = (x, y) => String(x || "").localeCompare(String(y || ""), undefined, { numeric: true });
-        const g = groups.get(dev).sort((a, b) => (!!a.closed - !!b.closed) || ((order[a.severity] ?? 2) - (order[b.severity] ?? 2)) || num(a.title, b.title) || num(a.message, b.message)), live = g.filter((a) => !a.closed), nc = live.filter((a) => a.severity === "critical").length, nw = live.length - nc;
+        const g = groups.get(dev).sort((a, b) => (!!a.closed - !!b.closed) || ((order[a.severity] ?? 2) - (order[b.severity] ?? 2)) || num(a.title, b.title) || num(a.message, b.message)), live = g.filter((a) => !a.closed), nc = live.filter((a) => a.severity === "critical").length, ni = live.filter((a) => a.severity === "info").length, nw = live.length - nc - ni;
         const on = expanded[dev] === undefined ? names.length <= 5 : expanded[dev];
         const head = h("div", { class: "ahead", role: "button", tabindex: "0", "aria-expanded": on ? "true" : "false", oncontextmenu: groupMenu(g),
           onclick: (e) => { for (const d of allOfThem(e) ? names : [dev]) expanded[d] = !on; last = ""; draw(v); }, onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); head.click(); } } },
           h("span", { class: "achev" }, on ? "▾" : "▸"), h("b", {}, dev), h("span", { class: "muted small" }, g.length + (g.length === 1 ? " alert" : " alerts") + (v.clustered && new Set(g.map((a) => a._node)).size === 1 ? " · " + g[0]._node : "")),
-          h("span", { class: "grow" }), nc ? h("span", { class: "pill bad" }, nc + " critical") : null, nw ? h("span", { class: "pill warn" }, nw + (nw === 1 ? " warning" : " warnings")) : null,
+          h("span", { class: "grow" }), nc ? h("span", { class: "pill bad" }, nc + " critical") : null, nw ? h("span", { class: "pill warn" }, nw + (nw === 1 ? " warning" : " warnings")) : null, ni ? h("span", { class: "pill info" }, ni + " info") : null,
           !live.length ? h("span", { class: "pill ok" }, "closed") : null);
         return h("div", { class: "agroup" }, head, ...(on ? g.map((a) => sub(a, dev)) : []));
       };
@@ -100,7 +100,7 @@ VIEWS.alerts = (() => {
       // the top: how it stands (the ring) and what is open, by kind, as tiles
       const live = open.filter((x) => !x.silenced_until), need = live.filter((x) => !x.acked);
       const nCrit = need.filter((x) => x.severity === "critical").length, nWarn = need.filter((x) => x.severity === "warning").length;
-      const tone = nCrit ? "bad" : nWarn ? "warn" : "ok";
+      const tone = nCrit ? "bad" : need.length ? "warn" : "ok";   // info alerts count too: not green while any needs attention
       box.append(KIT.top(
         KIT.hero({ score: need.length ? need.length / open.length : 1, tone, text: String(need.length), cap: "need attention",
           head: need.length ? need.length + (need.length === 1 ? " alert needs" : " alerts need") + " attention" : "Nothing needs attention",
@@ -114,7 +114,7 @@ VIEWS.alerts = (() => {
       cardTitle.textContent = tc(v.clustered ? "Alerts of the cluster" : "Alerts of " + v.node);
       const shown = pg.slice(names, (dev) => groups.get(dev).map(words).join(" "));
       fill(cardBody,
-        h("div", { class: "toolbar" }, chip("all", "All", liveAll.length), chip("critical", "Critical", liveAll.filter((a) => a.severity === "critical").length), chip("warning", "Warning", liveAll.filter((a) => a.severity === "warning").length),
+        h("div", { class: "toolbar" }, chip("all", "All", liveAll.length), chip("critical", "Critical", liveAll.filter((a) => a.severity === "critical").length), chip("warning", "Warning", liveAll.filter((a) => a.severity === "warning").length), chip("info", "Info", liveAll.filter((a) => a.severity === "info").length),
           chip("silenced", "Silenced", liveAll.filter((a) => a.silenced_until).length), h("span", { class: "grow" }), h("label", { class: "nt-opt" }, closedBox, " Show closed"), NMS.localBox(() => { last = ""; draw(v); })),
         names.length ? h("div", { class: "alist" }, ...shown.map(grp)) : h("div", { class: "empty" }, showClosed || flt !== "all" || pagerKept.q ? "Nothing matches." : "No open alerts."));
       card.hidden = false;

@@ -586,7 +586,7 @@ const INDIR_HELP = {
       ["h", "Reading the list"],
       ["ul", ["**Open**: the condition is bad and nobody has dealt with it. **Recovering**: the condition is good again, but the clear time has not passed. **Acknowledged**, **Silenced** and **Closed** are what they say; a closed alert shows whether it cleared by itself, was marked resolved, or its rule was switched off.", "**×3** means the alert has opened three times within an hour of closing, so it is flapping.", "Tick **Show closed** to see the last 30 days.", "The filter in the card's title bar finds alerts by device, title, message, node or state; **!word** leaves out. The pages count devices. **Acknowledge all** and the like, on a device's line, act on the alerts shown."]],
       ["h", "Good to know"],
-      ["ul", ["The list shows the node chosen in the top bar. Alerts and silences are not shared between nodes.", "Prometheus sees only counts: `indir_alerts_active` (open, not acknowledged, not silenced), `indir_alerts_acknowledged` and `indir_alerts_opened_total`."]],
+      ["ul", ["The list shows the node chosen in the top bar. Alerts and silences are not shared between nodes.", "The ring is **green** only when no open alert needs attention, **red** when a critical one does, and **amber** otherwise, info alerts included.", "Prometheus sees only counts: `indir_alerts_active` (open, not acknowledged, not silenced), `indir_alerts_acknowledged` and `indir_alerts_opened_total`."]],
     ],
   },
   config_snmp: {

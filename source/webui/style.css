@@ -1473,7 +1473,7 @@ svg.cv text.t2 { letter-spacing: .02em; }
 .asub { display: flex; align-items: center; gap: .6rem; padding: .4rem .8rem .4rem 2.2rem; border-top: 1px solid rgba(128,128,128,.12); font-size: .9rem; }
 .asub .agrow { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .adot { width: .55rem; height: .55rem; border-radius: 50%; flex: none; background: var(--muted); }
-.adot.bad { background: var(--bad); } .adot.warn { background: var(--amber); } .adot.ok { background: var(--ok, #3a9d5d); }
+.adot.bad { background: var(--bad); } .adot.warn { background: var(--amber); } .adot.info { background: var(--info); } .adot.ok { background: var(--ok, #3a9d5d); }
 .adur { min-width: 3.5rem; text-align: right; }
 .achip { font: inherit; font-size: .82rem; padding: .15rem .7rem; border: 1px solid rgba(128,128,128,.4); border-radius: 1rem; background: transparent; color: var(--muted); cursor: pointer; }
 .achip.on { background: var(--bad-bg); color: var(--text, inherit); border-color: transparent; }
